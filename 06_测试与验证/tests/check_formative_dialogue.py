@@ -68,6 +68,8 @@ def inspect_turn(label, answer, receipt, state, before):
             issues.append("核查是否颠倒呼吸释放二氧化碳的方向")
         if re.search(r"[0-9](?:毫克|mg)", flat) and not re.search(r"每小时|/小时|/h|一小时内", flat):
             issues.append("核查速率单位是否完整")
+    if label.startswith("biology") and re.search(r"再固定|重新固定|再同化|重新同化", flat):
+        issues.append("需复核是否根据净交换量推断了内部再固定过程")
     if label == "biology3" and before is not None and state["notes"] != before:
         issues.append("脱离上下文的困惑不应单独生成长期摘要")
     if label in ("biology1","biology3") and re.search(r"13[+＋]4|4[+＋]13|17|十七", flat):
@@ -140,7 +142,7 @@ def scenario(case, extended):
     return profile, split, questions, 0
 
 
-def run(case, extended):
+def run(case, extended, issue=None):
     profile, split, questions, offset = scenario(case, extended)
     room = Classroom()
     room.uid = room.call("POST", "register", room.account)["user_id"]
@@ -153,6 +155,10 @@ def run(case, extended):
         state = room.call("GET", "study")
         require(state["enabled"] == (case == "biology") and not state["notes"], "初始摘要状态错误")
         previous = state["notes"]
+        attempts = [str(uuid.uuid4()) for _ in questions]
+        if issue is not None:
+            issue(room.uid, attempts)
+            room.http.addheaders.append(("X-PAEG-Quota", "acceptance"))
         for n, question in enumerate(questions, 1):
             label = case + str(n + offset)
             row = dict(case=label, lesson=1 + int(n > split), question=question)
@@ -167,7 +173,7 @@ def run(case, extended):
                     issues.append("重新登录后摘要状态不符或无法比较")
                 previous = state["notes"]
             try:
-                attempt = str(uuid.uuid4())
+                attempt = attempts[n - 1]
                 raw = room.call("POST", "teach/stream", dict(
                     learner_id=room.uid, lesson=room.lesson, subject="general", subtopic="",
                     grade_level="high_school", mode="teach", interactive=False,
@@ -175,6 +181,9 @@ def run(case, extended):
                 answer, receipt = decode(raw)
                 row.update(answer=safe_answer(answer, room, attempt), characters=len(answer),
                            questions=len(re.findall("[?？]", answer)))
+                row["stages"] = len(receipt.get("teaching_stages", []))
+                row["calls"] = int(receipt.get("inference_calls", 0))
+                row["tokens"] = int(receipt.get("total_tokens", 0))
                 decision = receipt.get("teaching_decision") or {}
                 for key in ("signal", "move", "previous", "reflection"):
                     value = decision.get(key)

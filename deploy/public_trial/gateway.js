@@ -67,7 +67,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
     return response({status:status.connected?'ok':'degraded',...status,accounts:true,
-      live:true,version:'1.5.0',preview:false,learner_session:user?.uid || 'web_guest'});
+      live:true,acceptance_quota:1,version:'1.5.0',preview:false,learner_session:user?.uid || 'web_guest'});
   }
   if (basic.has(path) && method==='GET') {
     try {
@@ -109,6 +109,11 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (method!=='POST' || !env.PAEG_GATEWAY_KEY) return fail('课堂服务暂不可用。',503);
   const teaching=path==='/api/teach/stream'||path==='/api/teach';
   const material=path.startsWith('/api/lesson_prep/');
+  // This header requests a separate budget, never authorization. Only a D1
+  // administrator can issue a grant, bound to the signed-in UID and this turn.
+  const budget=req.headers.get('X-PAEG-Quota');
+  if (budget!==null && (budget!=='acceptance' || !teaching || !data.attempt_token))
+    return fail('该请求不能使用验收额度。',403);
   if (teaching && (typeof data.concept!=='string' || !data.concept.trim() || data.concept.length>4000))
     return fail('请将本轮问题控制在 1 至 4000 字。',400);
   // A fresh classroom can discard short-term history without changing D1 consent.
@@ -140,14 +145,21 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       if (await stmt('SELECT 1 FROM inference_usage WHERE bucket=? AND until_time>?',claim,now).first())
         return duplicate();
     }
-    const bucket=Math.floor((now+8*3600)/day);
-    const increment=key=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
-      bucket+':'+key,now+day);
-    const ip=await tag('usage',req.headers.get('cf-connecting-ip')||'unknown');
-    const counts=await db.batch([increment(user.uid),increment(ip)]);
-    if (counts[0].results[0].hits>20 || counts[1].results[0].hits>60)
-      return fail('今天的试用次数已用完，请明天继续。',429);
-    if ((await increment('all').first()).hits>160) return fail('今天的站点试用额度已用完。',429);
+    if (budget==='acceptance') {
+      const ticket='qa:'+hex(await crypto.subtle.digest('SHA-256',text.encode(user.uid+'|'+data.attempt_token)));
+      const spent=await stmt('UPDATE inference_usage SET hits=0 WHERE bucket=? AND until_time>? AND hits=1 RETURNING hits',
+        ticket,now).first();
+      if (!spent) return fail('验收额度不存在、已过期或已使用。',403);
+    } else {
+      const bucket=Math.floor((now+8*3600)/day);
+      const increment=key=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
+        bucket+':'+key,now+day);
+      const ip=await tag('usage',req.headers.get('cf-connecting-ip')||'unknown');
+      const counts=await db.batch([increment(user.uid),increment(ip)]);
+      if (counts[0].results[0].hits>20 || counts[1].results[0].hits>60)
+        return fail('今天的试用次数已用完，请明天继续。',429);
+      if ((await increment('all').first()).hits>160) return fail('今天的站点试用额度已用完。',429);
+    }
     if (claim) {
       // The early read avoids charging sequential retries. This conditional
       // insert is the concurrency boundary, before any upstream side effect.

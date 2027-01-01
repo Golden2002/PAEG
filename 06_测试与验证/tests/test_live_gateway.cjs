@@ -213,3 +213,43 @@ test('both transports review proposals before inserting them into a consented ac
     assert.equal(saved,'待确认的问题：两条线成直角。');
   }
 });
+
+test('D1 acceptance credits are account and turn specific, single use, expiring and fail closed',async()=>{
+  const {DatabaseSync}=require('node:sqlite');
+  const {createHash}=require('node:crypto');
+  const db=new DatabaseSync(':memory:');
+  db.exec(fs.readFileSync(path.join(root,'deploy/public_trial/schema.sql'),'utf8'));
+  const stmt=(sql,...args)=>({first:async()=>db.prepare(sql).get(...args)});
+  const ticket=(user,id)=>'qa:'+createHash('sha256').update(user+'|'+id).digest('hex');
+  const key=ticket('testA','turnA');
+  const grant=db.prepare('INSERT INTO inference_usage VALUES(?,?,1)');
+  grant.run(key,101);
+  grant.run(ticket('testA','expired'),100);
+  let calls=0;
+  ctx.fetch=async(url,init)=>{
+    calls++;
+    assert.equal(new Headers(init.headers).get('X-PAEG-Quota'),null);
+    return Response.json({status:'completed'});
+  };
+  const run=(uid,attempt_token,path='/api/teach',budget='acceptance')=>ctx.liveRequest({
+    path,method:'POST',user:uid?{uid,answers:'{}'}:null,session:'s',now:100,
+    req:new Request('https://site.invalid'+path,{headers:{'X-PAEG-Quota':budget}}),
+    data:{concept:'测试题',attempt_token},stmt,env:{PAEG_GATEWAY_KEY:'fixture'},
+    tag:async(kind,value)=>kind+value,
+    db:{batch:async()=>assert.fail('must not touch normal counters')}
+  });
+  assert.equal((await run(null,'turnA')).status,401);
+  assert.equal((await run('testB','turnA')).status,403);
+  assert.equal((await run('testA','turnB')).status,403);
+  assert.equal((await run('testA','expired')).status,403);
+  assert.equal((await run('testA','turnA','/api/chat')).status,403);
+  assert.equal((await run('testA','turnA','/api/teach','typo')).status,403);
+  assert.equal((await run('testA','')).status,403);
+  assert.equal(calls,0);
+  const pair=await Promise.all([run('testA','turnA'),run('testA','turnA')]);
+  assert.equal(pair.filter(r=>r.status===200).length,1);
+  assert.equal((await run('testA','turnA','/api/teach/stream')).status,409);
+  assert.equal(calls,1);
+  assert.equal(db.prepare('SELECT hits FROM inference_usage WHERE bucket=?').get(key).hits,0);
+  db.close();
+});
