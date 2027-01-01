@@ -305,12 +305,15 @@ class TeachingKernel:
         _validate("planner", plan)
         self._select_intent(plan.get("learning_intent"))
         if getattr(self.learner, "_live_classroom", False):
-            from services.formative import decide
+            from services.understanding import assess
             from services.evidence_review import focus_for
             self.learner._review_focus = focus_for(self.student_input, plan.pop("evidence_focus", None))
-            decision = decide(self.student_input, self.intent, plan.pop("observation", None),
-                              self.history, () if self.ignore_history else learner_memory.study_notes(self.learner),
-                              getattr(self.learner, "_prior_intent", ""))
+            decision, finding = assess(
+                self.paeg.model, self.student_input, self.intent, plan.pop("observation", None),
+                () if self.ignore_history else self.history,
+                () if self.ignore_history else learner_memory.study_notes(self.learner), s.subject,
+                "" if self.ignore_history else getattr(self.learner, "_prior_intent", ""))
+            self.learner._finding = finding
             self.learner._decision = decision
             if decision.move != "normal":
                 self.intent = {"wait":"pause", "clarify":"clarify"}.get(decision.move, "feedback")

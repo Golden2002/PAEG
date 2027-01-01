@@ -213,6 +213,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         trace.update(system_chars=len(system), user_chars=2)
         ctx.last_trace = trace
         return Messages(system, "{}", trace)
+    if stage in ("planner", "presenter"):
+        from services.educator_corpus import CORE
+        policy("educator_core", CORE, 700)
     policy("approved", "教师审定的课程与策略\n" + ctx.guide if ctx.guide else "", 1500)
     from services.learner_memory import ignore_history, study_notes
     student = ctx.student or concept
@@ -264,7 +267,11 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         if live and not isolated and intent == "plan" and getattr(learner, "_prior_intent", "") in {"clarify", "plan"}:
             from services.learning_intent import pending_days
             schedule_days = pending_days(ctx.history, student)
-        policy("teaching_language", GUIDE, 350)
+        if live:
+            from services.educator import compile_turn
+            guide = compile_turn(trace, getattr(learner, "_finding", None), student, selected, bool(notes))
+            policy("teaching_skill", guide, 1060)
+        policy("teaching_language", GUIDE, 650)
         # A prompt to retrieve or make a schedule must not trigger an unrelated
         # transfer exercise, teacher monologue or auto-generated question.
         if not scene.use_feedback:

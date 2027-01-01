@@ -13,6 +13,8 @@ from services.teaching_kernel import TeachingKernel, request_error
 from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 
+CLASSROOM_BUILD = "novis-20270102.1"
+
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
 _history = OrderedDict()
@@ -186,8 +188,21 @@ def events(core, data):
     try:
         done = yield from _lesson(kernel, data)
         outcome = "degraded" if done.get("warnings") else "completed"
-    except Exception:
+    except Exception as exc:
         outcome = "failed"
+        # A rejected teacher draft and a learner submission have independent
+        # outcomes. Only the authenticated edge can commit the latter.
+        from services.tutorial_response import FormatError
+        from services.learner_memory import submission_evidence
+        if (isinstance(exc, FormatError) and not isolated
+                and (data.get("_profile") or {}).get("remember") is True
+                and kernel.events and kernel.events[-1].get("stage") == "presenter"
+                and kernel.events[-1].get("status") == "failed"):
+            proposal = kernel._optional("summary", lambda: submission_evidence(
+                core.model, question, subject, kernel.intent), None)
+            kernel.journal.note("proposed" if proposal else "empty")
+            if proposal:
+                yield "study_note", proposal
         raise
     finally:
         kernel.journal.finish(outcome)
@@ -266,7 +281,8 @@ def _lesson(kernel, data):
     if learnable:
         kernel._optional("history", lambda: remember_turn(
             student.id,subject,kernel.history,question,content,intent,decision.move))
-    return {"status":"completed", "subject_detected":subject,
+    return {"status":"completed", "subject_detected":subject, "build":CLASSROOM_BUILD,
+        "educator":trace.get("educator", {}),
         "teaching_decision":decision.public(),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
@@ -323,7 +339,10 @@ def stream(data, _rid=""):
             msg = "未能按本轮要求生成完整回答，请简化问题或调整限制。"
         if isinstance(exc, ReviewError):
             msg = "本轮回答未能通过证据复核，已停止发送。请稍后重试。"
-        yield event_text("done",{"status":"failed","error":msg})
+        result = {"status":"failed", "error":msg, "build":CLASSROOM_BUILD}
+        if isinstance(exc, FormatError):
+            result["rejection"] = "evidence" if isinstance(exc, ReviewError) else "format"
+        yield event_text("done", result)
     finally:
         try:
             if source is not None:
@@ -366,5 +385,8 @@ def _synchronous(feed):
             # Only the authenticated Pages worker consumes this private field.
             if note and event.get("status") == "completed" and not event.get("error"):
                 event["_study_note"] = note
+            if (note and event.get("status") == "failed" and event.get("rejection")
+                    and note.get("source") == "student_only"):
+                event["_student_input"] = note
             return jsonify({**event,"presentations":[{"content":"".join(content)}]}), (502 if event.get("error") else 200)
     return jsonify(error="教学中断"),502

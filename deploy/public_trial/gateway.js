@@ -63,6 +63,26 @@ function reviewSummary(question, text) {
   return value;
 }
 
+// A failed presentation can carry only a separate learner submission.
+// Reconstruct it from complete clauses of the current request. A model's
+// paraphrase, a reordered condition or a proposed mark cannot be committed.
+function reviewSubmission(question,note) {
+  if (isolateHistory.test(question)||noStorage.test(question)||sensitiveNote.test(question)||
+      privateInput.test(question)||!Array.isArray(note.excerpts)||!note.excerpts.length||
+      note.excerpts.length>4||new Set(note.excerpts).size!==note.excerpts.length) return '';
+  const phrases=question.trim().replace(/\s+/gu,' ').split(splitInput)
+      .map(v=>v.replace(/^[ ，,]+|[ ，,]+$/gu,''));
+  let start=0;
+  for (const part of note.excerpts) {
+    if (typeof part!=='string'||part.length<4||part.length>140||controlInput.test(part)) return '';
+    const index=phrases.indexOf(part,start);
+    if(index<0) return '';
+    start=index+1;
+  }
+  const text=note.excerpts.join('。');
+  return text.length<=150 ? '学生提交（答复未送达，待核实）：'+text : '';
+}
+
 async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,tag}) {
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
@@ -96,8 +116,14 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
         return fail('请使用 1 至 180 字，不要填写联系方式、链接或身份信息。',400);
       const args=[user.uid,noteId,at,before,now-30*day];
       const scope=' WHERE uid=? AND id=? AND at=? AND note=? AND at>=?';
-      const result=await (remove ? stmt('DELETE FROM study_notes'+scope,...args) :
-        stmt('UPDATE study_notes SET note=?'+scope,after.trim(),...args)).run();
+      // Revoke in-flight writes that may have used the old value. The
+      // generation change and the compare-and-set are one D1 transaction.
+      const [,result]=await db.batch([
+        stmt('UPDATE study_consent SET generation=? WHERE uid=? AND EXISTS (SELECT 1 FROM study_notes'+scope+')',
+          uid(),user.uid,...args),
+        remove ? stmt('DELETE FROM study_notes'+scope,...args) :
+          stmt('UPDATE study_notes SET note=?'+scope,after.trim(),...args)
+      ]);
       if(result.meta.changes!==1) return fail('摘要已经变化，请刷新后重新核对。',409);
     } else if (method==='DELETE' && data.confirm===true) {
       await db.batch([stmt('UPDATE study_consent SET generation=? WHERE uid=?',uid(),user.uid),
@@ -176,7 +202,8 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       body:JSON.stringify(input)});
   } catch {return fail('魔搭课堂服务暂时无法连接，请稍后重试。',503);}
   const type=upstream.headers.get('content-type')||'';
-  if (!upstream.ok) {
+  const rejected=path==='/api/teach' && upstream.status===502 && type.includes('application/json');
+  if (!upstream.ok && !rejected) {
     if ([400,409,410,413,422,429].includes(upstream.status) && type.includes('application/json'))
       return response(await upstream.json(),upstream.status);
     return fail('模型或课堂服务暂时无法响应，请稍后重试。',503);
@@ -187,23 +214,34 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     return new Response(upstream.body,{headers});
   }
   const save=async note=>{
-    if (!active || !plain(note?.text,180)||!note.text.trim()||!/^[a-z_]{2,50}$/.test(note.subject)) return false;
-    const reviewed=reviewSummary(data.concept,note.text);
+    if (!active || typeof note?.subject!=='string'||!/^[a-z_]{2,50}$/.test(note.subject)||noStorage.test(data.concept)) return false;
+    const reviewed=note.source==='student_only' ? reviewSubmission(data.concept,note) :
+      plain(note.text,180) ? reviewSummary(data.concept,note.text) : '';
     if (!reviewed || !plain(reviewed,180)) return false;
+    // Repeating identical evidence under a fresh token must not displace
+    // previous learning records. Read back the existing record under the
+    // same consent generation, without extending its retention period.
+    const guard=' FROM study_consent WHERE uid=? AND generation=? AND EXISTS (SELECT 1 FROM sessions WHERE tag=? AND uid=? AND expires>?)';
+    const holds='EXISTS (SELECT 1 FROM study_notes WHERE uid=? AND subject=? AND note=? AND at>=?)';
+    const scope=[user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)];
+    const key=[user.uid,note.subject,reviewed,now-30*day];
     const writes=await db.batch([
-      stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,? FROM study_consent WHERE uid=? AND generation=? AND EXISTS (SELECT 1 FROM sessions WHERE tag=? AND uid=? AND expires>?)',
-        note.subject,reviewed,now,user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)),
-      stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid)]);
-    return writes[0].meta.changes===1;
+      stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,?'+guard+' AND NOT '+holds,
+        note.subject,reviewed,now,...scope,...key),
+      stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid),
+      stmt('SELECT 1'+guard+' AND '+holds,...scope,...key)
+    ]);
+    return writes[2]?.results?.length===1;
   };
   if (!path.endsWith('/stream')) {
     if (!type.includes('application/json')) return fail('课堂服务尚未就绪。',503);
     if (!teaching) return new Response(upstream.body,{headers});
-    const result=await upstream.json();
-    const note=result._study_note;
-    delete result._study_note;
+    const result=await upstream.json().catch(()=>null);
+    if (!result || typeof result!=='object' || (rejected && !isRejection(result)))
+      return fail('模型或课堂服务暂时无法响应，请稍后重试。',503);
+    const note=rejected ? result._student_input : result._study_note;
     await finishStudy(result,note,active ? save : null);
-    return response(result);
+    return response(result,upstream.status);
   }
   if (!type.includes('text/event-stream')) return fail('未收到教学流，请稍后重试。',503);
   if (!teaching) return new Response(upstream.body,{headers});
@@ -212,11 +250,38 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
 
 // Private proposals are never sent to the browser. Only a successful D1
 // transaction during an active consent generation is a saved summary.
+function isRejection(result) {
+  return result.status==='failed' && ['format','evidence'].includes(result.rejection);
+}
+
 async function finishStudy(result,note,save) {
+  delete result._study_note;
+  delete result._student_input;
+  delete result.memory_source;
   if ('memory_saved' in result) result.memory_saved=false;
-  if (result.status==='completed' && !result.error && note && save) {
+  const blocked=isRejection(result);
+  if (blocked) {
+    // Use only public error codes. Do not echo the rejected answer, student
+    // excerpts, scores or provider exception text from a failed response.
+    for (const key of Object.keys(result))
+      if (!['status','rejection','build'].includes(key)) delete result[key];
+    result.error=result.rejection==='evidence' ?
+      '本轮回答未能通过证据复核，已停止发送。请稍后重试。' :
+      '未能按本轮要求生成完整回答，请简化问题或调整限制。';
+    result.memory_saved=false;
+  }
+  const learnerOnly=note?.source==='student_only';
+  if (note && save && (blocked ? learnerOnly : !learnerOnly && result.status==='completed' && !result.error)) {
     try {result.memory_saved=await save(note)===true;}
     catch {result.memory_saved=false;}
+    if (blocked) {
+      if (result.memory_saved) {
+        result.memory_source='student_only';
+        result.error+='已按你的设置保留本轮提交的学习资料，可在学习摘要中查看或修改。';
+      } else {
+        result.error+='本轮学习摘要未保存。';
+      }
+    }
   }
 }
 
@@ -230,20 +295,25 @@ function classroomStream(body,save) {
         if (i<0) {
           const part=await reader.read();
           if (part.done) {controller.close();return;}
-          pending+=decoder.decode(part.value,{stream:true});
+          pending=(pending+decoder.decode(part.value,{stream:true})).replace(/\r\n/g,'\n');
           if (pending.length>131072) throw Error('invalid stream');
           continue;
         }
         let block=pending.slice(0,i);
         pending=pending.slice(i+2);
-        if (block.startsWith('event: study_note\n')) {
-          note=JSON.parse(block.slice(block.indexOf('data: ')+6));continue;
+        const frame=/^event: *([a-z_]+)\ndata: *([^\n]+)$/.exec(block);
+        if (!frame) throw Error('invalid classroom event');
+        if (frame[1]==='study_note') {
+          if (note!==null) throw Error('duplicate private proposal');
+          note=JSON.parse(frame[2]);continue;
         }
-        if (block.startsWith('event: done\n')) {
-          const result=JSON.parse(block.slice(block.indexOf('data: ')+6));
+        if (frame[1]==='done') {
+          const result=JSON.parse(frame[2]);
           await finishStudy(result,note,save);
-          note=null;
-          block='event: done\ndata: '+JSON.stringify(result);
+          controller.enqueue(text.encode('event: done\ndata: '+JSON.stringify(result)+'\n\n'));
+          controller.close();
+          reader.cancel().catch(()=>{});
+          return;
         }
         controller.enqueue(text.encode(block+'\n\n'));return;
       }

@@ -122,6 +122,8 @@ def test_same_question_different_help_and_session_boundaries(edge):
         reply = "{}"
         if "课堂证据复核员" in system:
             reply = json.dumps(dict(issue="none", quote=""))
+        elif "学习证据核对员" in system and reason in messages[-1]["content"]:
+            reply = json.dumps(dict(observe(reason, "revision"), basis="原点两侧函数都递增"))
         elif "教学规划专家" in system:
             reply = json.dumps({"learning_intent":"feedback","observation":observe(reason,"revision"),
                                 "steps":[dict(step_id=1,topic="极值",type="present",bloom="apply")]})

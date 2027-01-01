@@ -15,8 +15,35 @@ from check_formative_dialogue import (Classroom, Suspended, decode, failure, req
                                       safe_answer, MOVES, REFLECTIONS)
 
 CASES = {**LANG_BIO, **QUANT}
-REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect", "overrefusal"}
+REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect", "overrefusal", "language"}
 SIGNALS = {"unknown", "pause", "assent", "attempt", "reason", "revision", "transfer", "stuck"}
+
+
+BUILD = "novis-20270102.1"
+JUDGMENTS = {"unobserved", "self_report", "attempt", "uncertain", "conflict",
+             "reasoned", "transfer_candidate", "reproduction"}
+SKILLS = {"wait", "listen", "clarify", "invite", "model_step", "check_reason",
+          "challenge", "explain", "plan", "practice"}
+EVIDENCE = {"none", "quoted", "observed"}
+TOOLS = {"corpus", "reason_check", "recall", "subject_reference", "counterexample",
+         "language_check", "evidence_review", "arithmetic"}
+
+
+def _educator_receipt(receipt, row):
+    raw = receipt.get("educator")
+    raw = raw if isinstance(raw, dict) else {}
+    public = {}
+    for key, allowed in (("signal", SIGNALS), ("judgment", JUDGMENTS),
+                         ("skill", SKILLS), ("evidence", EVIDENCE)):
+        v = raw.get(key)
+        public[key] = v if isinstance(v, str) and v in allowed else None
+    tools = raw.get("tools")
+    if not isinstance(tools, list) or not all(isinstance(t, str) and t in TOOLS for t in tools):
+        tools = None
+    public["tools"] = tools
+    row["educator"] = public
+    if None in public.values():
+        row["review"].append("教育判断回执不完整")
 
 
 def _emit(row):
@@ -25,6 +52,11 @@ def _emit(row):
 
 
 def _receipt(receipt, row, issues):
+    if receipt.get("build") == BUILD:
+        row["build"] = BUILD
+        _educator_receipt(receipt, row)
+    elif receipt.get("build"):
+        issues.append("构建版本不符")
     decision = receipt.get("teaching_decision") or {}
     review = receipt.get("evidence_review") or {}
     detected = receipt.get("subject_detected")

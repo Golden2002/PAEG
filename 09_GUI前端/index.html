@@ -1987,7 +1987,7 @@ body {
   </div>
   <div class="study-page">
     <label class="memory-switch" for="study-consent">记住跨会话学习摘要<input id="study-consent" type="checkbox" role="switch" disabled></label>
-    <p class="study-intro">开启后，系统会概括你在课堂对话中的疑问、修正与待验证的判断，供后续教学参考。摘要可能有误，你可以更正或删除。摘要不计入成绩。</p>
+    <p class="study-intro">开启后，系统会概括你在课堂对话中的疑问、修正与待验证的判断，供后续教学参考。教师答复被拦截时，系统只保留你提供的题设或作答片段，并标明需要核实。摘要可能有误，你可以更正或删除。摘要不计入成绩。</p>
     <dl class="study-limits">
       <div><dt>保留期限</dt><dd>30 <small>天</small></dd></div>
       <div><dt>最多保存</dt><dd>12 <small>条</small></dd></div>
@@ -3310,6 +3310,10 @@ async function teach(question, subject, subtopic, followUp = false) {
           receivedDone = true;
           if (obj.status === 'failed' || obj.error) {
             ReadingRoom.setCheckpoint(null);
+            if (obj.memory_saved === true && obj.memory_source === 'student_only' &&
+                STATE.learnerId === context.learner_id) {
+              window.PaegPractice?.recover?.(context.learner_id);
+            }
             throw new Error(obj.error || '教学暂时中断，请重试。');
           }
           const leaveSpace = ['wait','probe','release','bridge','clarify'].includes(obj.teaching_decision?.move);

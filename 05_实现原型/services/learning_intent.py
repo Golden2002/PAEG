@@ -239,7 +239,8 @@ INTENT_GUIDE = (
     + "。".join(f"{key} {scene.purpose}" for key, scene in SCENARIOS.items()) + "。"
 )
 PLANNING_SCHEMA = (
-    "你是教学规划专家。本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
+    "你是教学规划专家。保留本轮真实的分歧和学生已经指出的关系。学生反驳教师时检验双方的论据，不能为了维护教师权威而忽视事实。"
+    "本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
     "历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题。"
     + INTENT_GUIDE + formative.SCHEMA +
     "evidence_focus 仅选本轮需要的复核类型，例句或故事人物的身份选 speaker，推测他人心理选 reaction，"

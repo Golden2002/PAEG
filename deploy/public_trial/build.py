@@ -19,8 +19,14 @@ def build(target, accounts=False, live=False):
     if accounts:
         source = (here / "accounts.js").read_text(encoding="utf8")
         if live:
-            from services.learner_memory import _IGNORE_HISTORY
-            source += "\nconst isolateHistory = new RegExp(" + json.dumps(_IGNORE_HISTORY.pattern) + ", 'iu');"
+            from services.learner_memory import (_IGNORE_HISTORY, _SENSITIVE_NOTE, _SUBMISSION_PRIVATE,
+                                                 _SUBMISSION_CONTROL, _SUBMISSION_SPLIT)
+            from services.learning_intent import _NO_STORAGE
+            # The Python reviewer and the D1 writer enforce the same exclusions.
+            for name, rule in (("isolateHistory", _IGNORE_HISTORY), ("noStorage", _NO_STORAGE),
+                               ("sensitiveNote", _SENSITIVE_NOTE), ("privateInput", _SUBMISSION_PRIVATE),
+                               ("controlInput", _SUBMISSION_CONTROL), ("splitInput", _SUBMISSION_SPLIT)):
+                source += f"\nconst {name} = new RegExp(" + json.dumps(rule.pattern) + ", 'iu');"
             source += "\n" + (here / "gateway.js").read_text(encoding="utf8")
         (target / "_worker.js").write_text(source, encoding="utf8")
         (target / "_routes.json").write_text(json.dumps(

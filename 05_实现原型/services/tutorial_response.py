@@ -1,7 +1,7 @@
 """Output constraints for one-to-one dialogue. Never publish an invalid draft."""
 import re
 from services.learner_memory import turn_preferences
-from services.teaching_language import chinese_comment_count, french_only, proofread, sentence_count
+from services.teaching_language import chinese_comment_count, french_only, proofread, prose_issue, sentence_count
 
 
 class FormatError(ValueError):
@@ -72,7 +72,7 @@ def instructions(grade):
         "若需回顾，使用同一问题的历史与摘要。核对原题时必须逐项追溯已知量，缺条件要明确说出缺什么，"
         "不得替学生假设数值、编造旧题或顺着学生报出的答案倒推条件。新设例题须明确标注。"
         "区分初值、变化量、结果，核对大小方向。若不确定原数字，仅做定性说明。量纲相同不代表建模合理，要区分运算与物理假设。不要混淆充分、必要与等价。数学推断不得用未经验证的类比补充结论。概率推断逐项核对先验和似然，区分单次证据与联合证据的作用。独立复算数值和单位再评价学生，区分已知量、学生的猜想和实际结论。不要把摘要当作证明。"
-        "优先遵守本轮任务及语言要求，学生未要求练习时不固定留题。禁止工具调用。"
+        "优先遵守本轮任务及语言要求，学生未要求练习时不固定留题。外部操作由课堂程序负责，正文中不得生成工具调用。"
     )
 
 
@@ -238,6 +238,21 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
+        prose_error = prose_issue(answer, question)
+        if prose_error:
+            errors.append(prose_error)
+        if (re.search(r"你是谁|你叫什么|你是人吗|你是薇依吗", question)
+                and not re.search(r"翻译|怎么说|造句|原样|扮演|台词", question)
+                and re.search(r"我(?:就)?是(?:真人|人类|西蒙娜|薇依)|我不是(?:人工智能|AI)", answer, re.I)):
+            errors.append("请如实说明自己是人工智能教师 Émile Novis，不得冒充真人。")
+        from services.educator_tools import dispatch
+        numeric = dispatch("arithmetic", answer)
+        if numeric.checks and "educator" in prompt.trace:
+            plugins = prompt.trace["educator"]["tools"]
+            if "arithmetic" not in plugins:
+                plugins.append("arithmetic")
+        if False in numeric.checks and not re.search(r"原样|逐字|复述|改错|抄写|错例|判断对错|照抄", question):
+            errors.append("独立的加减等式不成立。重新计算并核对百分数与小数，保持题设不变。")
         if carbon:
             issue = gas_exchange.issue(question, answer)
             if issue:
@@ -333,6 +348,8 @@ def respond(model, prompt, question):
                 prompt.trace["evidence_review"] = dict(status="passed", checks=checks, revision=revision)
         if not errors:
             prompt.trace["language_control"] = control
+            from services.educator import completed
+            completed(prompt.trace)
             if rules:
                 prompt.trace['layers'].append('response_check')
             return answer

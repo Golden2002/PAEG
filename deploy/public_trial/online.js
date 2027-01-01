@@ -205,6 +205,9 @@
       study();
     },
     update(){},
+    recover(uid) {
+      if (uid && uid===active) study();
+    },
     finish(result,bubble) {
       if(!bubble || !result.model || !bubble.isConnected) return;
       const meta=document.createElement('details'),title=document.createElement('summary');
@@ -220,7 +223,20 @@
         task.textContent='本轮任务为'+intent+'。';
         meta.append(task);
       }
-      explainDecision(meta,result.teaching_decision);
+      const grounds = {
+        self_report:'你表示已经听懂了。是否能够独立解释，还要看你自己的思路。',
+        reproduction:'这段表述与先前的示范相近。仅凭复述，我还无法判断你能否独立运用这个方法。',
+        conflict:'我需要分别核对你给出的结论和理由。你可以指出我理解有误的地方。',
+        reasoned:'我只核对你在这一步给出的理由，其他情形还需要分别判断。',
+        transfer_candidate:'你尝试在新的情境中运用先前的思路。我会核对条件的变化是否影响原来的判断。'
+      };
+      const finding=result.educator?.judgment;
+      if (typeof finding==='string' && Object.hasOwn(grounds,finding) &&
+          result.teaching_decision?.move==='normal') {
+        const paragraph=document.createElement('p');
+        paragraph.textContent=grounds[finding];
+        meta.append(paragraph);
+      } else explainDecision(meta,result.teaching_decision);
       const control=result.language_control;
       if (control?.checked===true) {
         const language=document.createElement('p');

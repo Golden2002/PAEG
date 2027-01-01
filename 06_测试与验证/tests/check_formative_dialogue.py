@@ -181,6 +181,13 @@ def run(case, extended, issue=None):
                 answer, receipt = decode(raw)
                 row.update(answer=safe_answer(answer, room, attempt), characters=len(answer),
                            questions=len(re.findall("[?？]", answer)))
+                if issue:
+                    from check_evidence_dialogue import BUILD, _educator_receipt
+                    if receipt.get('build') == BUILD:
+                        row.update(build=BUILD, review=issues)
+                        _educator_receipt(receipt, row)
+                    elif receipt.get('build'):
+                        issues.append("构建版本不符")
                 row["stages"] = len(receipt.get("teaching_stages", []))
                 row["calls"] = int(receipt.get("inference_calls", 0))
                 row["tokens"] = int(receipt.get("total_tokens", 0))

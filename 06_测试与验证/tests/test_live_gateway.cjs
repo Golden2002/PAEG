@@ -84,6 +84,7 @@ test('explicit one-turn isolation omits profile and consent reads, even with for
 test('note corrections compare the original by account, id, timestamp and text',async()=>{
   const edits=[];
   const args={user:{uid:'student'},path:'/api/study',method:'PATCH',now:100,
+    db:{batch:async items=>[{},await items[1].run()]},
     stmt:(sql,...values)=>({run:async()=>{edits.push({sql,values});return {meta:{changes:0}}}})};
   const note={noteId:1,at:15,before:'我不太明白电流。',after:'我区分了电流和电能。'};
   assert.equal((await ctx.liveRequest({...args,data:note})).status,409);
@@ -106,7 +107,7 @@ test('sync and stream use identical consent checks and strip proposed notes',asy
       env:{PAEG_GATEWAY_KEY:'example'},tag:async()=> 'e'.repeat(48),
       stmt(sql){return {sql, first:async()=>sql.includes('consent')?(enabled?{generation:'v'}:null):{hits:1},all:async()=>({results:[]})}},
       db:{batch:async stmts=>{
-        if(stmts[0].sql.includes('INSERT INTO study_notes')){writes++;return [{meta:{changes:1}}];}
+        if(stmts[0].sql.includes('INSERT INTO study_notes')){writes++;return [{meta:{changes:1}},{},{results:[{}]}];}
         return [{results:[{hits:1}]},{results:[{hits:1}]}];
       }}
     });
@@ -202,7 +203,7 @@ test('both transports review proposals before inserting them into a consented ac
       stmt(sql,...args){return {sql,args,first:async()=>sql.includes('consent')?{generation:'v'}:{hits:1},all:async()=>({results:[]})}},
       db:{batch:async stmts=>{
         if(stmts[0].sql.includes('INSERT INTO study_notes')){
-          saved=stmts[0].args[1];return [{meta:{changes:1}}];
+          saved=stmts[0].args[1];return [{meta:{changes:1}},{},{results:[{}]}];
         }
         return [{results:[{hits:1}]},{results:[{hits:1}]}];
       }}
@@ -252,4 +253,81 @@ test('D1 acceptance credits are account and turn specific, single use, expiring 
   assert.equal(calls,1);
   assert.equal(db.prepare('SELECT hits FROM inference_usage WHERE bucket=?').get(key).hits,0);
   db.close();
+});
+
+test('only verbatim, authorized, ordered student clauses survive a rejected draft',()=>{
+  const a='已知这两条直线垂直',b='我算出夹角为90°',note={excerpts:[a,b]};
+  const q=a+'。'+b+'。请只给提示。';
+  assert.equal(ctx.reviewSubmission(q,note),'学生提交（答复未送达，待核实）：'+a+'。'+b);
+  for(const suffix of ['请勿记录。','这次忽略历史。','邮箱 a@example.net','成绩是90分。'])
+    assert.equal(ctx.reviewSubmission(q+suffix,note),'');
+  for(const excerpts of [[a,'我已掌握'],[b,a],[b,b],['这两条直线垂直'],[a,'请只给提示'],[]])
+    assert.equal(ctx.reviewSubmission(q,{excerpts}),'');
+});
+
+test('blocked responses keep only learner evidence across sign-ins, subject to consent and session at commit',async()=>{
+  const {DatabaseSync}=require('node:sqlite');
+  for (const stream of [false,true]) for(const revoke of ['none','erase','single','disable','logout','expired','offline']){
+    const db=new DatabaseSync(':memory:');
+    db.exec(fs.readFileSync(path.join(root,'deploy/public_trial/schema.sql'),'utf8'));
+    const now=Math.floor(Date.now()/1000);
+    db.exec(`PRAGMA foreign_keys=ON;
+      INSERT INTO accounts(uid,identifier_tag,password_tag,nickname,created,touched) VALUES('a','a','x','a',1,1),('b','b','x','b',1,1);
+      INSERT INTO sessions VALUES('old','a',${now+1000}),('new','a',${now+1000}),('other','b',${now+1000});
+      INSERT INTO study_consent VALUES('a','first'),('b','first');`);
+    const stmt=(sql,...args)=>({
+      first:async()=>db.prepare(sql).get(...args),all:async()=>({results:db.prepare(sql).all(...args)}),
+      run:async()=>/RETURNING|^SELECT/.test(sql)?{results:db.prepare(sql).all(...args)}:{meta:db.prepare(sql).run(...args)}
+    });
+    const pathName=stream?'/api/teach/stream':'/api/teach';
+    const part='补充题设，已知第一次抽出红球的概率为40%';
+    const args={
+      path:pathName,method:'POST',user:{uid:'a',answers:'{}'},session:'old',now,
+      data:{concept:part+'。请只给提示。',subject:'math',attempt_token:'blocked'},
+      req:new Request('https://site.invalid'+pathName),env:{PAEG_GATEWAY_KEY:'fixture'},
+      tag:async(kind,text)=>kind+text,stmt,db:{batch:async items=>Promise.all(items.map(item=>item.run()))}
+    };
+    if(revoke==='single') db.prepare("INSERT INTO study_notes VALUES(1,'a','math','prior',?)").run(now);
+    ctx.fetch=async()=>{
+      if(revoke==='single') await ctx.liveRequest({...args,path:'/api/study',method:'PATCH',
+        data:{noteId:1,at:now,before:'prior',after:null,confirm:true}});
+      if(revoke==='erase') await ctx.liveRequest({...args,path:'/api/study',method:'DELETE',data:{confirm:true}});
+      if(revoke==='disable'){
+        for(const enabled of [false,true]) await ctx.liveRequest({...args,path:'/api/study',method:'PUT',data:{enabled}});
+      }
+      if(revoke==='logout') db.exec("DELETE FROM sessions WHERE tag='old'");
+      if(revoke==='expired') db.exec("UPDATE sessions SET expires=1 WHERE tag='old'");
+      if(revoke==='offline') db.exec("CREATE TRIGGER outage BEFORE INSERT ON study_notes BEGIN SELECT raise(ABORT,'offline'); END;");
+      const result={status:'failed',rejection:'evidence',memory_saved:true,memory_source:'fake',error:'DRAFT',score:100};
+      const note={subject:'math',source:'student_only',excerpts:[part],text:'DRAFT'};
+      return stream ?
+        new Response(line('study_note',note)+line('done',result)+line('done',result),{headers:{'Content-Type':'text/event-stream'}}):
+        Response.json({...result,_study_note:{text:'DRAFT'},_student_input:note},{status:502});
+    };
+    const r=await ctx.liveRequest(args);
+    assert.equal(r.status,stream?200:502);
+    const body=await r.text();
+    assert.doesNotMatch(body,/DRAFT|_student_input|study_note|excerpts|红球|score|fake/);
+    const result=JSON.parse(stream?body.split('data: ')[1]:body);
+    assert.equal(result.status,'failed');
+    assert.equal(result.memory_saved,revoke==='none',revoke);
+    assert.equal(result.memory_source,revoke==='none'?'student_only':undefined);
+    const rows=db.prepare('SELECT uid,note FROM study_notes').all();
+    assert.equal(rows.length,revoke==='none'?1:0);
+    if(rows.length) {
+      assert.equal(rows[0].uid,'a');
+      assert.equal(rows[0].note,'学生提交（答复未送达，待核实）：'+part);
+      assert.equal((await ctx.liveRequest({...args,session:'new'})).status,409);
+      const repeated=await ctx.liveRequest({...args,session:'new',data:{...args.data,attempt_token:'retry'}});
+      assert.match(await repeated.text(),/"memory_saved":true/);
+      assert.equal(db.prepare('SELECT count(*) AS count FROM study_notes').get().count,1);
+      for (const [uid,session] of [['a','new'],['b','other']]){
+        let posted;
+        ctx.fetch=async(url,init)=>{posted=JSON.parse(init.body);return Response.json({status:'completed'});};
+        await ctx.liveRequest({...args,path:'/api/teach',session,user:{uid,answers:'{}'},data:{concept:'上次那道抽球的题。',subject:'math'}});
+        assert.deepEqual(posted._profile.notes,uid==='a'?[rows[0].note]:[]);
+      }
+    }
+    db.close();
+  }
 });
