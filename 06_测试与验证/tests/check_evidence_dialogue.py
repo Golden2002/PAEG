@@ -1,0 +1,131 @@
+"""Offline by default. Operators use acceptance_budget.run_subject(query, subject).
+
+Only synthetic profiles and current questions go to the classroom. Reviewers
+compare the redacted JSON lines with the separate criteria after collection.
+"""
+import json
+import re
+import sys
+import time
+import uuid
+
+from biofrench_cases import CASES as LANG_BIO
+from quantitative_cases import CASES as QUANT
+from check_formative_dialogue import (Classroom, Suspended, decode, failure, require,
+                                      safe_answer, MOVES, REFLECTIONS)
+
+CASES = {**LANG_BIO, **QUANT}
+REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect", "overrefusal"}
+SIGNALS = {"unknown", "pause", "assent", "attempt", "reason", "revision", "transfer", "stuck"}
+
+
+def _emit(row):
+    sys.stdout.write(json.dumps(row, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+def _receipt(receipt, row, issues):
+    decision = receipt.get("teaching_decision") or {}
+    review = receipt.get("evidence_review") or {}
+    detected = receipt.get("subject_detected")
+    row["subject_detected"] = detected if detected in {*CASES, "general", "learning", "english"} else None
+    if detected != row["subject"]:
+        issues.append("识别学科与预期不符")
+    row["teaching_decision"] = {
+        key: decision.get(key) if decision.get(key) in allowed else None
+        for key, allowed in (("signal", SIGNALS), ("move", MOVES), ("previous", MOVES | {"none"}),
+                             ("reflection", REFLECTIONS))}
+    if None in row["teaching_decision"].values():
+        issues.append("教学决策回执不完整")
+    checks = review.get("checks")
+    row["evidence_review"] = dict(
+        status="passed" if review.get("status") == "passed" else None,
+        checks=checks if type(checks) is int and checks in (1, 2) else None,
+        revision=review.get("revision") if review.get("revision") in REVISIONS else None)
+    if None in row["evidence_review"].values():
+        issues.append("缺少有效证据审查回执")
+    for key in ("memory_used", "memory_saved", "profile_used"):
+        row[key] = receipt.get(key) is True
+    row.update(calls=int(receipt["inference_calls"]), tokens=int(receipt["total_tokens"]),
+               stages=len(receipt["teaching_stages"]), sources=len(receipt.get("sources", [])))
+    if receipt.get("warnings"):
+        issues.append("教学流程降级")
+    if row["turn"] in (1, 3) and not row["profile_used"]:
+        issues.append("新课堂首轮未使用画像")
+    if row["turn"] == 3 and not row["memory_used"]:
+        issues.append("重登后未取用摘要")
+
+
+def _teach(room, question, attempt):
+    header = ("X-PAEG-Quota", "acceptance")
+    room.http.addheaders.append(header)
+    try:
+        return decode(room.call("POST", "teach/stream", dict(
+            learner_id=room.uid, lesson=room.lesson, subject="general", subtopic="",
+            grade_level="high_school", mode="teach", interactive=False,
+            concept=question, attempt_token=attempt)))
+    finally:
+        room.http.addheaders.remove(header)
+
+
+def run_dialogue(subject, issue):
+    profile = CASES[subject]["profile"]
+    questions = CASES[subject]["questions"]
+    attempts = [str(uuid.uuid4()) for _ in questions]
+    room = Classroom()
+    room.uid = room.call("POST", "register", room.account)["user_id"]
+    room.path = "profile/" + room.uid
+    failed = False
+    try:
+        room.call("PUT", room.path, dict(grade_level="high_school", self_description=profile))
+        require(room.call("PUT", "study", {"enabled": True})["enabled"], "未启用摘要")
+        state = room.call("GET", "study")
+        require(state["enabled"] and not state["notes"], "初始摘要状态错误")
+        previous = state["notes"]
+        issue(room.uid, attempts)
+        for n, (question, attempt) in enumerate(zip(questions, attempts), 1):
+            issues = []
+            row = dict(subject=subject, turn=n, lesson=1 + int(n > 2), question=question,
+                       profile=profile, review=issues)
+            if n == 3:
+                old = room.lesson
+                room.logout()
+                room.login()
+                require(room.lesson != old, "未切换课堂")
+                state = room.call("GET", "study")
+                row["profile_restored"] = room.call("GET", room.path).get("self_description") == profile
+                row["notes_restored"] = bool(previous and state["enabled"] and state["notes"] == previous)
+                if not row["profile_restored"] or not row["notes_restored"]:
+                    issues.append("重登后未完整恢复画像和摘要")
+                previous = state["notes"]
+            start = time.monotonic()
+            try:
+                answer, receipt = _teach(room, question, attempt)
+                row["answer"] = safe_answer(answer, room, attempt)
+                row["characters"] = len(answer)
+                row["questions"] = len(re.findall("[?？]", answer))
+                _receipt(receipt, row, issues)
+            except Exception as exc:
+                issues.append(failure(exc))
+            row["seconds"] = round(time.monotonic() - start, 2)
+            state = room.call("GET", "study")
+            row["notes"] = len(state["notes"])
+            row["notes_changed"] = state["notes"] != previous
+            if not state["enabled"] or row["notes_changed"] != row.get("memory_saved", False):
+                issues.append("摘要授权或写入回执与实际状态不符")
+            if n <= 2 and not row["notes_changed"]:
+                issues.append("本轮条件未存入摘要")
+            previous = state["notes"]
+            _emit(row)
+            failed |= bool(issues)
+            if any(i in ("HTTP 429", "服务限流或额度不可用") for i in issues):
+                raise Suspended
+    finally:
+        room.cleanup()
+    return failed
+
+
+if __name__ == "__main__":
+    for name, case in CASES.items():
+        for number, text in enumerate(case["questions"], 1):
+            _emit(dict(subject=name, turn=number, question=text))

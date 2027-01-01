@@ -96,6 +96,7 @@ class Messages:
     schedule_days: tuple[str, ...] = ()
     reference_locators: tuple[str, ...] = ()
     earlier_requests: tuple[str, ...] = ()
+    evidence_scope: object = None
 
 
 def _text(value):
@@ -219,6 +220,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     notes = () if isolated else study_notes(learner)
     selected, current, preferences = _turn_policy(student, "" if isolated else ctx.memory.instruction)
     feedback = ctx.feedback or {}
+    if live and stage in {"planner", "presenter"}:
+        from services.evidence_review import POLICY
+        policy("evidence_boundary", POLICY, 650)
     if live and stage == "planner":
         feedback = {}
     if live and stage in {"planner", "presenter"} and ctx.intent not in {"support", "pause"}:
@@ -378,13 +382,20 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     system, user = "\n\n".join(blocks), json.dumps(data, ensure_ascii=False)
     trace.update(system_chars=len(system), user_chars=len(user))
     ctx.last_trace = trace
-    locators = ()
+    locators, references, scope = (), (), None
+    if live:
+        trace["source_ids"] = []
     if live and "learner_memory" in data and "learner_memory" not in trace["truncated"]:
         public, _ = _public_references(ctx.memory)
-        locators = tuple(item.get("locator", "") for item in json.loads(public or "[]"))
+        references = tuple(json.loads(public or "[]"))
+        trace["source_ids"] = [item["id"] for item in references]
+        locators = tuple(item.get("locator", "") for item in references)
+    if live and stage == "presenter":
+        from services.evidence_review import Scope
+        scope = Scope.selected(data, trace["truncated"], references)
     previous_requests = ()
     if formative_move == "bridge" and not isolated:
         previous_requests = tuple(item["content"] for item in ctx.history[-6:]
                                   if isinstance(item, dict) and item.get("role") == "user"
                                   and isinstance(item.get("content"), str))
-    return Messages(system, user, trace, schedule_days, locators, previous_requests)
+    return Messages(system, user, trace, schedule_days, locators, previous_requests, scope)

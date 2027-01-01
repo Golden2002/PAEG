@@ -1,4 +1,4 @@
-"""Operator-only for the seven-turn public test. Supply a trusted D1 query function.
+"""Operator-only for bounded public tests. Supply a trusted D1 query function.
 
 The callable receives (SQL, parameters) and returns the rows of one statement.
 No public handler, browser credential, D1 discovery or token is provided here.
@@ -11,11 +11,29 @@ from check_formative_dialogue import Classroom, require, run
 
 
 def run_seven(query):
+    def exercise(issue):
+        failed = False
+        for case in ("biology", "math"):
+            failed |= run(case, False, issue=issue)
+        return failed
+    return _budgeted(query, (5, 2), exercise)
+
+
+def run_subject(query, subject):
+    """Four non-repeatable grants for one synthetic learner. True means review needed."""
+    from check_evidence_dialogue import CASES, run_dialogue
+    require(subject in CASES and len(CASES[subject]["questions"]) == 4, "未知学科或轮数不符")
+    return _budgeted(query, (4,), lambda issue: run_dialogue(subject, issue))
+
+
+def _budgeted(query, groups, exercise):
     health = Classroom().call("GET", "health")
     require(health.get("live") and health.get("connected") and not health.get("preview")
             and health.get("acceptance_quota") == 1
-            and health.get("version") == health.get("backend_version"), "公网未启用专用验收额度")
+            and health.get("version") and health.get("version") == health.get("backend_version"),
+            "公网未启用专用验收额度")
     keys = []
+    pending = iter(groups)
     day = int((time.time() + 8 * 3600) / 86400)
 
     def count():
@@ -23,8 +41,8 @@ def run_seven(query):
         return rows[0]["hits"] if rows else 0
 
     def issue(uid, attempts):
-        require(re.fullmatch(r"u[a-f0-9]{32}", uid) and len(attempts) in (2,5)
-                and len(keys)+len(attempts)<=7, "请检查合成账号和轮数")
+        require(re.fullmatch(r"u[a-f0-9]{32}", uid) and len(attempts) == next(pending, None)
+                and len(set(attempts)) == len(attempts), "请检查合成账号和轮数")
         items = ["qa:"+hashlib.sha256((uid+"|"+a).encode()).hexdigest() for a in attempts]
         keys.extend(items)
         values = ",".join(["(?,unixepoch()+1200,1)"]*len(items))
@@ -34,10 +52,8 @@ def run_seven(query):
 
     before = count()
     print("普通站点计数", before, flush=True)
-    failed = False
     try:
-        for case in ("biology","math"):
-            failed |= run(case, False, issue=issue)
+        failed = exercise(issue)
     finally:
         if keys:
             scope = " WHERE bucket IN ("+",".join(["?"]*len(keys))+")"
@@ -46,5 +62,5 @@ def run_seven(query):
             left = query("SELECT COUNT(*) AS n FROM inference_usage"+scope, keys)[0]["n"]
             print("专用额度已使用",spent,"清理",len(rows),"残留",left,"普通站点计数",count(),flush=True)
             require(not left, "本批仍有未清理的验收额度")
-    require(len(keys)==7 and spent==7 and len(rows)==7, "请复核实际使用的额度")
+    require(len(keys) == sum(groups) and spent == len(rows) == len(keys), "请复核实际使用的额度")
     return failed

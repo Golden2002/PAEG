@@ -100,7 +100,9 @@ def test_actual_live_kernel_intent(edge, monkeypatch, mode, intent, question, re
     def emulate(req):
         system = json.loads(req.data)["messages"][0]["content"]
         captured.append(system)
-        if "教学规划专家" in system:
+        if "课堂证据复核员" in system:
+            text = json.dumps(dict(issue="none", quote=""))
+        elif "教学规划专家" in system:
             text = json.dumps({"learning_intent": intent,"steps":[{"step_id":1, "type":"guide",
                               "topic":"下一步", "bloom":"apply", "duration_min":1}]})
         elif "教学助手" in system:
@@ -158,7 +160,9 @@ def test_natural_dialogue_recovers_from_bad_clarification_and_false_pause(edge, 
     def emulate(req):
         messages = json.loads(req.data)["messages"]
         system = messages[0]["content"]
-        if "教学规划专家" in system:
+        if "课堂证据复核员" in system:
+            text = json.dumps(dict(issue="none", quote=""))
+        elif "教学规划专家" in system:
             text = json.dumps({"learning_intent": candidate, "steps":[{"step_id":1, "type":"guide",
                                "topic":"本轮目标", "bloom":"apply", "duration_min":1}]})
         elif "教学助手" in system:

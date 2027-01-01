@@ -19,7 +19,8 @@ def edge(monkeypatch):
     def fake(req):
         body=json.loads(req.data)
         system=body["messages"][0]["content"]
-        reply = ("请比较两种条件下的后验概率，再解释原因。" if "教学助手" in system
+        reply = (json.dumps(dict(issue="none", quote="")) if "课堂证据复核员" in system
+                 else "请比较两种条件下的后验概率，再解释原因。" if "教学助手" in system
                  else "学生询问贝叶斯定理，仍需解释分母。" if "仅返回一个简短中文学习记录" in system
                  else "normal" if "教学模式识别" in system else "{}")
         return io.BytesIO(json.dumps({"choices":[{"message":{"content":reply}}],

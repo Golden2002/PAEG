@@ -70,7 +70,9 @@ def test_live_sync_and_stream_share_moves(edge):
     def fake(req):
         system=json.loads(req.data)["messages"][0]["content"]
         reply = "{}"
-        if "教学规划专家" in system:
+        if "课堂证据复核员" in system:
+            reply = json.dumps(dict(issue="none", quote=""))
+        elif "教学规划专家" in system:
             reply=json.dumps({"learning_intent":"feedback","observation":observe(text),
                               "steps":[dict(step_id=1,topic="变化量",type="present",bloom="apply")]})
         elif "一对一交流" in system:
@@ -118,7 +120,9 @@ def test_same_question_different_help_and_session_boundaries(edge):
         messages = json.loads(req.data)["messages"]
         system = messages[0]["content"]
         reply = "{}"
-        if "教学规划专家" in system:
+        if "课堂证据复核员" in system:
+            reply = json.dumps(dict(issue="none", quote=""))
+        elif "教学规划专家" in system:
             reply = json.dumps({"learning_intent":"feedback","observation":observe(reason,"revision"),
                                 "steps":[dict(step_id=1,topic="极值",type="present",bloom="apply")]})
         elif "一对一交流" in system:

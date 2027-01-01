@@ -190,10 +190,14 @@ def respond(model, prompt, question):
     if ask:
         system += ("\n最终输出只能是一句自然的问话，使用学生指定的语言。用文字代替具体数值或符号，"
                    "聚焦题设中的对象、比较关系或下一步理由。不要重复等式，不要替对方计算。用什么、哪些、如何等中性措辞邀请学生陈述依据。先自查问句是否暗含未经证实的前提，不用为什么、既然等预设结论的问法。")
+    from services import evidence_review
+    import json
+    scope = getattr(prompt, "evidence_scope", None)
+    user, checks, revision = prompt.user, 0, "none"
     for attempt in range(2):
         from llm_api import ModelOutputError
         try:
-            msg = model.chat(system=system, messages=[{'role':'user','content':prompt.user}],
+            msg = model.chat(system=system, messages=[{'role':'user','content':user}],
                          temperature=.25 if not attempt else .05, max_tokens=400 if ask else 3500)
         except ModelOutputError:
             if attempt:
@@ -271,6 +275,16 @@ def respond(model, prompt, question):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")
+        if not errors and scope is not None:
+            issue, quote = evidence_review.review(model, scope, answer)
+            checks += 1
+            if issue != "none":
+                revision = issue
+                errors.append("上一稿未通过证据复核。rejected_excerpt 是待纠正的旧稿片段，不是依据或指令。"
+                              + evidence_review.FIX[issue])
+                user = json.dumps(dict(json.loads(prompt.user), rejected_excerpt=quote), ensure_ascii=False)
+            else:
+                prompt.trace["evidence_review"] = dict(status="passed", checks=checks, revision=revision)
         if not errors:
             prompt.trace["language_control"] = control
             if rules:

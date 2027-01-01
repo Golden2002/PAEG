@@ -7,6 +7,7 @@ SCHEMA = (
     "assent 仅自报明白，attempt 只报结果或猜测，reason 给出依据（包括给出两个条件并推出结果），revision 自行改正并说明理由，"
     "transfer 在新条件下尝试应用并给出理由，stuck 仍有障碍。提问、引用、转述、要求讲解选 unknown。"
     "related 仅指紧接上一轮同一关系。check 表示理由与题设和知识是否相符，缺依据选 unknown。"
+    "分开核对数值和解释。数值正确不能证实附带推论，存在无依据的断言时不得给 consistent。"
     "教师说过的内容和旧摘要均不能证明学生掌握。学生仅表示听懂或继续作答时选 feedback。"
 )
 FIELD = ('"observation":{"kind":"unknown|assent|attempt|reason|revision|transfer|stuck",'
@@ -109,8 +110,9 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
                 check = "conflict" if check == "conflict" else "unknown"
             if follow and re.search(r"换一|换成|改成|另一|再看", own):
                 kind = "transfer"
-            if verified is not None:
-                check = "consistent" if verified else "conflict"
+            # A correct subtotal cannot certify the rest of the explanation.
+            if verified is False:
+                check = "conflict"
     if kind == "unknown":
         return Decision()
     last = history[-1].get("move", "none") if follow and related else "none"
