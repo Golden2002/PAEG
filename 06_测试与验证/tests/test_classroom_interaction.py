@@ -35,8 +35,9 @@ class ClassroomInteraction(unittest.TestCase):
             if uri == "/api/teach/stream":
                 turn = route.request.post_data_json
                 fixture.turns.append(turn)
-                method = turn.get("learning_mode") == "method"
-                done = dict(model="fixture", learning_intent="plan" if method else "language",
+                intent = getattr(self, "intent", "language")
+                method = intent in {"plan", "clarify"}
+                done = dict(model="fixture", learning_intent=intent,
                     status="completed", profile_used=not method, memory_used=False,
                     language_control={} if method else dict(checked=True, revised=True, protected=True),
                     prompt_layers=["intent", "teaching_language"], inference_calls=3)
@@ -190,39 +191,83 @@ class ClassroomInteraction(unittest.TestCase):
         self.assertEqual(p.locator(".msg.paeg .md-content").count(),2)
         self.assertEqual(p.evaluate("lessonMath('暗纹条件N$ 为偶数，$N=2k$')"), "暗纹条件$N$ 为偶数，$N=2k$")
 
-    def test_keyboard_planning_and_fresh_session(self):
-        p = self.load()
-        p.focus('[data-mode="answer"].mode-btn')
-        p.keyboard.press("ArrowRight")
-        self.assertTrue(p.locator('[data-mode="method"].mode-btn').evaluate(
-            "t => t === document.activeElement && t.getAttribute('aria-selected')==='true'"))
-        p.click("#rr-plan")
-        p.fill("[name=goal]", "复习函数")
-        p.fill("[name=budget]", "每天 20 分钟")
-        p.click("#rr-request [type=submit]")
+    def test_live_registration_does_not_interrupt_a_question(self):
+        p = self.load(False)
+        text = "我只有周末能学，怎么开始？"
+        p.fill("#question-input", text)
+        p.click("#ask-btn")
+        p.click("#tab-register")
+        p.fill("#auth-identifier", "triallearner")
+        p.fill("#auth-password", "only-testing")
+        p.click("#auth-submit")
+        p.wait_for_selector("html[data-account=member]")
+        self.assertFalse(p.locator("#questionnaire-modal").is_visible())
+        self.assertEqual(p.input_value("#question-input"), text)
         self.assertFalse(self.fixture.turns)
-        p.keyboard.press("Enter")
-        p.click(".study-sources summary")
-        self.assertEqual(len(self.fixture.turns), 1)
-        request = self.fixture.turns[0]
-        self.assertEqual(request["learning_mode"], "method")
-        self.assertIn("每天 20 分钟", request["concept"])
+        p.click("#questionnaire-status-btn")
+        p.wait_for_selector("#questionnaire-modal.open")
+        p.click("#questionnaire-skip")
+        self.assertEqual(p.input_value("#question-input"), text)
+        self.assertFalse(self.fixture.turns)
+
+    def test_free_planning_and_fresh_session(self):
+        p = self.load()
+        self.assertEqual(p.locator("#rr-request,#rr-plan,#rr-task-tools,#rr-mode-method").count(), 0)
+        self.assertEqual(p.locator(".mode-btn:visible").all_text_contents(), ["课堂对话", "知识库", "倾诉"])
+        self.assertFalse(self.fixture.turns)
+        turns = [
+            ("我想安排一下复习，但每天只有二十分钟。", "clarify"),
+            ("高数，我想掌握导数。", "plan"),
+            ("周四没空了，其他不变。", "plan"),
+            ("为什么极值点的导数可能不存在？", "explain"),
+        ]
+        for i, (text, self.intent) in enumerate(turns, 1):
+            p.fill("#question-input", text)
+            p.keyboard.press("Enter")
+            p.wait_for_selector(f":nth-match(.study-sources, {i})")
+            p.wait_for_selector("#ask-btn:not([data-generating])")
+            self.assertEqual(len(self.fixture.turns), i)
+            request = self.fixture.turns[-1]
+            self.assertEqual(request["concept"], text)
+            self.assertEqual(request["mode"], "teach")
+            self.assertNotIn("learning_mode", request)
+            self.assertEqual(request["lesson"], self.fixture.turns[0]["lesson"])
+            self.assertFalse(p.locator("#action-bar").is_visible())
+            self.assertEqual(p.locator(".rr-quiz").count(), int(i == 4))
         self.assertNotIn("/api/method", self.fixture.requests)
-        self.assertNotIn("已校阅", p.inner_text(".study-sources"))
-        p.click("#rr-index button")
-        self.assertTrue(p.locator(".msg.user").evaluate("el => el===document.activeElement"))
+        self.assertNotIn("/api/intent/infer", self.fixture.requests)
+        p.locator("#rr-index button").first.click()
+        self.assertTrue(p.locator(".msg.user").first.evaluate("el => el===document.activeElement"))
         p.once("dialog", lambda d: d.accept())
         p.click("#new-lesson")
         self.assertFalse(p.locator("#rr-index").is_visible())
         self.assertEqual(p.input_value("#subject-select"), "")
         self.fixture.send("怎么说早上好？")
-        self.assertNotEqual(self.fixture.turns[1]["lesson"], request["lesson"])
-        self.assertNotIn("learning_mode", self.fixture.turns[1])
+        self.assertNotEqual(self.fixture.turns[-1]["lesson"], request["lesson"])
+
+    def test_optional_examples_and_specialized_tools(self):
+        p = self.load()
+        p.wait_for_selector("#opening[data-welcome]")
+        p.fill("#question-input", "还未表达完整的想法")
+        p.click("#rr-start")
+        self.assertEqual(p.input_value("#question-input"), "还未表达完整的想法")
+        self.assertTrue(p.locator("#rr-next").is_visible())
+        p.focus("#rr-mode-teach")
+        p.keyboard.press("ArrowRight")
+        self.assertTrue(p.locator("#rr-mode-knowledge").evaluate("b=>b===document.activeElement"))
+        for mode in ("answer","chat"):
+            p.click("#tools-btn")
+            p.click(f'[data-aux="{mode}"]')
+            self.assertTrue(p.locator(f"#rr-mode-{mode}.active").is_visible())
+            p.click("#rr-mode-teach")
+            self.assertFalse(p.locator(f"#rr-mode-{mode}").is_visible())
+        self.assertEqual(p.input_value("#question-input"), "还未表达完整的想法")
+        self.assertFalse(self.fixture.turns)
 
     def test_teaching_transfer_scopes_one_response(self):
         p = self.load()
         self.fixture.send("第一轮学生问题")
-        p.click('[data-mode="method"].mode-btn')
+        self.intent = "plan"
         self.fixture.send("第二轮学生提问")
         p.fill("#question-input", "尚未发送的个人文字")
         p.locator(".rr-prepare").first.click()
@@ -249,7 +294,7 @@ class ClassroomInteraction(unittest.TestCase):
             p.set_viewport_size(dict(width=width,height=height))
             with self.subTest(width=width):
                 self.assertTrue(p.evaluate("document.body.scrollWidth<=innerWidth"))
-                for s in ("#subject-select","#rr-plan","#ask-btn","#new-lesson","#enter-studio",
+                for s in ("#subject-select","#grade-select","#ask-btn","#new-lesson","#enter-studio",
                           "#user-btn","#windy-entry","#profile-entry"):
                     self.assertTrue(p.locator(s).is_visible(), s)
                     r = p.locator(s).bounding_box()

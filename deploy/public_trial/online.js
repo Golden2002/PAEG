@@ -35,7 +35,7 @@
   let epoch=0, active='', seq=0, citations;
   const intents={explain:'知识讲解',plan:'学习规划',language:'语言练习',review:'复习诊断',
     feedback:'作答反馈',clarify:'澄清条件',support:'倾听支持',pause:'暂停'};
-  const layers={intent:'学习意图',teaching_language:'教学语言规范',current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
+  const layers={dialogue:'对话衔接',intent:'学习意图',teaching_language:'教学语言规范',current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
     preferences:'个人偏好',approved:'已审核的教学策略',response_check:'输出格式检查'};
   async function excerpt(item,ref) {
     if (!/^K[0-9a-f]{20}$/.test(item.id)) return;
@@ -255,6 +255,6 @@
       if(confirm('清空已有学习摘要？以后仍会保存新的摘要。')) study('DELETE',{confirm:true});
     };
     id('interactive').checked=false;
-    id('question-input').placeholder='请写下你的问题、猜想或推理过程。';
+    subjectHint();
   });
 })();

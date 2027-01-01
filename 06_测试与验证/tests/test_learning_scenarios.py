@@ -26,6 +26,39 @@ class TestLearningScenarios(unittest.TestCase):
             qa.main()
         self.assertEqual(out.call_count, 6)
 
+    def test_conversation_is_opt_in_and_uses_one_lesson(self):
+        with patch("sys.argv", ["check_learning_scenarios", "--conversation"]), \
+             patch.object(qa, "Classroom", side_effect=AssertionError), patch("builtins.print") as out:
+            qa.main()
+        self.assertEqual(out.call_count, 4)
+        for leak in (False, True):
+            with patch.object(qa, "Classroom") as cls, patch("builtins.print"):
+                room = cls.return_value
+                room.uid = "u_fake"
+                calls = []
+
+                def reply(method, path, data=None):
+                    if path == "register":
+                        return {"user_id":room.uid}
+                    if path == "study":
+                        return {"enabled":False, "notes":[]}
+                    self.assertEqual((method,path), ("POST", "teach/stream"))
+                    calls.append(data)
+                    return stream(prompt_layers=["dialogue"], memory_saved=leak)
+
+                room.call.side_effect = reply
+                if leak:
+                    with self.assertRaises(RuntimeError):
+                        qa.check_conversation(room)
+                    self.assertEqual(len(calls), 1)
+                else:
+                    qa.check_conversation(room)
+                    self.assertEqual([c["concept"] for c in calls], list(qa.CONVERSATION))
+                    self.assertEqual(len({c["attempt_token"] for c in calls}), 4)
+                    self.assertTrue(all(c["lesson"] == room.lesson and "learning_mode" not in c
+                                        and c["subject"] == "general" for c in calls))
+                room.cleanup.assert_called_once()
+
     def test_integrity(self):
         text = "Je voudrais deux croissants, s’il vous plaît."
         raw = stream(text)

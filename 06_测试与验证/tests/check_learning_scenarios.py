@@ -206,15 +206,57 @@ def decode(raw):
     return "".join(parts), receipt
 
 
+# Deliberately omit a subject, task selector, profile and stored notes.
+# Each utterance depends on a different part of the current exchange.
+CONVERSATION = (
+    "我想安排一下复习，这周只有周二和周四能学，每次二十分钟。",
+    "高数。我会求导，想自己判断函数在哪些区间递增或递减。",
+    "周四临时没空了，不用补。",
+    "先不排计划了。为什么导数等于零不一定有极值？用一个简单的例子说明。",
+)
+
+
+def check_conversation(room, inspect=False):
+    """Check the live transport and privacy boundaries. Review teaching separately."""
+    room.uid = room.call("POST", "register", room.account)["user_id"]
+    room.path = "profile/" + room.uid
+    try:
+        state = room.call("GET", "study")
+        require(not state["enabled"] and not state["notes"], "新账号默认摘要状态错误")
+        for i, question in enumerate(CONVERSATION, 1):
+            raw = room.call("POST", "teach/stream", dict(
+                learner_id=room.uid, lesson=room.lesson, subject="general", subtopic="",
+                grade_level="undergraduate", mode="teach", interactive=False,
+                concept=question, attempt_token=str(uuid.uuid4())))
+            text, receipt = decode(raw)
+            require(not receipt.get("memory_used") and not receipt.get("memory_saved"),
+                    "未授权时不得读取或保存跨会话摘要")
+            require("dialogue" in receipt.get("prompt_layers", []), "未收到自然对话策略回执")
+            print(i, receipt.get("subject_detected"), receipt.get("learning_intent"), flush=True)
+            if inspect:
+                print(text, flush=True)
+        require(not room.call("GET", "study")["notes"], "未授权时不应产生跨会话摘要")
+    finally:
+        room.cleanup()
+
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="实际注册临时账号并调用模型")
     rounds = parser.add_mutually_exclusive_group()
     rounds.add_argument("--extended", action="store_true", help="每个情境增加一轮")
     rounds.add_argument("--pair", action="store_true", help="每个情境只核对最初两轮的跨登录衔接")
+    rounds.add_argument("--conversation", action="store_true", help="四轮自由对话，不开启跨会话摘要")
     parser.add_argument("--inspect", action="store_true", help="仅人工检查合成回答和摘要时使用，不要公开原始日志")
     parser.add_argument("--case", choices=list(SCENARIOS))
     args = parser.parse_args()
+    if args.conversation and args.case:
+        parser.error("自由对话使用单独的四轮场景，请勿同时指定 --case。")
+    if args.conversation and not args.live:
+        for i, question in enumerate(CONVERSATION, 1):
+            print(i, question)
+        return
     cases = [args.case] if args.case else list(SCENARIOS)
     count = 2 if args.pair else 4 if args.extended else 3
     if not args.live:
@@ -228,6 +270,10 @@ def main():
     if health.get("backend_version"):
         require(health["backend_version"] == health.get("version"), "网站与教学后端版本不一致，请稍后复测")
     print("公网版本", health.get("version"), "后端版本", health.get("backend_version", "未提供"), flush=True)
+    if args.conversation:
+        check_conversation(Classroom(), args.inspect)
+        print("推理与摘要权限已核对，请人工核查提问、时段、修订范围和概念解释。")
+        return
     findings = []
     for case in cases:
         findings.extend(Classroom().run(case, count, args.inspect))

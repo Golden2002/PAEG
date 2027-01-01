@@ -168,6 +168,9 @@ const ReadingRoom = (() => {
     return [subject,'你想从哪里开始？','可以提出一个问题，也可以写下你对某个概念的理解。','请先问我一个问题，了解我的' + subject + '基础。','book'];
   }
   let page = 0;
+  let browsing = false;
+  const welcome = ['学习手记', '今天想弄明白什么？',
+    '可以直接提出问题，也可以从一句“我想复习，却不知道从哪里开始”说起。'];
   const topicButtons = topics.map(([subject, topic], i) => {
     const pick = () => {
       if (menu.open) menu.close();
@@ -178,6 +181,7 @@ const ReadingRoom = (() => {
         }
         return;
       }
+      browsing = true;
       page = i;
       if (selectedExample()) {
         subjectSelect.value = '';
@@ -207,7 +211,9 @@ const ReadingRoom = (() => {
   }
   function renderOpening() {
     const selected = selectedExample();
-    const mode = selected || modes[currentMode];
+    const home = window.PAEG_EDGE && currentMode === 'teach' && !selected && !browsing;
+    const mode = selected || modes[currentMode] || (home ? welcome : null);
+    opening.toggleAttribute('data-welcome', Boolean(home));
     opening.toggleAttribute('data-subject',!!selected);
     const [subject, topic, title, clue] = topics[page];
     root.dataset.mode = currentMode;
@@ -217,12 +223,15 @@ const ReadingRoom = (() => {
     byId('rr-question').textContent = mode?.[1] || title;
     byId('rr-context').textContent = mode?.[2] || clue;
     byId('rr-name').textContent = 'Émile Novis';
-    byId('rr-start').firstChild.data = mode ? '写入示例 ' : '使用这个问题 ';
+    byId('rr-start').firstChild.data = home ? '浏览例题 ' : mode ? '写入示例 ' : '使用这个问题 ';
     byId('rr-drawing').innerHTML = plate(selected?.[4] || (mode ? 'biology' : subject));
     byId('rr-count').textContent = '选读';
-    topicButtons.forEach((pair, i) => pair.forEach(b => b.setAttribute('aria-current', String(i === page))));
+    topicButtons.forEach((pair, i) => pair.forEach(b => b.setAttribute('aria-current', String(!home && i === page))));
   }
   function changeMode() {
+    if (window.PAEG_EDGE) {
+      for (const key of ['answer', 'chat']) byId('rr-mode-' + key).hidden = key !== currentMode;
+    }
     renderOpening();
     document.querySelectorAll('.mode-btn').forEach(b => b.tabIndex = b.dataset.mode === currentMode ? 0 : -1);
     setResourcesMode(false);
@@ -233,7 +242,24 @@ const ReadingRoom = (() => {
     tab.id = 'rr-mode-' + tab.dataset.mode;
     tab.setAttribute('aria-controls','chat-window');
   }
-  byId('rr-start').onclick = () => setPrompt(null);
+  if (window.PAEG_EDGE) {
+    byId('rr-mode-teach').textContent = '课堂对话';
+    byId('rr-mode-method').remove();
+    for (const item of document.querySelectorAll('[data-aux]')) {
+      item.hidden = false;
+      item.onclick = () => {
+        byId('tools-btn').click();
+        byId('rr-mode-' + item.dataset.aux).click();
+        questionInput.focus();
+      };
+    }
+  }
+  byId('rr-start').onclick = () => {
+    if (!opening.hasAttribute('data-welcome')) return setPrompt(null);
+    browsing = true;
+    page = 0;
+    renderOpening();
+  };
   byId('rr-next').onclick = () => { page = (page + 1) % topics.length; changeMode(); };
   document.querySelector('.mode-switch').addEventListener('keydown', e => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
@@ -264,38 +290,6 @@ const ReadingRoom = (() => {
     index.hidden = false;
     questions.scrollTop = questions.scrollHeight;
   }
-  const request = byId('rr-request');
-  const task = byId('rr-request-form');
-  const entry = task.elements;
-  byId('rr-plan').onclick = () => {
-    task.reset();
-    const field = entry.goal;
-    field.setCustomValidity('');
-    if (questionInput.value.length > field.maxLength) {
-      questionInput.setCustomValidity('原草稿较长。请保留原文直接提问，或精简后再使用此工具。');
-      questionInput.reportValidity();
-      questionInput.setCustomValidity('');
-      return;
-    }
-    field.value = questionInput.value;
-    request.showModal();
-    field.focus();
-  };
-  request.onclose = () => task.reset();
-  task.oninput = e => e.target.setCustomValidity('');
-  task.onsubmit = e => {
-    e.preventDefault();
-    if (!entry.goal.value.trim()) {
-      entry.goal.setCustomValidity('请填写具体的学习目标。');
-      entry.goal.reportValidity();
-      return;
-    }
-    const base = entry.baseline.value.trim(), time = entry.budget.value.trim();
-    const draft = ['请帮我制订学习计划。', entry.goal.value.trim(), base && '我的基础是' + base,
-       time && '可用时间及限制为' + time, '请安排第一步和复习时间，并说明如何检查学习效果。'];
-    request.close();
-    fill(draft.filter(Boolean).join('\n'));
-  };
   const mobile = matchMedia('(max-width: 850px)');
   const sidebar = document.querySelector('.sidebar');
   function moveSidebar() {
@@ -508,6 +502,18 @@ const ReadingRoom = (() => {
     if (window.PAEG_PREVIEW || ['support','pause'].includes(result.learning_intent)) return;
     const bar = bubble.querySelector('.msg-actions');
     if (!bar || bar.querySelector('.rr-prepare')) return;
+    if (window.PAEG_EDGE && ['explain','feedback','review','language'].includes(result.learning_intent)) {
+      const question = STATE.lastConcept;
+      const quiz = button('随堂小测', async () => {
+        if (window._genAbort || !bubble.isConnected || context.learner_id !== STATE.learnerId) return;
+        quiz.disabled = true;
+        try { await fetchQuiz(question, result.subject_detected || context.subject, context.grade_level); }
+        finally { quiz.disabled = false; }
+      });
+      quiz.classList.add('rr-quiz');
+      bar.append(quiz);
+    }
+    if (window.PAEG_EDGE && result.learning_intent === 'clarify') return;
     const prepare = button('用于备课', () => {
       if (!bubble.isConnected || context.learner_id !== STATE.learnerId || pending) return;
       // Show the response alone. Never infer a title from the student's
@@ -720,10 +726,10 @@ const ReadingRoom = (() => {
   function resetChat(identityChanged = false) {
     window._genAbort?.abort();
     if (menu.open) menu.close();
-    if (request.open) request.close();
     if (consent.open) consent.close();
-    task.reset();
     selectedScope = null;
+    browsing = false;
+    page = 0;
     questions.replaceChildren();
     index.hidden = true;
     chatWin.replaceChildren(opening);
