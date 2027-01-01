@@ -195,3 +195,21 @@ def test_bridge_can_use_an_example_without_working_the_original_pair():
     assert issue("bridge", "所以是13＋4。", problem)
     assert not issue("bridge", "例如，收入和支出分别为8元和2元，净增加量是8－2。", problem)
     assert not issue("release", "你的算式13＋4有依据。", problem)
+
+
+def test_full_reasoning_overrides_short_extracted_result_but_not_a_contradiction():
+    from services.gas_exchange import rate_relation
+    q = "换一片叶子。因为每小时光合作用固定16毫克二氧化碳，同时呼吸每小时释放了5毫克，所以叶片每小时净吸收11毫克二氧化碳。"
+    assert rate_relation(q) is True
+    assert rate_relation(q.replace("5毫克", "5克")) is None
+    assert rate_relation(q.replace("每小时", "", 1)) is None
+    assert follow("因为此处导数是零，所以一定是极值点。", observe("极值点", "attempt", check="conflict")).move == "bridge"
+    assert rate_relation(q.replace("11毫克", "21毫克")) is False
+    raw = observe("11","attempt")
+    assert follow(q,raw).signal == "transfer"
+    assert follow(q,raw).move == "release"
+    assert follow(q.replace("11毫克", "21毫克"), observe("21","attempt")).move == "bridge"
+    assert follow("我算出11毫克。", raw).move == "probe"
+    assert follow("同学说“"+q+"”", raw).signal == "unknown"
+    assert issue("bridge", "净吸收就是余额。")
+    assert not issue("bridge", "净吸收相当于余额的变化。")

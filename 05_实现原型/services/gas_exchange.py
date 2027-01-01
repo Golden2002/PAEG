@@ -11,6 +11,7 @@ GUIDE = (
     "只核对本题规定的叶片二氧化碳收支。呼吸释放二氧化碳，光合作用固定二氧化碳。"
     "同一时段内忽略其他过程与储存变化时，净吸收量是总固定量扣除呼吸释放量后的差额。"
     "若按每小时计，标明毫克/小时或每小时多少毫克。区分呼吸消耗有机物和呼吸释放二氧化碳。"
+    "学生已给出固定、释放和净吸收三个速率时，独立验算后只核对其推理。发现矛盾时指出最早出错的一步，不认可错误结果。"
     "只在需要时解释，遵守学生要求的提示程度，禁止替学生补写尚未完成的步骤。"
 )
 
@@ -32,3 +33,20 @@ def issue(question, answer):
             and not _RATE.search(flat) and not re.search(r"一小时内|一个小时内|这(?:一)?小时|共计|累计", flat)):
         return "核对题设的时间单位。速率应写明每小时或标注毫克/小时。"
     return ""
+
+
+def rate_relation(text):
+    """Verify an explicit, same-hour, single-leaf statement. Abstain on mixed units."""
+    from decimal import Decimal
+    if (not applies(text) or text.count("每小时") != 3
+            or re.search(r"每(?:天|分|秒)|分别|相比|另外|不同|大约|可能|假如|如果|假设|[?？]|[<>＜＞]", text)
+            or len(re.findall(r"\d+(?:\.\d+)?", text)) != 3):
+        return None
+    values = []
+    for label in (r"(?:光合作用|光合|总)(?:每小时)?固定", r"呼吸(?:作用)?(?:每小时)?释放", r"净吸收"):
+        matches = re.findall(label + r"(?:二氧化碳|量|为|是|了|每小时|\s)*([0-9]{1,8}(?:\.[0-9]{1,6})?)\s*毫克(?!/)", text)
+        if len(matches) != 1:
+            return None
+        values.append(Decimal(matches[0]))
+    fixed, released, net = values
+    return fixed - released == net

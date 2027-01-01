@@ -4,7 +4,7 @@ from dataclasses import dataclass, asdict
 
 SCHEMA = (
     "observation 只分析本轮学生本人作答，逐字摘取支持判断的连续原文（最多80字）。"
-    "assent 仅自报明白，attempt 只报结果或猜测，reason 给出依据，revision 自行改正并说明理由，"
+    "assent 仅自报明白，attempt 只报结果或猜测，reason 给出依据（包括给出两个条件并推出结果），revision 自行改正并说明理由，"
     "transfer 在新条件下尝试应用并给出理由，stuck 仍有障碍。提问、引用、转述、要求讲解选 unknown。"
     "related 仅指紧接上一轮同一关系。check 表示理由与题设和知识是否相符，缺依据选 unknown。"
     "教师说过的内容和旧摘要均不能证明学生掌握。学生仅表示听懂或继续作答时选 feedback。"
@@ -94,6 +94,23 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
         return Decision(kind, "release")
     elif _ASK.search(text) or re.search(r"不用问|别问|不必问|不要问|换个话题|别提示|别说|只要|讲解|复习|安排|计划|给出|出题", text):
         return Decision()
+    # A short extracted quote may contain only the result. Inspect the whole
+    # utterance for the relation the student actually supplied, never for a grade.
+    own = _QUOTED.sub("", text)
+    if (kind in ("attempt", "unknown", "reason", "revision", "transfer")
+            and not re.search(r"老师说|同学说|他认为|她认为|照抄|原话是|转述|据说|例题|假如|假设", own)
+            and re.search(r"(?:因为|由于|根据|由).{4,160}?(?:所以|因此|可知|得到|推出).{2,}", own)
+            and not re.search(r"因为(?:我觉得|我会|我猜|感觉|不知道|老师)", own)):
+        from services.gas_exchange import rate_relation
+        verified = rate_relation(own)
+        if kind == "attempt" or verified is not None:
+            if kind in ("attempt", "unknown"):
+                kind = "reason"
+                check = "conflict" if check == "conflict" else "unknown"
+            if follow and re.search(r"换一|换成|改成|另一|再看", own):
+                kind = "transfer"
+            if verified is not None:
+                check = "consistent" if verified else "conflict"
     if kind == "unknown":
         return Decision()
     last = history[-1].get("move", "none") if follow and related else "none"
@@ -125,6 +142,8 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
 
 
 def issue(move, answer, earlier_requests=()):
+    if move == "bridge" and re.search(r"净(?:吸收|变化)(?:量)?(?:是|就是|相当于|等于)[“「]?余额(?!的?变化|的?增加|的?增量)", answer):
+        return "把净吸收类比为同一时段内余额的变化，不能把它直接等同于余额。"
     if move == "bridge" and earlier_requests:
         # Allow a worked example with different data, never calculate on the
         # original pair of quantities in the middle of handing back the turn.
