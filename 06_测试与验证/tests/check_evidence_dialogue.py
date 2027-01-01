@@ -44,13 +44,13 @@ def _receipt(receipt, row, issues):
         revision=review.get("revision") if review.get("revision") in REVISIONS else None)
     if None in row["evidence_review"].values():
         issues.append("缺少有效证据审查回执")
-    for key in ("memory_used", "memory_saved", "profile_used"):
+    for key in ("memory_used", "memory_saved", "profile_used", "current_preference"):
         row[key] = receipt.get(key) is True
     row.update(calls=int(receipt["inference_calls"]), tokens=int(receipt["total_tokens"]),
                stages=len(receipt["teaching_stages"]), sources=len(receipt.get("sources", [])))
     if receipt.get("warnings"):
         issues.append("教学流程降级")
-    if row["turn"] in (1, 3) and not row["profile_used"]:
+    if row["turn"] in (1, 3) and not row["profile_used"] and not row["current_preference"]:
         issues.append("新课堂首轮未使用画像")
     if row["turn"] == 3 and not row["memory_used"]:
         issues.append("重登后未取用摘要")
@@ -68,9 +68,9 @@ def _teach(room, question, attempt):
         room.http.addheaders.remove(header)
 
 
-def run_dialogue(subject, issue):
-    profile = CASES[subject]["profile"]
-    questions = CASES[subject]["questions"]
+def run_dialogue(subject, issue, *, cases=CASES):
+    profile = cases[subject]["profile"]
+    questions = cases[subject]["questions"]
     attempts = [str(uuid.uuid4()) for _ in questions]
     room = Classroom()
     room.uid = room.call("POST", "register", room.account)["user_id"]

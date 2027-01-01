@@ -37,6 +37,8 @@ _NAMES = {
     "math.calculus.limit": ("极限", "函数极限", "数列极限"),
     "math.geometry.triangle": ("三角形", "三角形基础"),
     "math.probability.density_transform": ("随机变量变换的密度", "随机变量的变换密度"),
+    "math.probability.product": ("概率乘法公式", "独立事件", "事件独立性", "事件的独立性"),
+    "biology.plant.carbon_balance": ("叶片二氧化碳收支",),
     "math.probability.bayes": ("贝叶斯定理", "贝叶斯公式"),
     "math.linear_algebra.vector": ("向量",),
     "physics.optics.single_slit": ("单缝夫琅禾费衍射", "单缝衍射", "单缝的衍射"),
@@ -206,6 +208,9 @@ def _math_focus(question):
         return "随机变量变换的密度"
     if derivative:
         return "导数"
+    if ("概率" in question and re.search("相乘|直接乘|乘法公式|事件独立|独立事件|交集概率", question)
+            and not re.search("密度|独立同分布|随机变量|随机过程", question)):
+        return "概率乘法公式"
     if conditional:
         return "条件概率"
     return None
@@ -252,6 +257,10 @@ def _focus(subject, question):
         focus = _math_focus(question)
         if focus is not None:
             return focus
+    if subject == "biology":
+        from services.gas_exchange import applies
+        if applies(question):
+            return "叶片二氧化碳收支"
     if subject == "physics":
         if ("串联" in question and "电流" in question and "欧姆定律" not in question
                 and "并联" not in question and not _DIFFERENT_TOPICS.search(question)):

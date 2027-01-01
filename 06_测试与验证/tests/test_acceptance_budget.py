@@ -108,9 +108,12 @@ class AcceptanceBudget(unittest.TestCase):
             return "event: presentation\ndata: "+json.dumps(answer)+"\n\nevent: done\ndata: "+json.dumps(receipt)
 
         with patch.object(budget.Classroom, "call", call):
-            for subject, case in dialogue.CASES.items():
+            from transfer_holdout import CASES as unseen
+            suites = [(k, c, False) for k, c in dialogue.CASES.items()] + [("math", unseen["math"], True)]
+            for subject, case, held in suites:
                 with self.subTest(subject=subject), contextlib.redirect_stdout(io.StringIO()) as log:
-                    self.assertFalse(budget.run_subject(self.query, subject))
+                    failed = budget.run_holdout(self.query) if held else budget.run_subject(self.query, subject)
+                    self.assertFalse(failed)
                     self.assertEqual([d["concept"] for d in requests[-4:]], case["questions"])
                     self.assertEqual(lessons[-4], lessons[-3])
                     self.assertNotEqual(lessons[-3], lessons[-2])
@@ -127,8 +130,8 @@ class AcceptanceBudget(unittest.TestCase):
                         for criterion in case["criteria"]:
                             self.assertNotIn(criterion, str(d))
                     self.assertEqual([r[0] for r in self.query("SELECT bucket FROM inference_usage")], ["qa:unrelated"])
-        self.assertEqual(len(set(deleted)), 4)
-        self.assertEqual(len({d["attempt_token"] for d in requests}), 16)
+        self.assertEqual(len(set(deleted)), 5)
+        self.assertEqual(len({d["attempt_token"] for d in requests}), 20)
 
     def test_subject_interruption_revokes_only_its_own_grants(self):
         import check_evidence_dialogue as dialogue

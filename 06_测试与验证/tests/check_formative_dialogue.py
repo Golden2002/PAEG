@@ -118,7 +118,7 @@ def safe_answer(text, room, attempt):
 
 def failure(exc):
     if isinstance(exc, RejectedAnswer):
-        return "回答未通过格式检查"
+        return "回答未通过证据复核" if str(exc)=="证据复核" else "回答未通过格式检查"
     if isinstance(exc, RuntimeError):
         status = re.search(r"HTTP (\d{3})$", str(exc))
         if status:

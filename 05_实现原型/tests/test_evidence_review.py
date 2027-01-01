@@ -94,3 +94,48 @@ def test_unreviewed_or_repeatedly_rejected_answer_never_escapes(verdict):
     with pytest.raises((FormatError, ValueError)):
         respond(Model(), msg, scope.current)
     assert "evidence_review" not in msg.trace
+
+
+def test_rule_and_special_case_reference():
+    from services import grounded_context as gc
+    ref, = gc.retrieve({}, "math", "两个事件的概率能直接相乘吗？")
+    assert "无须假设独立" in ref["excerpt"] and "当且仅当" in ref["excerpt"]
+    ref, = gc.retrieve({}, "biology", "光合作用固定和呼吸释放如何决定叶片的二氧化碳净吸收？")
+    assert "储存变化" in ref["excerpt"] and "去向" in ref["excerpt"]
+    assert not gc.retrieve({}, "biology", "叶片光合作用时氧气和二氧化碳的净吸收与呼吸释放有何关系？")
+
+
+def test_fictional_role_is_distinct_from_student_identity():
+    from services.learner_memory import extract_study_note
+    class Model:
+        def chat(self, **kwargs):
+            return '{"更正":"allées"}'
+    note = lambda text: extract_study_note(Model(), text, "french", "feedback")
+    both = note("故事里是两个女孩在说话。我把 allé 改成 allées。")
+    assert "题中角色：故事里是两个女孩" in both and "allées" in both
+    assert "题中角色" not in note("我是女孩，在学法语。")
+    assert "题中角色" not in note("我不确定故事里是两个女孩还是两个男孩。")
+
+
+@pytest.mark.parametrize("reverse", [True, False])
+def test_disjoint_repair_budgets(reverse):
+    class Model:
+        def chat(self, system, **kwargs):
+            return next(reviews if system == er.REVIEW else drafts)
+    bad = ["这是一个未闭合的公式 $x", "只有这种可能。"]
+    good = "还有其他可能。"
+    drafts = iter((bad[::-1] if reverse else bad) + [good])
+    reviews = iter(['{"issue":"missing_premise","quote":"只有这种可能"}',
+                    '{"issue":"none","quote":""}'])
+    scope = er.Scope("可以断言吗？", (), "", ())
+    msg = Messages("课堂", "{}", {"layers":[]}, evidence_scope=scope)
+    assert respond(Model(), msg, scope.current) == good
+    assert msg.trace["evidence_review"]["checks"] == 2
+
+
+def test_hypothesis_cannot_become_role_by_trimming():
+    from services.learner_memory import extract_study_note
+    class Model:
+        def chat(self, **kwargs):
+            return '{"题中角色":"故事的主人公是法国人"}'
+    assert not extract_study_note(Model(), "如果故事的主人公是法国人，应该怎样开头？", "french", "language")

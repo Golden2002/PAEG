@@ -26,6 +26,15 @@ def run_subject(query, subject):
     return _budgeted(query, (4,), lambda issue: run_dialogue(subject, issue))
 
 
+def run_holdout(query):
+    """Use a fresh login and a separate frozen case, never mutate the original set."""
+    from check_evidence_dialogue import run_dialogue
+    from transfer_holdout import CASES
+    subject, = CASES
+    require(subject == "math" and len(CASES[subject]["questions"]) == 4, "留出组结构有误")
+    return _budgeted(query, (4,), lambda issue: run_dialogue(subject, issue, cases=CASES))
+
+
 def _budgeted(query, groups, exercise):
     health = Classroom().call("GET", "health")
     require(health.get("live") and health.get("connected") and not health.get("preview")

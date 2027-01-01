@@ -281,6 +281,7 @@ def _lesson(kernel, data):
         "prompt_layers":trace.get("layers", []), "memory_used":"study_notes" in trace.get("sources",[]),
         "memory_count":trace.get("note_count", 0),
         "scaffold":trace.get("scaffold", ""),
+        "current_preference":bool(trace.get("current_preference")),
         "profile_used":bool(trace.get("profile_supplied") or trace.get("scaffold"))}
 
 
@@ -313,13 +314,15 @@ def stream(data, _rid=""):
             yield event_text(*entry)
     except Exception as exc:
         import logging
-        from services.tutorial_response import FormatError
+        from services.tutorial_response import FormatError, ReviewError
         logging.getLogger("paeg").warning("online classroom: %s",type(exc).__name__)
         code = next((c["error"] for c in reversed(calls) if c.get("error")),0)
         msg = {401:"模型授权失效，请联系站点维护者。",402:"模型账户余额不足。",
                429:"模型请求较多，请稍后再试。"}.get(code,"教学服务暂时未能完成回答，请重试。")
         if isinstance(exc, FormatError):
             msg = "未能按本轮要求生成完整回答，请简化问题或调整限制。"
+        if isinstance(exc, ReviewError):
+            msg = "本轮回答未能通过证据复核，已停止发送。请稍后重试。"
         yield event_text("done",{"status":"failed","error":msg})
     finally:
         try:

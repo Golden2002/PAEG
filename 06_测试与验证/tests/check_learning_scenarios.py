@@ -188,6 +188,8 @@ def decode(raw):
         reason = str(done[0].get("error", ""))
         if "429" in reason or "请求较多" in reason or "限流" in reason:
             raise RuntimeError("供应商限流，停止验收")
+        if "未能通过证据复核" in reason:
+            raise RejectedAnswer("证据复核")
         if "未能按本轮要求生成完整回答" in reason:
             raise RejectedAnswer("输出格式错误")
         if "授权失效" in reason or "余额不足" in reason:

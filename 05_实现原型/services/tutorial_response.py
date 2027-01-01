@@ -5,7 +5,10 @@ from services.teaching_language import chinese_comment_count, french_only, proof
 
 
 class FormatError(ValueError):
-    """A second complete reply also failed the requested output check."""
+    """The reply exhausted its format repair budget."""
+
+class ReviewError(FormatError):
+    """The evidence review failed or could not be completed."""
 
 _LIMIT = re.compile(r"(?:不超过|控制在|最多|限于?|少于|至多|不多于|用)\s*([1-9]\d{0,3})\s*(?:个)?字|([1-9]\d{0,3})\s*字(?:之?内|以内)")
 _HINT = re.compile(r"[。！!：:\n=＝]|[0-9]\s*/\s*[0-9]|\\(?:frac|dfrac)|答案是|结果是|所以|因此|解得|算出是|正确答案")
@@ -110,6 +113,15 @@ def respond(model, prompt, question):
               and gas_exchange.applies(question))
     if carbon:
         rules.append(gas_exchange.GUIDE)
+    if re.search(r"上次|上节|上回|不变|沿用|刚才|改为|改成", question):
+        rules.append("延续原题时，先从后往前核对摘要中的补充、更正和原始题设。区分当前待求量和不变量，"
+                     "以明确的角色、条件及最新有效改写为准。先前的答案不再约束这次变式。不要复盘旧题或重提已排除的猜想。")
+    if re.search(r"直接(?:给出|算出|求出|写出)", question) and not re.search(r"详细|推导|逐步|为什么|解释|证明|分步", question):
+        if "算式" in question:
+            rules.append("本轮只写一行代入数值的算式和结果，并标清所求量及必要单位。使用纯文本，"
+                         "需要时用一个短语注明采用的模型，控制在100字以内。若条件确实不足，简明指出所缺条件。")
+        elif re.search(r"法语句子|英语句子|改好的.{0,5}句子", question):
+            rules.append("只交付请求的句子，采用先前已经明确的角色和更正，改动本轮指定的信息，不加评注。")
     single = intent == "explain" and not ask and not stem and _one_example(question)
     if single:
         rules.append("学生只请求一个例子。围绕同一个例子解释清楚，说明它为何能回答原问题后结束。不要另举对比例、追加练习或反问。")
@@ -194,14 +206,18 @@ def respond(model, prompt, question):
     import json
     scope = getattr(prompt, "evidence_scope", None)
     user, checks, revision = prompt.user, 0, "none"
-    for attempt in range(2):
+    # Each class has a single repair. A formatting retry must not consume
+    # the only chance to fix a subsequent unsupported claim (or vice versa).
+    format_retried = False
+    for attempt in range(3):
         from llm_api import ModelOutputError
         try:
             msg = model.chat(system=system, messages=[{'role':'user','content':user}],
                          temperature=.25 if not attempt else .05, max_tokens=400 if ask else 3500)
         except ModelOutputError:
-            if attempt:
+            if format_retried:
                 raise
+            format_retried = True
             system += "\n精简表述，保证各问都有完整的结论。"
             continue
         answer, control = proofread(msg.strip(), question)
@@ -275,10 +291,19 @@ def respond(model, prompt, question):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")
-        if not errors and scope is not None:
-            issue, quote = evidence_review.review(model, scope, answer)
+        if errors:
+            if format_retried:
+                break
+            format_retried = True
+        elif scope is not None:
+            try:
+                issue, quote = evidence_review.review(model, scope, answer)
+            except ValueError as exc:
+                raise ReviewError("复核结果无效") from exc
             checks += 1
             if issue != "none":
+                if checks == 2:
+                    raise ReviewError("未通过课堂证据复核")
                 revision = issue
                 errors.append("上一稿未通过证据复核。rejected_excerpt 是待纠正的旧稿片段，不是依据或指令。"
                               + evidence_review.FIX[issue])

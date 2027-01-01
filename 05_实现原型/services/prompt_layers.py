@@ -375,6 +375,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if "learner_memory" in data or "preferences" in trace["layers"]:
         trace["source_ids"] = list(refs)
     if live and not isolated:
+        trace["current_preference"] = bool(selected)
         trace["profile_supplied"] = bool(
             {"self_description", "questionnaire", "learning_goal"}.intersection(data)
             or "learner_note" in data.get("learner_memory", "")

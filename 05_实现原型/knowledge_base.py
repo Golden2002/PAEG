@@ -287,6 +287,22 @@ class KnowledgeBase:
             "intuition": "先标记原变量的边界，再分别画出每一支的像。",
             "common_misconceptions": ["认为密度在每个分界点都必须连续。"],
         }
+        s["math.probability.product"] = {
+            "id": "math.probability.product", "subject": "math", "topic": "probability",
+            "concept": "product", "level": "high_school", "difficulty": 4, "prerequisites": [],
+            "definition": "概率乘法公式的一般形式为 P(A∩B)=P(B)P(A|B)，其中 P(B)>0，无须假设独立。"
+            "两事件独立当且仅当 P(A∩B)=P(A)P(B)。单凭两个非退化的边缘概率，不能确定交集或判断独立。"
+            "两个事件的概率之和比并集概率多出的部分恰好是交集概率。",
+            "intuition": "先限定观察范围，再问其中有多大比例满足另一个条件。",
+        }
+        s["biology.plant.carbon_balance"] = {
+            "id": "biology.plant.carbon_balance", "subject": "biology", "topic": "plant",
+            "concept": "carbon_balance", "level": "high_school", "difficulty": 3, "prerequisites": [],
+            "definition": "叶片二氧化碳收支的简化模型只考虑光合作用固定和呼吸释放，忽略其他通量与储存变化。"
+            "同一叶片同一时段，净吸收量等于总固定量减去呼吸释放量。各量按同一时间单位计时，速率也符合此式。"
+            "仅凭总量或净量不能追踪气体在叶片内部的实际去向。",
+            "intuition": "边界上的净变化量无法区分系统内部的不同路径。",
+        }
         s["math.probability.bayes"] = {
             "id": "math.probability.bayes", "subject": "math", "topic": "probability",
             "concept": "bayes", "level": "undergraduate", "difficulty": 7,
