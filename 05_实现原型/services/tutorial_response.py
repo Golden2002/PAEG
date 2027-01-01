@@ -80,6 +80,11 @@ def respond(model, prompt, question):
     clarify = (intent == "clarify" and not ask and not stem and not sentences
                and prefs.get("interaction") != "tell"
                and not re.search(r"别问|不要问|无需提问|不必问|不用问|不追问|不要追问|无需追问", question))
+    days = getattr(prompt, "schedule_days", ())
+    if days:
+        # Only canonical weekday names enter the system role, never user prose.
+        labels = "、".join("周" + day for day in days)
+        rules.append(f"本轮要交付的是学习计划。学生刚补充了学习目标。请先列出{labels}的具体复习安排，逐项写明星期、分钟数和可独立完成的任务，遵守此前时间限制。说明如何自查即可。不要展开知识讲解或代做例题。")
     if clarify:
         rules.append("本轮只用一个简短问句澄清最关键的缺口，等学生回答。不要先排日程、给通用方案、罗列多个问题或自行补全目标。用问号结束。")
     if intent in ("support", "pause"):
@@ -142,6 +147,10 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
+        if days:
+            from services.learning_intent import named_days
+            if not set(days).issubset(named_days(answer)):
+                errors.append(f"上一稿遗漏学生已说明的学习时段。请重写为{labels}的安排，先写星期和时间，再写对应任务。")
         if clarify and not re.fullmatch(r"[^？?。！!\n]{1,110}[?？]", answer):
             errors.append("删去解释和方案，仅用一句简短问话确认最重要的条件，以问号结束。")
         if ask and (len(answer)>120 or _HINT.search(answer)

@@ -92,6 +92,8 @@ class Messages:
     system: str
     user: str
     trace: dict
+    # Ephemeral constraint, deliberately never written to the stage trace.
+    schedule_days: tuple[str, ...] = ()
 
 
 def _text(value):
@@ -228,6 +230,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if live and stage == "planner" and getattr(learner, "_method_mode", False):
         policy("method", "学生从学习方法入口发起本轮请求。优先考虑学习计划与方法指导，但学生当前明确的问题、暂停或倾诉优先。", 130)
     scene = None
+    schedule_days = ()
     if stage == "presenter" and (live or ctx.intent):
         from services.learning_intent import SCENARIOS, choose
         from services.teaching_language import GUIDE
@@ -235,6 +238,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         scene = SCENARIOS[intent]
         trace.update(learning_intent=intent, intent_source=source)
         policy("intent", scene.instruction, 470)
+        if live and not isolated and intent == "plan" and getattr(learner, "_prior_intent", "") in {"clarify", "plan"}:
+            from services.learning_intent import pending_days
+            schedule_days = pending_days(ctx.history, student)
         policy("teaching_language", GUIDE, 350)
         # A prompt to retrieve or make a schedule must not trigger an unrelated
         # transfer exercise, teacher monologue or auto-generated question.
@@ -342,4 +348,4 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     system, user = "\n\n".join(blocks), json.dumps(data, ensure_ascii=False)
     trace.update(system_chars=len(system), user_chars=len(user))
     ctx.last_trace = trace
-    return Messages(system, user, trace)
+    return Messages(system, user, trace, schedule_days)

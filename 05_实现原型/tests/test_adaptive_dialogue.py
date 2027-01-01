@@ -172,7 +172,7 @@ def test_natural_dialogue_recovers_from_bad_clarification_and_false_pause(edge, 
     model._send = emulate
     turns = (
         (first, "clarify", "clarify", ["周二看书，周四做题。请再补充学科。", question]),
-        (focus, "plan", "plan", ["周二用二十分钟练习求导，周四用二十分钟独立判断单调区间。"]),
+        (focus, "plan", "plan", ["先求导，再判断导数符号。", "周二用二十分钟练习求导，周四用二十分钟独立判断单调区间。"]),
         ("周四临时没空了，不用补。", "pause", "plan", ["保留周二的二十分钟，周四不安排任务。"]),
         ("先不排计划了，为什么导数等于零不一定有极值？", "explain", "explain",
          ["立方函数在原点的导数为零，但它在原点两侧都递增。"]),
@@ -193,3 +193,17 @@ def test_natural_dialogue_recovers_from_bad_clarification_and_false_pause(edge, 
         if i == 2:
             assert result["intent_source"] == "scene_rule" and focus in captured[-1]["history_1"]
         assert len(captured) == len(options)
+
+
+def test_planning_guard_only_reuses_student_availability():
+    from services.learning_intent import pending_days
+    def days(request, reply):
+        return pending_days([{"role":"user","content":request},
+                             {"role":"assistant","content":"周五也能练习吗？"}], reply)
+    request = "帮我安排复习，周日和星期二各有半小时。"
+    assert days(request, "物理，想学会电路分析。") == ("日", "二")
+    assert not days(request, "先不排计划了，解释电压的定义。")
+    assert not days(request, "取消周日。")
+    assert not days("周三没空，帮我安排计划。", "物理。")
+    assert not days("只需要讲一下如何制定计划。", "物理。")
+    assert not days("我想安排复习。", "物理。")

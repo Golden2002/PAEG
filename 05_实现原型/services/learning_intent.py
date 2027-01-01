@@ -247,6 +247,25 @@ PLANNING_SCHEMA = (
 )
 
 
+def named_days(text):
+    return tuple(dict.fromkeys(d.replace("天", "日") for d in re.findall(_WEEKDAY, text)))
+
+
+def pending_days(history, student):
+    """Recover explicit positive slots from the student, never the teacher's example."""
+    if len(history) < 2 or not isinstance(history[-2], dict) or history[-2].get("role") != "user":
+        return ()
+    prior = _QUOTED.sub("", str(history[-2].get("content", "")))
+    if not re.search(r"安排|规划|计划|排课|时间表|日程", prior):
+        return ()
+    if (_META.search(prior) or _NEGATED_PLAN.search(prior)
+            or re.search(r"不|没|取消|除外|休息|或者|任选|挑选|二选一|周末|到周|至周", prior)
+            or _SLOT.search(student) or _NEGATED_PLAN.search(student)
+            or re.search(r"取消|改期|改成|改为|改问|别排|不.{0,6}(?:安排|计划|排课)|先讲|只讲|只问|不用排|不排|换个话题", student)):
+        return ()
+    return named_days(prior)
+
+
 def slot_correction(text):
     """A slot edit in an active plan, not a general rule for the word 'cancel'."""
     request = _QUOTED.sub("", text)
