@@ -103,6 +103,31 @@ def support_issue(question, answer):
     return ""
 
 
+_QUOTED = re.compile(r'“[^”]*”|「[^」]*」|『[^』]*』|"[^"]*"|[‘][^’]*[’]|' + r"'[^']*'|[\x60][^\x60]*[\x60]")
+_PLAN_OBJECT = r"(?:计划|课表|时间表|日程|安排|任务|学习时段|复习表)"
+_REVISION = r"(?:调整|修改|修订|变更|改期|更改|更新|重排|重新安排|重新规划|重做|改成|改为)"
+_SLOT = re.compile(r"(?:周|星期|礼拜)[一二三四五六日天末]|(?:第[一二三四五六七八九十\d]+|这|下|本)周|每天|每日|[一二三四五六七八九十\d]+(?:分钟|小时|点钟)")
+_META = re.compile(r"这句话|这段话|原话|举例说明|翻译|转述|引用|摘录|他人说|老师说|示例|是什么意思|为什么|"
+                   r"(?:计划|任务|安排)(?:的)?(?:方法|原则|步骤|理由|原因|含义|是什么意思)|"
+                   r"(?:如何|怎样|怎么|能否|是否).{0,6}(?:修改|调整|安排|改期|重排)|"
+                   r"(?:解释|分析|评价|评估|判断|说明|讨论|教我|询问).{0,15}(?:计划|安排|任务|改期|调整|重排)")
+_NEGATED_PLAN = re.compile(r"(?:不要|不用|先别|别|无需|不必|不想|不需要|不要求|请勿|不许|禁止|不准|不打算|拒绝|不是要|暂不|不再|不要求你|不能|并非要)"
+                           r"[^。！？\n]{0,14}(?:" + _REVISION + r"|列出|列明|给出|安排|制订|制定|做计划)")
+_EXECUTE = re.compile(r"(?:^|[，。；！\n]|请|帮我|替我|给我|麻烦|希望你|需要你|只|仅)\s*"
+                      r"(?:" + _REVISION + r"|列(?:出|明)?|给出|写出|排出|制定|制订|安排)(?!了|过)[^。！？\n]{0,20}" + _PLAN_OBJECT)
+
+
+def _schedule_revision(candidate, question):
+    """Override a generic model label only for an explicit rescheduling instruction."""
+    if candidate not in ("clarify", "explain"):
+        return False
+    request = _QUOTED.sub("", question)
+    if _META.search(request) or _NEGATED_PLAN.search(request) or _LISTEN.search(request):
+        return False
+    return bool(_SLOT.search(request) and _EXECUTE.search(request)
+                and re.search(_REVISION + r"|取消|改动|有变化|变了|没空|不能上课", request))
+
+
 @dataclass(frozen=True)
 class Scenario:
     purpose: str
@@ -112,6 +137,7 @@ class Scenario:
     use_feedback: bool = False
     single_step: bool = True
     check: Callable[[str, str], str] | None = None
+    arbitrate: Callable[[str, str], bool] | None = None
 
 
 # The order matters only for invalid/missing plans. No uploaded policy or model
@@ -140,7 +166,7 @@ SCENARIOS = MappingProxyType({
             "制定或修订可执行的学习安排。区分基础、目标、可用时段、期限和限制，以学生最新更正为准。"
             "改期时保留原任务、难度和独立验收目标，只改指定时段。不得引入新技能、提高要求或增加原目标之外的验收项目。例如只要求辨析时，不增加列式或计算。"
             "学生摘要只记录学生陈述，不含教师上次的建议。若要求沿用原标准而当前材料没有原文，明确说明无法还原原标准，"
-            "本次给出的标准须标明为新建议，不能冒充旧约定。不能把教师输出当作学生承诺或已完成的任务。"
+            "仍按已知目标完成安排。学生未给定时，以“建议的自测标准”为标题标明新建议，不能冒充旧约定。不能把教师输出当作学生承诺或已完成的任务。"
             "逐日复算，练习、复习和检查均占时间，不给休息日加任务。无法兼顾时说明取舍。"
             "条件不足时只澄清最重要的一点，可给今天试行的建议并说明假设。学生要求先提问时先等回答。"
             "条件充分时列明阶段任务、首次行动和独立验收办法。按周次编号和星期标明日程，不以本周、下周或下次代替周次。"
@@ -148,7 +174,7 @@ SCENARIOS = MappingProxyType({
             "不补课或限时时，补救仅在原时段内替换任务，不新增日期、延时或顺延。不保证达标或代设提醒。"
         ),
         fallback=r"规划|改期|调整课表|补课|重排|制定.{0,6}(?:计划|安排)|学习计划|复习计划|时间表|安排.{0,6}(?:学习|复习)|怎么(?:学|复习)|如何(?:学|复习)|每天.{0,8}分钟|(?:调整|修改|重排).{0,8}(?:计划|时间|安排)|study plan",
-        memory="extract", check=schedule_issue,
+        memory="extract", check=schedule_issue, arbitrate=_schedule_revision,
     ),
     "language": Scenario(
         "外语学习、翻译、纠错或角色对话",
@@ -212,6 +238,9 @@ PLANNING_SCHEMA = (
 
 def choose(candidate, question, subject, *, method=False):
     if isinstance(candidate, str) and candidate in SCENARIOS:
+        for key, scene in SCENARIOS.items():
+            if key != candidate and scene.arbitrate and scene.arbitrate(candidate, question):
+                return key, "scene_rule"
         return candidate, "planner"
     for key, scene in SCENARIOS.items():
         if scene.fallback and re.search(scene.fallback, question, re.I):

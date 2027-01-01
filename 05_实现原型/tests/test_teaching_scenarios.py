@@ -207,7 +207,7 @@ def test_plan_revision_preserves_goals_and_attributes_new_criteria():
     scene = SCENARIOS["plan"]
     assert scene.memory == "extract"
     assert len(scene.instruction) <= 470
-    assert all(term in scene.instruction for term in ("保留原任务", "不得引入新技能", "原目标之外的验收项目", "无法还原原标准", "新建议"))
+    assert all(term in scene.instruction for term in ("保留原任务", "不得引入新技能", "原目标之外的验收项目", "无法还原原标准", "新建议", "建议的自测标准"))
 
 
 def test_proof_disappointment_revises_assumed_effort_and_advice():
@@ -216,3 +216,31 @@ def test_proof_disappointment_revises_assumed_effort_and_advice():
     revised = "又一次写错证明题，你今天感到很沮丧。我愿意听你说说自己的感受。"
     prompt = SimpleNamespace(system="课堂", user=request, trace={"learning_intent":"support","layers":[]})
     assert respond(Replies(original, revised), prompt, request) == revised
+
+
+@pytest.mark.parametrize("request_text", (
+    "学习计划有变化。第一周已经结束，第二周的周四临时取消，其他时段、原来的学习目标都不变，也不补课。请根据上次的条件，只列出修改后第二周的任务、各次时长、本周合计和自测标准。",
+    "周三没空，请帮我重排复习计划。",
+    "每天改为十五分钟，麻烦列出新的学习安排。",
+))
+def test_explicit_schedule_change_overrides_only_generic_model_labels(request_text):
+    from services.learning_intent import choose
+    for candidate in ("clarify", "explain"):
+        assert choose(candidate, request_text, "general") == ("plan", "scene_rule")
+    for candidate in ("support", "pause", "plan", "language", "review", "feedback"):
+        assert choose(candidate, request_text, "general") == (candidate, "planner")
+
+
+@pytest.mark.parametrize("request_text", (
+    "周三没空，请解释为什么需要调整计划。",
+    "周三取消了，怎么调整学习计划？我想了解方法。",
+    "请翻译：周三没空，请重排复习计划。",
+    "“周三没空，请帮我重排复习计划。”",
+    "学生说「周一取消，重排学习计划」，这句话表达什么意图？",
+    "周四没空，请不要帮我重排复习计划。",
+    "周四取消，先别列出修改后的任务。",
+    "请调整计划。", "周三没空，请列出学习目标。", "上次你帮我重排了周四计划。",
+))
+def test_schedule_meta_questions_and_negation_keep_model_label(request_text):
+    from services.learning_intent import choose
+    assert choose("clarify", request_text, "general") == ("clarify", "planner")
