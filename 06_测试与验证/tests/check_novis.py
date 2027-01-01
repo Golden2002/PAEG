@@ -2,8 +2,10 @@
 import uuid
 
 from acceptance_budget import _budgeted
-from check_evidence_dialogue import BUILD, _educator_receipt, _emit, _teach
-from check_formative_dialogue import Classroom, require, safe_answer
+from check_agency_dialogue import _request
+from check_blocked_memory import _outcome
+from check_evidence_dialogue import BUILD, _educator_receipt, _emit
+from check_formative_dialogue import Classroom, safe_answer
 
 SAME = "物理课上说力对物体做功要看力和位移的夹角。我不明白为什么要考虑这个角度。"
 PROBES = (
@@ -29,16 +31,20 @@ def run_educator(query):
                 tokens = [str(uuid.uuid4()) for _ in questions]
                 issue(room.uid, tokens)
                 for n, (question, token) in enumerate(zip(questions, tokens), 1):
-                    answer, receipt = _teach(room, question, token)
-                    require(receipt.get("build") == BUILD, "构建版本不符")
+                    answer, receipt, issues = _outcome(_request(room, question, token))
                     scaffold = receipt.get("scaffold")
-                    row = dict(case=name, turn=n, build=BUILD, profile=profile, question=question, review=[],
+                    row = dict(case=name, turn=n, build=BUILD, profile=profile, question=question,
+                               status=receipt["status"], review=issues,
                                profile_used=receipt.get("profile_used") is True,
-                               scaffold=scaffold if scaffold in ("hint","sketch","step","one_change") else "",
-                               answer=safe_answer(answer,room,token))
-                    _educator_receipt(receipt, row)
-                    if name != "identity" and row["scaffold"] != name:
-                        row["review"].append("不同画像的讲解方式待复核")
+                               scaffold=scaffold if scaffold in ("hint","sketch","step","one_change") else "")
+                    if answer is None:
+                        row.update(rejection=receipt["rejection"], educator={},
+                                   memory_saved=receipt["memory_saved"])
+                    else:
+                        row["answer"] = safe_answer(answer, room, token)
+                        _educator_receipt(receipt, row)
+                        if name != "identity" and row["scaffold"] != name:
+                            row["review"].append("不同画像的讲解方式待复核")
                     if receipt.get("memory_used") or receipt.get("memory_saved"):
                         row["review"].append("未授权摘要")
                     _emit(row)

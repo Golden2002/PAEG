@@ -39,3 +39,9 @@ manim_env/
 **/feedback/
 **/evolve_data/**/*.jsonl
 **/.pytest_cache/
+
+# 验收题本、评价规则和逐轮记录留在仓库，勿作为教学材料打入后续镜像。
+06_测试与验证/tests/
+docs/*公网记录.md
+docs/*公网对照.md
+docs/双重主体性与延迟迁移验收.md
