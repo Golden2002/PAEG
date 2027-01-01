@@ -134,7 +134,9 @@ def test_rollback(env, why):
     with pytest.raises(ValueError):
         p.decide(i,"observe","audit",source="report-0",before=.2,after=.7)
     for n in range(5):
-        p.decide(i,"observe","audit",source=f"pretest-{n}",before=.2,after=.7)
+        if n == 3:
+            now[0] += cp.WINDOW / 2
+        p.decide(i,"observe",f"audit-{n%2}",source=f"pretest-{n}",before=.2,after=.7)
     assert p.active(SUBJECT)["state"] == "observing"
     now[0] += cp.WINDOW
     p.tick()
@@ -181,9 +183,11 @@ def _support(policy, pid):
         policy.decide(pid, "support", f"reviewer-{n}", source=f"{pid}-{n}", confidence=.95)
 
 
-def _pairs(policy, pid):
+def _pairs(policy, pid, now):
     for n in range(5):
-        policy.decide(pid, "observe", "auditor", source=f"pair-{pid}-{n}", before=.4, after=.7)
+        if n == 3:
+            now[0] += cp.WINDOW / 2
+        policy.decide(pid, "observe", f"auditor-{n%2}", source=f"pair-{pid}-{n}", before=.4, after=.7)
 
 
 def test_canonical_independence_including_launch_reviewer(env):
@@ -212,7 +216,7 @@ def test_canonical_independence_including_launch_reviewer(env):
 def test_safety_report_at_deadline_and_after_promotion(env, reader_first):
     policy, now, _ = env
     pid = start(policy)
-    _pairs(policy, pid)
+    _pairs(policy, pid, now)
     now[0] += cp.WINDOW
     if reader_first:
         assert policy.active(SUBJECT)["state"] == "stable"
@@ -258,7 +262,7 @@ def test_physics_trial_does_not_displace_unrelated_teaching(env, monkeypatch, en
         policy.decide(pid, "start", "chair")
         return pid
     def stabilize(pid):
-        _pairs(policy, pid)
+        _pairs(policy, pid, now)
         now[0] += cp.WINDOW
         policy.tick()
     def guide(concept=name, grade="high_school"):
@@ -344,3 +348,20 @@ def test_scoped_http_lifecycle_uses_server_identities_and_unscored_alarm(env, mo
     row = stopped.json["records"][0]
     assert row["state"] == "reverted" and row["paired_count"] == 0 and row["paired_gain"] is None
     assert instruction not in cp.guidance("physics", topic["title"], "high_school")
+
+@pytest.mark.parametrize("single", [True,False])
+def test_positive_scores_require_two_observers_across_both_halves(env,single):
+    p, now, _ = env
+    pid=start(p)
+    for n in range(5):
+        if single and n == 3:
+            now[0] += cp.WINDOW / 2
+        reviewer = ("Ａudit" if n%2 else "audit") if single else f"auditor-{n%2}"
+        p.decide(pid,"observe",reviewer,source=f"sample-{n}",before=.2,after=.95)
+    row = p.records(SUBJECT)[0]
+    assert row["observer_count"] == (1 if single else 2)
+    assert row["windows_covered"] == (2 if single else 1)
+    assert row["deadline"] == row["opened"]+cp.WINDOW
+    now[0] += cp.WINDOW
+    assert not p.active(SUBJECT)
+    assert "观察期前后" in p.records(SUBJECT)[0]["reason"]

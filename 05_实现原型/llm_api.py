@@ -15,6 +15,7 @@ PAEG v0.5 模型接口层（ModelAPI）。
 
 import json
 from services.turn_runtime import reasoning_setting, receipts
+from services.model_credential import deepseek_key
 import os
 import sys
 from typing import Optional
@@ -466,10 +467,10 @@ def auto_detect_model_api(verbose: bool = True) -> ModelAPI:
         return _maybe_reasoner(custom_key, custom_base, custom_model)
 
     # 2. DeepSeek
-    if os.environ.get("DEEPSEEK_API_KEY"):
+    if (deepseek := deepseek_key()):
         log("使用 DEEPSEEK_API_KEY")
         return _maybe_reasoner(
-            os.environ["DEEPSEEK_API_KEY"], "https://api.deepseek.com/v1",
+            deepseek, "https://api.deepseek.com/v1",
             _migrate_model(os.environ.get("PAEG_MODEL", "deepseek-v4-flash")))
 
     # 3. 阿里通义千问（QWEN_API_KEY 或 DASHSCOPE_API_KEY）§3.55
@@ -532,9 +533,9 @@ def detect_model_candidates(verbose: bool = True) -> list:
             _migrate_model(os.environ.get("PAEG_MODEL", "deepseek-v4-flash")),
             provider_label="custom"))
     # 2. DeepSeek
-    if os.environ.get("DEEPSEEK_API_KEY"):
+    if (deepseek := deepseek_key()):
         cands.append(OpenAICompatModelAPI(
-            os.environ["DEEPSEEK_API_KEY"], "https://api.deepseek.com/v1",
+            deepseek, "https://api.deepseek.com/v1",
             _migrate_model(os.environ.get("PAEG_MODEL", "deepseek-v4-flash")),
             provider_label="deepseek"))
     # 3. Qwen（§3.60 ⭐ 新增——用户配置了但从未被用）

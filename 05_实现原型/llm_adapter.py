@@ -14,6 +14,7 @@ provider 取值：auto（默认，自动发现）/ mock / deepseek / openai / an
 """
 from __future__ import annotations
 
+from services.model_credential import deepseek_key
 import os
 import sys
 import time
@@ -158,7 +159,7 @@ _ACTIVE_PROVIDER = "auto"
 def _factory_deepseek(provider: str, model: Optional[str], **kwargs) -> AdapterLLM:
     base, default_model = _PROVIDER_MODELS["deepseek"]
     model = model or default_model
-    key = os.environ.get("DEEPSEEK_API_KEY")
+    key = deepseek_key()
     if not key:
         from llm_api import _find_opencode_auth
         key = _find_opencode_auth().get("deepseek")

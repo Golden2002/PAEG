@@ -671,6 +671,66 @@ class KnowledgeBase:
         }
 
         # ===== 语言 =====
+        s["french.usage.past"] = {
+            "id": "french.usage.past", "subject": "french", "topic": "usage",
+            "concept": "past", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语叙事中的过去时：法语叙事中，未完成过去时（imparfait）常用于交代背景、习惯或正在进行的动作。复合过去时（passé composé）常把事件作为一个整体叙述，由助动词 avoir 或 être 的直陈式现在时与过去分词构成。",
+            "intuition": "Il pleuvait quand le train est arrivé. 当时正在下雨，这时火车到站了。",
+            "explanation_variants": {"intuitive": "Il pleuvait quand le train est arrivé. 当时正在下雨，这时火车到站了。"},
+            "common_misconceptions": ["只按事件持续的时间长短选择时态"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://francais.lingolia.com/fr/grammaire/les-temps/imparfaitpasse-compose","https://francais.lingolia.com/fr/grammaire/les-temps/le-passe-compose"],
+        }
+        s["french.usage.participle"] = {
+            "id": "french.usage.participle", "subject": "french", "topic": "usage",
+            "concept": "participle", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语过去分词的配合：复合过去时中，aller、venir、partir 等不及物动词使用 être，过去分词随主语作性数配合。对使用 avoir 的一般非代词式动词，过去分词通常只与前置的直接宾语配合。代词式动词等情况须另作分析。",
+            "intuition": "Elles sont parties. 与 Elles ont lu les lettres. 对照，再观察 les lettres qu’elles ont lues。",
+            "explanation_variants": {"intuitive": "Elles sont parties. 与 Elles ont lu les lettres. 对照，再观察 les lettres qu’elles ont lues。"},
+            "common_misconceptions": ["只要主语是阴性，就给所有过去分词添加 e"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://vitrinelinguistique.oqlf.gouv.qc.ca/24222/la-grammaire/le-verbe/accord-du-participe-passe/avec-lauxiliaire-etre/synthese-des-regles-daccord-du-participe-passe-employe-avec-etre","https://vitrinelinguistique.oqlf.gouv.qc.ca/24221/la-grammaire/le-verbe/accord-du-participe-passe/avec-lauxiliaire-avoir/synthese-des-regles-daccord-du-participe-passe-employe-avec-avoir","https://francais.lingolia.com/fr/grammaire/les-temps/le-passe-compose"],
+        }
+        s["french.usage.adjective"] = {
+            "id": "french.usage.adjective", "subject": "french", "topic": "usage",
+            "concept": "adjective", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语形容词的配合：法语形容词通常随所修饰的名词作性数配合。名词和形容词之间可以有其他成分。先确认形容词修饰的是哪个名词，再核对该形容词的具体形式。",
+            "intuition": "对照 un sac vert 和 des valises vertes，再观察 Les valises sont vertes. 中的配合关系。",
+            "explanation_variants": {"intuitive": "对照 un sac vert 和 des valises vertes，再观察 Les valises sont vertes. 中的配合关系。"},
+            "common_misconceptions": ["把书写形式相同误认为没有配合关系"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://www.alloprof.qc.ca/fr/eleves/bv/francais/l-accord-de-l-adjectif-f1268"],
+        }
+        s["french.usage.request"] = {
+            "id": "french.usage.request", "subject": "french", "topic": "usage",
+            "concept": "request", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语中的礼貌请求：条件式现在时可以缓和请求的语气。Je voudrais… 可以表达自己的愿望，Pourriez-vous… ? 可以委婉询问对方能否提供帮助。直陈式也可以用于提出请求，是否得体取决于具体关系和场合。",
+            "intuition": "在售票处，旅客可以说 Je voudrais un billet pour Lyon, s’il vous plaît.",
+            "explanation_variants": {"intuitive": "在售票处，旅客可以说 Je voudrais un billet pour Lyon, s’il vous plaît."},
+            "common_misconceptions": ["把礼貌程度等同于语法正确性"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://vitrinelinguistique.oqlf.gouv.qc.ca/24148/la-grammaire/le-verbe/temps-grammaticaux/conditionnel/valeur-modale-du-conditionnel"],
+        }
+        s["french.usage.introduction"] = {
+            "id": "french.usage.introduction", "subject": "french", "topic": "usage",
+            "concept": "introduction", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语自我介绍：介绍自己时可以用 Je m’appelle… 说明名字。法语使用 avoir 表示年龄。以第一人称单数为例，表达年龄时可以说 J’ai … ans。",
+            "intuition": "虚构人物的自我介绍可以写作 Je m’appelle Camille. J’ai vingt ans.",
+            "explanation_variants": {"intuitive": "虚构人物的自我介绍可以写作 Je m’appelle Camille. J’ai vingt ans."},
+            "common_misconceptions": ["直接套用英语表示年龄时使用的系动词结构"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://apprendre.tv5monde.com/fr/aides/interculturel-se-presenter-ou-presenter-quelquun","https://www.laits.utexas.edu/tex/pdf/virr2.pdf#page=1"],
+        }
+        s["french.usage.articles"] = {
+            "id": "french.usage.articles", "subject": "french", "topic": "usage",
+            "concept": "articles", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "法语冠词与数量：介绍一个尚未指明的可数事物时，单数名词前常用不定冠词 un 或 une。表示从整体中取用数量不确定的一部分时，常用部分冠词 du、de la 或 de l’。具体形式取决于名词的性、开头的读音和语境。",
+            "intuition": "对照 une pomme 和 de la soupe，说明说话者如何理解所取的数量。",
+            "explanation_variants": {"intuitive": "对照 une pomme 和 de la soupe，说明说话者如何理解所取的数量。"},
+            "common_misconceptions": ["把所有 du 都当成部分冠词"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.05, 4: 0.20},
+            "references": ["https://francais.lingolia.com/fr/grammaire/articles"],
+        }
         s["language.english.grammar_tense"] = {
             "id": "language.english.grammar_tense", "subject": "language",
             "topic": "english", "concept": "grammar_tense", "level": "high_school",

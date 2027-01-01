@@ -1,6 +1,7 @@
 """Output constraints for one-to-one dialogue. Never publish an invalid draft."""
 import re
 from services.learner_memory import turn_preferences
+from services.teaching_language import french_only, proofread, sentence_count
 
 
 class FormatError(ValueError):
@@ -43,35 +44,55 @@ def instructions(grade):
         "若需回顾，使用同一问题的历史与摘要。核对原题时必须逐项追溯已知量，缺条件要明确说出缺什么，"
         "不得替学生假设数值、编造旧题或顺着学生报出的答案倒推条件。新设例题须明确标注。"
         "区分初值、变化量、结果，核对大小方向。若不确定原数字，仅做定性说明。量纲相同不代表建模合理，要区分运算与物理假设。不要混淆充分、必要与等价。数学推断不得用未经验证的类比补充结论。概率推断逐项核对先验和似然，区分单次证据与联合证据的作用。独立复算数值和单位再评价学生，区分已知量、学生的猜想和实际结论。不要把摘要当作证明。"
-        "仅用自然、准确的中文作答。除非学生要求，仅在合适时留一个问题。禁止工具调用。"
+        "优先遵守本轮任务及语言要求，学生未要求练习时不固定留题。禁止工具调用。"
     )
 
 
 def respond(model, prompt, question):
     prefs = turn_preferences(question)
-    ask = prefs.get('interaction') == 'ask'
+    intent = prompt.trace.get("learning_intent", "explain")
+    # A request for a hint or a set of practice items need not be a single question.
+    ask = prefs.get('interaction') == 'ask' and intent not in ("pause", "support")
+    one_probe = bool(re.search(r"(?:只|仅|先).{0,6}(?:问我|提问|一个问题|一句|一问|问句)", question))
+    if not one_probe and (intent in ("language", "review", "plan") or re.search("提示|线索", question)):
+        ask = False
+    french = french_only(question)
     plain = prefs.get('format') == 'plain'
     max_chars = limit(question)
-    count = re.search(r"(?<![0-9十])([一二三四五六1-6])句",question)
+    count = re.search(r"(?<![0-9十第每])([一二三四五六1-6])句(?!话中|子中|的意思|的语法)",question)
+    # “解释这三句”“每天读两句” are input facts, not an output budget.
+    if count and (re.search(r"(?:这|那|每天|每次|每周|阅读|练习|背诵|朗读|纠正|修改|改正|下列|以下|分别是|共|写了|说了|有)$", question[:count.start()])
+                  or (intent == "plan" and not re.search(r"(?:限|只用|仅用|不超过|最多|用)$", question[:count.start()]))):
+        count = None
     sentences = ("一二三四五六".find(count[1])+1 or int(count[1])) if count else None
     # In a multi-part request, a one-sentence limit may apply to one part only.
     partial = count and re.search(r"另(?:外)?(?:请)?用|再(?:请)?用",question[:count.start()])
     first_part = count and re.search(r"然后|随后|接着|再(?:请|说|讲|解释|推导|给出|分析|回答|回到|讨论)|第二(?:部分|问)",question[count.end():])
-    if first_part:
+    quoted_task = bool(count and re.search(r"引用|复述|还原|抄写|只写原句|保留原句|先写原句|原句和|原句[，、]", question[:count.start()])
+                       and re.search(r"中文|汉语|判断|说明|解释|点评", question[count.end():]))
+    if first_part or quoted_task:
         partial = True
     stem = re.search(r"(?:只|仅)(?:发|给|要|出|提供|写|返回).{0,4}(?:题干|题目|迁移题|变式题|练习题)",question)
     if stem:
         ask = False
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
     rules = []
+    if intent in ("support", "pause"):
+        rules.append("以本轮是否请求建议为准。请勿追加练习、提问、评价或转入授课。")
+    if french:
+        rules.append("本轮只用法语回答，保留自然的法语标点，不附中文、拼音或翻译。")
+    if prefs.get("interaction") == "ask" and not ask and intent not in ("pause", "support"):
+        rules.append("按要求给练习或提示，保留学生独立作答的机会，暂不显示答案。")
     if sentences and not partial:
-        rules.append(f"只写{sentences}句完整的话，每句用句号结束，不加标题或收尾。")
+        rules.append(f"只写{sentences}句完整的话，每句使用相应语言的句末标点，不加标题或收尾。")
     if question.count("？")+question.count("?")>=2 or re.search(r"分别|调换顺序|并给出|逐项|依次|各问",question):
         rules.append("逐项清点本轮要求并逐一回答，先给各问结论再推导，不遗漏改变条件、调换顺序或独立性等追问。核对最后一句，删除没有被要求的假设、反例和附注。")
     if _uses_replacement(question) or (_WITHOUT.search(question) and _SAMPLING.search(question)):
         rules.append("严格区分抽样方式、是否独立和顺序可交换性。逐步检查每一步的条件和分母，不能由不独立推出顺序不可交换。保持题设指定的抽样方案，只改变学生明确要求改变的条件。")
     if first_part:
         rules.append(f"按顺序完整作答。仅开头的确认限{sentences}句。然后另起一段，依次回答其余各问，给出必要推导，不能只回答第一问。")
+    elif quoted_task:
+        rules.append(f"先逐字引用原句，另起一行写{sentences}句中文说明。引用内容不计入中文句数。")
     elif partial:
         rules.append(f"分别回答两个要求，后一个要求用{sentences}句话完成，不展开演算。")
     if no_exam:
@@ -84,13 +105,13 @@ def respond(model, prompt, question):
         rules.append(f"正文连标点和公式最多{max_chars}个字符。直接回答，删除非必要内容和排版。")
     if plain:
         rules.append("只用文字，不画图表。")
-    if not stem and prefs.get('interaction') == 'tell':
+    if not stem and prefs.get('interaction') == 'tell' and intent != 'language':
         rules.append("本轮不向学生提问。")
     system = prompt.system + '\n' + '\n'.join(rules)
     # A student requesting a probe should not have to defeat a full-lesson prompt.
     # Omit demonstrations and any numeric solution from retry instructions.
     if ask:
-        system += ("\n最终输出只能是一句自然的中文问话。用文字代替具体数值或符号，"
+        system += ("\n最终输出只能是一句自然的问话，使用学生指定的语言。用文字代替具体数值或符号，"
                    "聚焦题设中的对象、比较关系或下一步理由。不要重复等式，不要替对方计算。用什么、哪些、如何等中性措辞邀请学生陈述依据。先自查问句是否暗含未经证实的前提，不用为什么、既然等预设结论的问法。")
     for attempt in range(2):
         from llm_api import ModelOutputError
@@ -102,8 +123,12 @@ def respond(model, prompt, question):
                 raise
             system += "\n精简表述，保证各问都有完整的结论。"
             continue
-        answer = msg.strip()
+        answer, control = proofread(msg.strip(), question)
+        if attempt:
+            control["revised"] = True
         errors = []
+        if french and (re.search(r"[一-龥]", answer) or not re.search(r"[A-Za-zÀ-ɏ]", answer)):
+            errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
         if ask and (len(answer)>120 or _HINT.search(answer)
@@ -113,21 +138,26 @@ def respond(model, prompt, question):
             errors.append("提问不要暗示判断成立或不成立。请学生自己找出应比较的量或需要的证据。")
         if not stem and _new_sampling_condition(question, answer):
             errors.append("本轮没有要求比较其他抽样方式，请删除自行增加的情形，核对原条件下的推导。")
-        if first_part and len(re.findall(r"[。？！]+",answer)) <= sentences:
+        if first_part and sentence_count(answer) <= sentences:
             errors.append("刚才仅完成第一问，请继续回答后续问题。")
+        if quoted_task and not first_part:
+            comments = re.split(r"[。？！!?]|\.(?=\s|$)", answer)
+            if sum(bool(re.search("[一-龥]", part)) for part in comments) != sentences:
+                errors.append(f"保留原句，仅中文说明限定为{sentences}句。不要写标题。")
         if max_chars and len(answer)>max_chars:
             errors.append(f"上一稿过长。请压缩到{max(1, max_chars*3//4)}字以内，直接给出核心判断。")
         if plain and _NOT_PLAIN.search(answer):
             errors.append("移除所有图和表格。")
-        if not stem and prefs.get('interaction')=='tell' and re.search(r"[?？]\s*$",answer):
+        if not stem and prefs.get('interaction')=='tell' and intent != "language" and re.search(r"[?？]\s*$",answer):
             errors.append("请以完整陈述句结束，不得反问或布置问题。")
-        if sentences and not partial and len(re.findall(r"[。？！]+",answer)) != sentences:
+        if sentences and not partial and sentence_count(answer) != sentences:
             errors.append(f"严格遵守{sentences}句话的限制。")
         if answer.count("$") % 2 or answer.count(r"\[") != answer.count(r"\]") or answer.count(r"\(") != answer.count(r"\)"):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")
         if not errors:
+            prompt.trace["language_control"] = control
             if rules:
                 prompt.trace['layers'].append('response_check')
             return answer

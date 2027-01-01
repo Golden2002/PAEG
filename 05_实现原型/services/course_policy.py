@@ -17,6 +17,7 @@ SOURCE = ROOT / "config/curriculum/pilot.json"
 DAY = 86400
 WINDOW = 7 * DAY
 MIN_PAIRS = 5
+MIN_OBSERVERS = 2
 MIN_SUPPORT = 3
 MAX_LOSS = .10
 GRADES = {"初中": "middle_school", "高中": "high_school", "high": "high_school",
@@ -216,6 +217,22 @@ class Policy:
                         row["course_revision"]))
         self._log(db, row["id"], "rolled_back", actor, reason)
 
+    @staticmethod
+    def _coverage(db, row):
+        # Identity normalization is shared with the separation-of-duties check.
+        # Use submission timestamps from the server, never browser timestamps.
+        people, halves = set(), set()
+        if row["opened"] is not None:
+            start = row["opened"]
+            for actor, ts in db.execute(
+                    "SELECT actor,ts FROM observation WHERE id=? AND unsafe=0 AND before IS NOT NULL "
+                    "AND after IS NOT NULL AND ts>=? AND ts<?",
+                    (row["id"], start, start + WINDOW)):
+                people.add(_canonical(actor))
+                halves.add(int(ts >= start + WINDOW / 2))
+        return {"observer_count": len(people), "windows_covered": len(halves),
+                "deadline": row["opened"] + WINDOW if row["opened"] is not None else None}
+
     def _evaluate(self, db, row):
         if not self._valid_course(db, row):
             self._restore(db, row, "课程版本失效或缺少有效审校", "monitor", restore_parent=False)
@@ -232,6 +249,10 @@ class Policy:
         elif ended and (stats["n"] < MIN_PAIRS or stats["gain"] < 0):
             self._restore(db, row, "观察期结束，证据不足或平均效果下滑", "monitor")
         elif ended:
+            coverage = self._coverage(db, row)
+            if coverage["observer_count"] < MIN_OBSERVERS or coverage["windows_covered"] < 2:
+                self._restore(db, row, "独立复评人数不足或观察期前后证据不完整", "monitor")
+                return
             db.execute("UPDATE proposal SET state='stable',decided=? WHERE id=?",
                        (self.clock(), row["id"]))
             self._log(db, row["id"], "promoted", "monitor", str(stats["n"]))
@@ -362,7 +383,7 @@ class Policy:
                 (p.state IN ('observing','stable') OR p.rowid IN
                 (SELECT rowid FROM proposal WHERE subject=? ORDER BY rowid DESC LIMIT 100))
                 ORDER BY p.rowid DESC""", (subject,subject))
-            return [dict(r) for r in rows]
+            return [{**dict(r), **self._coverage(db, r)} for r in rows]
 
 
 def guidance(subject, concept, grade_level):

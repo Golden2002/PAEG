@@ -402,6 +402,12 @@ class TeachingKernel:
                         presentation.update(depth_refined=True, depth_refined_missing=check["missing"])
             if grade in ("high_school", "undergraduate", "graduate_exam"):
                 self._optional("depth", depth_check)
+        # The classroom already proofread the generated reply before checking
+        # language, protected quotations, sentence limits and balanced formulas.
+        # A free-form rewrite here would bypass those checks.
+        control = (presentation.get("prompt_trace") or {}).get("language_control") or {}
+        if getattr(self.learner, "_live_classroom", False) and control.get("checked"):
+            return
         from services.lang_gate import lang_gate_content
         polished = self._optional("language", lambda: lang_gate_content(
             presentation["content"], context=f"teach:{concept[:30]}", apply_l2=False))

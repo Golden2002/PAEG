@@ -76,3 +76,17 @@ def download():
         logging.getLogger("paeg").warning("课堂材料导出失败 %s", type(exc).__name__)
         return jsonify(error="无法生成该文件。草案仍在编辑器中，可先保存 JSON。"), 503
     return Response(blob, mimetype=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@bp.post("/api/lesson_prep/generate")
+def generate_activities():
+    from infra.runtime import get_paeg
+    from services.material_generation import generate, prepare
+    payload = prepare(_payload())
+    try:
+        return jsonify(generate(get_paeg().model, payload))
+    except DraftError:
+        raise
+    except Exception as exc:
+        logging.getLogger("paeg").warning("备课模型暂不可用 %s", type(exc).__name__)
+        return jsonify(error="生成未完成。原有草案已保留，请核对模型配置或稍后重试。"), 503

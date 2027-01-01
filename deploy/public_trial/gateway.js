@@ -3,7 +3,7 @@
 const classroomOrigin = 'https://golden2002-emile-novis.ms.show';
 const methods = new Set(['/api/teach','/api/teach/stream','/api/teach/quiz/next','/api/teach/quiz/answer',
   '/api/chat','/api/chat/stream','/api/answer','/api/method','/api/knowledge','/api/affection',
-  '/api/lesson_prep/draft','/api/lesson_prep/export']);
+  '/api/lesson_prep/generate','/api/lesson_prep/draft','/api/lesson_prep/export']);
 const basic = new Set(['/api/quote','/api/subject-tree','/api/courses']);
 const originOptions = {redirect:'error',headers:{'User-Agent':'PAEG-service','Cache-Control':'no-cache'}};
 
@@ -13,7 +13,7 @@ async function classroomStatus() {
     if (!r.ok || !r.headers.get('content-type')?.includes('application/json')) return {connected:false,upstream:r.status};
     const h=await r.json();
     return {connected:r.ok && h.status==='ok' && !!h.classroom && !!h.configured,
-            provider:h.classroom ? h.llm_provider : null,model:h.classroom ? h.llm_model : null};
+            backend_version:h.version,provider:h.classroom ? h.llm_provider : null,model:h.classroom ? h.llm_model : null};
   } catch { return {connected:false}; }
 }
 
@@ -21,7 +21,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
     return response({status:status.connected?'ok':'degraded',...status,accounts:true,
-      live:true,version:'1.4.1',preview:false,learner_session:user?.uid || 'web_guest'});
+      live:true,version:'1.5.0',preview:false,learner_session:user?.uid || 'web_guest'});
   }
   if (basic.has(path) && method==='GET') {
     try {
@@ -82,7 +82,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     input._profile=isolated ? {} : {grade:user.grade,description:user.description,answers:JSON.parse(user.answers),
                     remember:!!active,notes:notes.map(v=>v.note),note_subjects:notes.map(v=>v.subject)};
   }
-  if (!material && path!=='/api/teach/quiz/answer') {
+  if ((!material || path==='/api/lesson_prep/generate') && path!=='/api/teach/quiz/answer') {
     // Account, source and site-wide limits also apply to throwaway accounts.
     const bucket=Math.floor((now+8*3600)/day);
     const increment=key=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
@@ -111,21 +111,36 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     headers['Content-Disposition']=upstream.headers.get('content-disposition')||'attachment';
     return new Response(upstream.body,{headers});
   }
-  if (!path.endsWith('/stream')) {
-    if (!type.includes('application/json')) return fail('课堂服务尚未就绪。',503);
-    return new Response(upstream.body,{headers});
-  }
-  if (!type.includes('text/event-stream')) return fail('未收到教学流，请稍后重试。',503);
-  if (!teaching || !active) return new Response(upstream.body,{headers});
   const save=async note=>{
-    if (!plain(note?.text,180)||!note.text.trim()||!/^[a-z_]{2,50}$/.test(note.subject)) return false;
+    if (!active || !plain(note?.text,180)||!note.text.trim()||!/^[a-z_]{2,50}$/.test(note.subject)) return false;
     const writes=await db.batch([
       stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,? FROM study_consent WHERE uid=? AND generation=? AND EXISTS (SELECT 1 FROM sessions WHERE tag=? AND uid=? AND expires>?)',
         note.subject,note.text,now,user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)),
       stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid)]);
     return writes[0].meta.changes===1;
   };
-  return new Response(classroomStream(upstream.body,save),{headers});
+  if (!path.endsWith('/stream')) {
+    if (!type.includes('application/json')) return fail('课堂服务尚未就绪。',503);
+    if (!teaching) return new Response(upstream.body,{headers});
+    const result=await upstream.json();
+    const note=result._study_note;
+    delete result._study_note;
+    await finishStudy(result,note,active ? save : null);
+    return response(result);
+  }
+  if (!type.includes('text/event-stream')) return fail('未收到教学流，请稍后重试。',503);
+  if (!teaching) return new Response(upstream.body,{headers});
+  return new Response(classroomStream(upstream.body,active ? save : null),{headers});
+}
+
+// Private proposals are never sent to the browser. Only a successful D1
+// transaction during an active consent generation is a saved summary.
+async function finishStudy(result,note,save) {
+  if ('memory_saved' in result) result.memory_saved=false;
+  if (result.status==='completed' && !result.error && note && save) {
+    try {result.memory_saved=await save(note)===true;}
+    catch {result.memory_saved=false;}
+  }
 }
 
 function classroomStream(body,save) {
@@ -149,7 +164,8 @@ function classroomStream(body,save) {
         }
         if (block.startsWith('event: done\n')) {
           const result=JSON.parse(block.slice(block.indexOf('data: ')+6));
-          if (result.status==='completed' && note) result.memory_saved=await save(note).catch(()=>false);
+          await finishStudy(result,note,save);
+          note=null;
           block='event: done\ndata: '+JSON.stringify(result);
         }
         controller.enqueue(text.encode(block+'\n\n'));return;

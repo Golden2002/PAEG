@@ -4,6 +4,8 @@ import secrets
 
 
 if __name__ == "__main__":
+    from services.model_credential import bind_container_secret
+    bind_container_secret()
     if not os.getenv("PAEG_SECRET_KEY"):
         os.environ["PAEG_SECRET_KEY"] = secrets.token_hex(48)
         print("Using an ephemeral session key. Sessions expire at container restart.", flush=True)

@@ -76,6 +76,17 @@ main{max-width:1240px;margin:auto;padding:26px 20px 70px}
  body{font-size:12pt;background:white;overflow-wrap:anywhere}
  #paper article{break-inside:avoid;margin:1.5em 0;border-bottom:1px dotted #444;padding-bottom:6em}
 }
+
+#model-draft{border-top:1px solid var(--rule);margin-top:18px;padding-top:16px}
+#model-draft label{display:flex;align-items:flex-start;gap:7px;margin-block:9px;font-size:14px}
+#model-draft input{flex:none;width:17px;height:17px;accent-color:var(--pine)}
+#model-draft button{min-height:44px;border-radius:3px}
+#candidate{border-left:3px solid var(--pine);padding:2px 12px;margin-top:16px;overflow-wrap:anywhere}
+#candidate details{border-top:1px solid var(--rule);padding:10px 0}
+#candidate summary{font-weight:600}
+#candidate p{margin:.45em 0}
+#model-state{font-size:14px;margin-top:10px}
+@media print{#model-draft{display:none}}
 </style>
 <header><div class="brand">PAEG<span>课堂备课室</span></div><button id="back" class="quiet">← 返回工作台</button></header>
 <main>
@@ -107,6 +118,16 @@ main{max-width:1240px;margin:auto;padding:26px 20px 70px}
         <div id="meta" class="flow"></div>
         <div class="bar"><button id="build" class="primary">按设置重新起草</button><button id="sample" class="quiet">载入案例</button></div>
         <p id="mode" class="help"></p>
+        <div id="model-draft" hidden>
+          <h3>根据课题设计活动</h3>
+          <p class="help">将课题、学科、学段和课时发送给模型。按需附上以下内容，请勿包含学生身份信息。原草案会保留到你决定采用建议为止。</p>
+          <label><input type="checkbox" id="send-goals">沿用并发送当前学习目标</label>
+          <label><input type="checkbox" id="send-sources">发送当前资料名称、位置与摘录</label>
+          <button class="primary" id="suggest">生成活动建议</button>
+          <p id="model-state" role="status"></p>
+          <div id="candidate" hidden></div>
+          <button class="quiet" hidden id="undo-suggestion">恢复采用前的草案</button>
+        </div>
       </section>
       <section class="panel flow">
         <div class="line"><h2>学习目标</h2><button id="addGoal" class="quiet">＋ 新增目标</button></div>
@@ -318,6 +339,7 @@ function validate() {
 }
 function load(raw) {
   d=clean(raw);
+  resetProposal();
   for (const k of ['subject','grade']) if(Object.hasOwn(labels,d[k])) d[k]=labels[d[k]];
   changed=false; render();
   note(d.origin==='framework'?'通用框架需要结合具体课文或例题修订。':'');
@@ -325,10 +347,63 @@ function load(raw) {
 function allowReplace() { return !changed || confirm('此操作将替换当前改动。已保存所需草案吗？'); }
 async function post(path,payload) {
   const res=await fetch('/api/lesson_prep/'+path,{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
+    body:JSON.stringify(payload),signal:AbortSignal.timeout(path==='generate'?150000:20000)});
   if(!res.ok) throw Error((await res.json().catch(()=>({}))).error || '服务暂不可用，请先保存 JSON。');
   return res;
 }
+let beforeSuggestion=null, generation=0;
+function resetProposal() {
+  generation++;
+  $('suggest').disabled=false;
+  $('candidate').hidden=true;
+  $('candidate').replaceChildren();
+  $('model-state').textContent='';
+  $('send-goals').checked=$('send-sources').checked=false;
+  beforeSuggestion=null;
+  $('undo-suggestion').hidden=true;
+}
+$('model-draft').hidden=!server;
+$('suggest').onclick=async()=>{
+  const snapshot=JSON.stringify(d), stamp=++generation;
+  const panel=$('candidate'), msg=$('model-state');
+  const payload={topic:d.topic,subject:d.subject,grade:d.grade,duration_min:d.duration_min};
+  if($('send-goals').checked) payload.objectives=d.goals.map(g=>g.text);
+  if($('send-sources').checked) payload.sources=d.sources;
+  $('suggest').disabled=true;panel.hidden=true;panel.replaceChildren();
+  msg.textContent='正在设计活动并核对学习目标、活动时长和资料编号。';
+  try {
+    const reply=await (await post('generate',payload)).json();
+    if(stamp!==generation) return;
+    const doc=clean(reply.classroom);
+    if(doc.origin!=='model') throw Error('没有收到模型建议。');
+    msg.textContent=reply.model+' · '+doc.activities.length+' 项活动 · '+doc.duration_min+' 分钟。请逐项核对教学内容。';
+    panel.append(element('h3',doc.topic));
+    for(const goal of doc.goals) panel.append(element('p',goal.id+'　'+goal.text));
+    for(const a of doc.activities){
+      const section=element('details');
+      section.append(element('summary',a.title+' · '+a.minutes+' 分钟'),
+        element('p',a.task),element('p',a.check),element('p','教师判断依据　'+a.criterion),
+        element('p','进一步追问　'+a.repair),element('small',a.goal_id+'　'+(a.source_ids.join('、')||'尚未关联资料')));
+      panel.append(section);
+    }
+    panel.append(element('p','采用后将替换原有活动和目标。未发送的资料不会保留在新草案中。','help'),
+      action('采用并编辑',()=>{
+        if(JSON.stringify(d)!==snapshot){msg.textContent='当前草案已经变化。请重新生成建议，以免覆盖修改。';return;}
+        const previous=structuredClone(d);
+        load(doc);changed=true;beforeSuggestion=previous;
+        $('undo-suggestion').hidden=false;
+        note('已采用活动建议。请核对依据，并保存修改后的草案。');
+      },'primary'),action('放弃建议',()=>{panel.hidden=true;panel.replaceChildren();msg.textContent='已保留原草案。';}));
+    panel.hidden=false;
+  } catch(e) {
+    if(stamp===generation) msg.textContent=e.name==='TimeoutError'?'等待模型超时，已保留当前草案。':e.message;
+  } finally {if(stamp===generation) $('suggest').disabled=false;}
+};
+$('undo-suggestion').onclick=()=>{
+  if(!beforeSuggestion||!confirm('恢复采用建议之前的草案？采用后的改动将被替换。'))return;
+  const original=beforeSuggestion;
+  resetProposal();d=original;changed=true;render();note('已恢复上一份草案。');
+};
 async function build() {
   const input={topic:d.topic.trim(),grade:d.grade.trim(),subject:d.subject.trim(),duration_min:d.duration_min};
   if(!input.topic||!input.grade||!input.subject||!Number.isInteger(input.duration_min)||input.duration_min<5||input.duration_min>180)
@@ -417,7 +492,7 @@ $('back').onclick=()=>{
 };
 $('online').hidden=!server;
 $('mode').textContent=(server?'可导出整套课件，草案在服务器内存中处理。':'当前为静态预览，可编辑、保存和打印。')+
-  '重新起草会重置全部活动。高中细胞呼吸和导数有专用案例，其余课题提供通用框架。';
+  '按设置重新起草会重置全部活动，使用教学案例或通用框架。';
 load(examples[0]);
 if(params.get('import')==='1') {
   try {

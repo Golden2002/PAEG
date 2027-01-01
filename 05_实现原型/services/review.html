@@ -22,6 +22,13 @@
 <script>
 const el=id=>document.getElementById(id), add=(p,k,t)=>{const a=document.createElement(k);a.textContent=t;p.append(a);return a};
 const checks=['source_checked','questions_checked','scope_checked'], localRecords=new Map();
+const publicReview=/* PUBLIC_REVIEW */ null;
+const checksByQuestion=new Map();
+function questionRecord(item) {
+ const id=item.id;
+ if(!checksByQuestion.has(id))checksByQuestion.set(id,{id,choice:null,comment:'',revealed:false});
+ return checksByQuestion.get(id);
+}
 let current,preview=true,items=[];
 function values(){return Object.fromEntries(checks.map(k=>[k,el(k).checked]))}
 function openItem(c){
@@ -40,12 +47,36 @@ function openItem(c){
  for(const [i,q] of (c.items||[]).entries()){
   const d=add(zone,'details',''); d.open=true;add(d,'summary',['诊断','应用','复测'][i]+'　'+q.stem);
   const ol=add(d,'ol','');ol.type='A';q.options.forEach(x=>add(ol,'li',x));
-  add(d,'p','答案 '+('ABCD'[q.answer])+'　'+q.why).className='blue';
+  const record=questionRecord(q);
+  const label=add(d,'label','独立作答　');
+  const select=add(label,'select','');
+  ['请先选择','A','B','C','D','题意不明确'].forEach((t,i)=>{
+    const opt=add(select,'option',t);opt.value=String(i-1);
+  });
+  select.value=String(record.choice??-1);
+  const show=add(d,'button','核对参考答案');show.type='button';
+  const reference=add(d,'p','');reference.className='blue';
+  const why=add(d,'label','题目意见');
+  const comment=add(why,'textarea','');comment.maxLength=300;comment.rows=2;
+  comment.placeholder='记录条件、答案、难度或干扰项中需要修订的内容。';
+  comment.value=record.comment;comment.oninput=()=>{record.comment=comment.value;};
+  function refresh(){
+    select.disabled=record.revealed;
+    show.disabled=record.choice===null;
+    show.hidden=reference.hidden=false;
+    if(record.revealed){
+      show.hidden=true;
+      reference.textContent=(record.choice===q.answer?'与参考答案一致。':'请复核分歧并写下意见。')+'参考答案 '+('ABCD'[q.answer])+'　'+q.why;
+    }else reference.hidden=true;
+  }
+  select.onchange=()=>{record.choice=select.value==='-1'?null:Number(select.value);refresh();};
+  show.onclick=()=>{record.revealed=true;refresh();};
+  refresh();
  }
  el('review').hidden=!c.items;el('full').hidden=preview;
 }
 el('download').onclick=()=>{
- const data={type:'teacher_checklist',version:1,course:current,checks:values(),note:el('note').value,authorization:'not_signed'};
+ const data={type:'teacher_checklist',version:1,course:current,checks:values(),note:el('note').value,item_checks:(current.items||[]).map(questionRecord),authorization:'not_signed'};
  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=current.title+'-审校记录.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 };
 el('print').onclick=()=>{document.querySelectorAll('details').forEach(d=>d.open=true);window.print()};
@@ -72,9 +103,9 @@ el('unlock').onsubmit=async e=>{
   openItem(items.find(x=>x.id===current.id));
  }catch{el('result').textContent='无法读取题目。请核对凭据和学科权限。'}
 };
-fetch('/api/courses',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+(publicReview ? Promise.resolve({courses:publicReview,preview:true}) : fetch('/api/courses',{cache:'no-store'}).then(r=>r.json())).then(data=>{
  preview=data.preview;items=data.courses;
- el('notice').textContent=(preview?'公开试用仅供核对和下载，不向服务器提交教师意见。':'经授权的学科教师可签核当前版本。')+' 请按班级实际情况复查教学范围与难度。公开教材用于概念核对，不能替代本地课程标准。';
+ el('notice').textContent=(preview?'公开试用仅供核对和下载，不向服务器提交教师意见。':'经授权的学科教师可签核当前版本。')+' 请先独立作答，再核对参考答案。核对后保留首次选择。请按班级实际情况复查教学范围与难度。公开教材用于概念核对，不能替代本地课程标准。';
  openItem(items[0])
 }).catch(()=>{el('notice').textContent='课程加载失败，请稍后重试。'});
 </script></body></html>

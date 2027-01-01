@@ -315,8 +315,10 @@ def test_safety_event_restores_guidance_before_next_turn(client, monkeypatch):
     candidate = "用柱状图解释净变化。"
     parent = begin(original)
     for i in range(5):
-        policy.decide(parent, "observe", "auditor", source=f"example-{i}", before=.5, after=.7)
-    now[0] += 7 * DAY
+        if i == 3:
+            now[0] += 4 * DAY
+        policy.decide(parent, "observe", f"auditor-{i%2}", source=f"example-{i}", before=.5, after=.7)
+    now[0] += 3 * DAY
     assert policy.active("biology")["state"] == "stable"
     child = begin(candidate)
     def guidance():

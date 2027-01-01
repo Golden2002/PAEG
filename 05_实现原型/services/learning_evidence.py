@@ -80,7 +80,7 @@ class Evidence:
         now = time.time() if now is None else now
         start = now - days * DAY
         anchors, observed, sources, seen = {}, {}, {}, {}
-        waived = set()
+        waived, first_correct = set(), set()
         n = count = correct = 0
         loss = 0.0
         if self.path.exists():
@@ -107,8 +107,10 @@ class Evidence:
                     prior = seen.setdefault(pair, set())
                     fresh = item not in prior
                     prior.add(item)
-                    if y and start - 37 * DAY <= ts <= now - 37 * DAY:
-                        anchors.setdefault(pair, (ts, item))
+                    if y and pair not in first_correct:
+                        first_correct.add(pair)
+                        if start - 37 * DAY <= ts <= now - 37 * DAY:
+                            anchors[pair] = (ts, item)
                     if pair in anchors and pair not in observed and pair not in waived:
                         origin, original = anchors[pair]
                         if 30 * DAY <= ts-origin < 37 * DAY and fresh and item != original:
@@ -117,6 +119,8 @@ class Evidence:
                 "accuracy": correct/n if n else None, "confidence_n": count,
                 "brier": loss/count if count else None, "eligible_pairs": len(anchors),
                 "retested_pairs": len(observed), "missing_pairs": len(anchors)-len(observed),
+                "waived_pairs": len(waived.difference(observed)),
+                "coverage": len(observed)/len(anchors) if anchors else None,
                 "delayed_accuracy": sum(observed.values())/len(observed) if observed else None}
 
 

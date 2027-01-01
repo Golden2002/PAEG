@@ -17,7 +17,7 @@ import unicodedata
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SUBJECT = {
-    "数学": "math", "物理": "physics", "生物": "biology", "生物学": "biology",
+    "法语": "french", "数学": "math", "物理": "physics", "生物": "biology", "生物学": "biology",
     "化学": "chemistry", "语文": "chinese", "英语": "english", "政治": "politics",
     "历史": "history", "地理": "geography", "哲学": "philosophy", "逻辑": "logic",
     "心理学": "psychology", "经济学": "economics", "计算机": "computer_science",
@@ -26,6 +26,12 @@ _SUBJECT = {
 # Names used when a node lacks an explicit short Chinese heading, plus a few
 # independently useful topic aliases. Never use learner text as a displayed title.
 _NAMES = {
+    "french.usage.past": ("法语叙事中的过去时", "法语过去时", "复合过去时", "未完成过去时", "未完成时", "passé composé", "imparfait", "passe compose"),
+    "french.usage.participle": ("法语过去分词的配合", "过去分词", "助动词", "participe passé", "auxiliaire", "accord du participe", "分词配合", "分词一致"),
+    "french.usage.adjective": ("法语形容词的配合", "形容词配合", "形容词一致", "形容词的性数", "形容词性数", "accord de l’adjectif", "accord de l'adjectif"),
+    "french.usage.request": ("法语中的礼貌请求", "礼貌请求", "礼貌表达", "礼貌地请求", "委婉请求", "条件式现在时", "conditionnel de politesse", "je voudrais", "pourriez-vous"),
+    "french.usage.introduction": ("法语自我介绍", "自我介绍", "介绍自己", "表达年龄", "表示年龄", "年龄表达", "se présenter", "je m’appelle", "je m'appelle", "quel âge"),
+    "french.usage.articles": ("法语冠词与数量", "不定冠词", "部分冠词", "冠词选择", "article partitif", "article indéfini"),
     "math.algebra.quadratic_function": ("二次函数",),
     "math.calculus.derivative": ("导数", "函数导数", "瞬时变化率"),
     "math.calculus.limit": ("极限", "函数极限", "数列极限"),
@@ -218,6 +224,18 @@ def _focus(subject, question):
         pass
     if any(question == _norm(alias) for group in names for alias in group):
         return question
+    if subject == "french":
+        # Both the tense and its participle may be named in a concordance question.
+        # Avoid guessing from a generic subject label or a lone form of être.
+        if not re.search(r"depuis|pendant|durant|il y a|ilya|学了|时长|持续|经历|用了|近几年|年前", question):
+            age = re.search(r"(?:我|你|她|他)(?:今年)?[0-9零一二三四五六七八九十百两]{1,4}岁|"
+                            r"(?:j['’]ai|jesuis|tues|tuas|ila|ellea|ilest|elleest)(?:\d{1,3}|(?:dix|vingt|trente|quarante|cinquante|soixante|quatre)[a-zé-]{0,18})ans", question)
+            if age and re.search(r"怎么说|表达|纠错|改错|改正|翻译|改写|对吗|哪里错|语法|纠正|正确|原句|年龄|avoir|être|^j['’]|^jesuis", question):
+                return "法语自我介绍"
+        if re.search("过去分词|participepassé|助动词", question) and not re.search("imparfait|未完成过去时|形容词", question):
+            return "法语过去分词的配合"
+        if "形容词" in question and re.search("配合|一致|性数", question) and "分词" not in question:
+            return "法语形容词的配合"
     if _DIFFERENT_TOPICS.search(question):
         distinct = {group[0] for group in names
                     if any(len(alias) >= 2 and _norm(alias) in question for alias in group)}
@@ -263,7 +281,7 @@ def retrieve(learner, subject, concept) -> list[dict]:
         return []
     topic = _norm(concept).strip("，。,:!?、")
     topic = _SUFFIX.sub("", _PREFIX.sub("", topic)).strip('“”"《》')
-    if not topic or not re.search("[一-龥]", topic):
+    if not topic or (subject != "french" and not re.search("[一-龥]", topic)):
         return []
     topic = _focus(subject, topic)
     if not topic:

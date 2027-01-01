@@ -57,6 +57,12 @@ def build(target, accounts=False, live=False):
             meta += '<meta name="paeg-accounts" content="1">'
         if live and rel == "":
             meta += '<script src="/online.js"></script>'
+        if live and rel == "review":
+            # Only this page receives the published sample bank. No classroom
+            # intercept, no credential entry and no teacher authority in Pages.
+            records = [dict(row, approved=False) for row in CATALOG.values()]
+            payload = json.dumps(records, ensure_ascii=False).replace("<", r"\u003c")
+            raw = raw.replace("/* PUBLIC_REVIEW */ null", payload, 1)
         if live and rel == "materials":
             raw = raw.replace('data-server="off"', 'data-server="on"', 1)
         if not live and rel in ("", "review"):

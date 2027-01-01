@@ -133,7 +133,7 @@ _LOGIN_FAILS: dict = {}
 # Flask 应用初始化
 # ─────────────────────────────────────
 
-RELEASE_VERSION = "1.4.1"
+RELEASE_VERSION = "1.5.0"
 
 
 def create_app(config: Optional[dict] = None):
@@ -473,7 +473,9 @@ def health():
         db_ok = f"error:{_e}"
 
     from services.learner_identity import principal
+    from services.model_credential import sealed
     return jsonify({
+        "sealed_credential": sealed(),
         "learner_session": principal(),
         "status": "ok",
         "version": RELEASE_VERSION,

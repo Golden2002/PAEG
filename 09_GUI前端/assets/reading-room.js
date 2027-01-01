@@ -154,7 +154,7 @@ const ReadingRoom = (() => {
       page = i;
       changeMode();
     };
-    const dot = button('', pick);
+    const dot = button(String(i+1).padStart(2, '0'), pick);
     dot.setAttribute('aria-label', '查看问题 · ' + topic);
     byId('rr-dots').append(dot);
     const item = button(topic, pick);
@@ -177,18 +177,24 @@ const ReadingRoom = (() => {
     const mode = modes[currentMode];
     const [subject, topic, title, clue] = topics[page];
     root.dataset.mode = currentMode;
+    chatWin.setAttribute('role','tabpanel');
+    chatWin.setAttribute('aria-labelledby','rr-mode-' + currentMode);
     byId('rr-kicker').textContent = mode?.[0] || (SUBJECT_LABELS[subject] + '　/　' + topic);
     byId('rr-question').textContent = mode?.[1] || title;
     byId('rr-context').textContent = mode?.[2] || clue;
     byId('rr-name').textContent = 'Émile Novis';
-    byId('rr-start').firstChild.data = mode ? '写入示例 ' : '写入提问 ';
+    byId('rr-start').firstChild.data = mode ? '写入示例 ' : '使用这个问题 ';
     byId('rr-drawing').innerHTML = plate(mode ? 'biology' : subject);
-    byId('rr-count').textContent = '0' + (page + 1) + '   /   06';
+    byId('rr-count').textContent = '选读';
     topicButtons.forEach((pair, i) => pair.forEach(b => b.setAttribute('aria-current', String(i === page))));
     document.querySelectorAll('.mode-btn').forEach(b => b.tabIndex = b.dataset.mode === currentMode ? 0 : -1);
     setResourcesMode(false);
     setDeepThink(false);
     note.textContent = '';
+  }
+  for (const tab of document.querySelectorAll('.mode-btn')) {
+    tab.id = 'rr-mode-' + tab.dataset.mode;
+    tab.setAttribute('aria-controls','chat-window');
   }
   byId('rr-start').onclick = () => setPrompt(page);
   byId('rr-next').onclick = () => { page = (page + 1) % topics.length; changeMode(); };
@@ -201,6 +207,75 @@ const ReadingRoom = (() => {
     tabs[next]?.click();
     tabs[next]?.focus();
   });
+  // Keep the index in memory only. A new session or identity removes all
+  // references. It indexes academic questions, never support conversations.
+  const index = byId('rr-index');
+  const questions = index.querySelector('ol');
+  function indexQuestion(message, text) {
+    const item = el('li');
+    const go = button('', () => {
+      if (!message.isConnected) { item.remove(); return; }
+      if (menu.open) menu.close();
+      message.tabIndex = -1;
+      message.focus({preventScroll:true});
+      message.scrollIntoView({block:'start'});
+    });
+    go.append(el('span', String(questions.childElementCount+1).padStart(2, '0')),
+              el('span', String(text).trim().slice(0,120)));
+    item.append(go);
+    questions.append(item);
+    index.hidden = false;
+    questions.scrollTop = questions.scrollHeight;
+  }
+  const request = byId('rr-request');
+  const task = byId('rr-request-form');
+  const entry = task.elements;
+  function compose(language) {
+    task.reset();
+    for (const field of [entry.language, entry.sample, entry.goal]) field.setCustomValidity('');
+    byId('rr-request-title').textContent = language ? '语言练习' : '学习规划';
+    const a = byId('rr-language-fields'), b = byId('rr-plan-fields');
+    a.hidden = a.disabled = !language;
+    b.hidden = b.disabled = language;
+    const field = language ? entry.sample : entry.goal;
+    if (questionInput.value.length > field.maxLength) {
+      questionInput.setCustomValidity('原草稿较长。请保留原文直接提问，或精简后再使用此工具。');
+      questionInput.reportValidity();
+      questionInput.setCustomValidity('');
+      return;
+    }
+    field.value = questionInput.value;
+    request.showModal();
+    field.focus();
+  }
+  byId('rr-language').onclick = () => compose(true);
+  byId('rr-plan').onclick = () => compose(false);
+  request.onclose = () => task.reset();
+  task.oninput = e => e.target.setCustomValidity('');
+  task.onsubmit = e => {
+    e.preventDefault();
+    const lang = !byId('rr-language-fields').disabled;
+    for (const field of lang ? [entry.language, entry.sample] : [entry.goal]) {
+      if (!field.value.trim()) {
+        field.setCustomValidity('请填写具体内容。');
+        field.reportValidity();
+        return;
+      }
+    }
+    const level = entry.level.value.trim(), base = entry.baseline.value.trim(), time = entry.budget.value.trim();
+    const draft = lang
+      ? ['我想练习' + entry.language.value.trim() + '。', level && '目前的水平为' + level + '。',
+         entry.practice.value, entry.sample.value.trim()]
+      : ['请帮我制订学习计划。', entry.goal.value.trim(), base && '我的基础是' + base,
+         time && '可用时间及限制为' + time, '请安排第一步和复习时间，并说明如何检查学习效果。'];
+    request.close();
+    if (lang && currentMode !== 'teach') document.querySelector('[data-mode="teach"].mode-btn').click();
+    // A new task may cross subjects. Leave detection to the kernel instead
+    // of sending an old example's subject or a stale subfield.
+    subjectSelect.value = '';
+    subjectSelect.dispatchEvent(new Event('change'));
+    fill(draft.filter(Boolean).join('\n'));
+  };
   const mobile = matchMedia('(max-width: 850px)');
   const sidebar = document.querySelector('.sidebar');
   function moveSidebar() {
@@ -214,7 +289,7 @@ const ReadingRoom = (() => {
     menu.showModal();
     menu.scrollTop = 0;
   };
-  byId('questionnaire-status-btn').addEventListener('click', () => menu.close());
+  byId('questionnaire-status-btn').addEventListener('click', () => menu.close(), {capture:true});
   document.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = () => b.closest('dialog').close());
   byId('rr-make').onclick = () => material.showModal();
   byId('rr-search').onclick = () => { setResourcesMode(!window._resourcesModeActive()); questionInput.focus(); };
@@ -241,6 +316,8 @@ const ReadingRoom = (() => {
   function validate(q) {
     let error = '';
     if (root.dataset.access === 'pending') error = '尚未连接到教学服务，请稍后重试。';
+    else if (!q) error = '请先写下问题。';
+    else if (window.PAEG_EDGE && q.length > 4000) error = '请将本轮提问控制在 4000 字以内。';
     else if (!window.PAEG_PREVIEW && cmdValue.includes(q)) error = '请在冒号后补充课题。';
     if (error) {
       questionInput.setCustomValidity(error);
@@ -381,7 +458,7 @@ const ReadingRoom = (() => {
     } else {
       refreshSubfields();
       if (currentMode === 'teach') questionInput.placeholder = window.PAEG_PREVIEW
-        ? '试问“细胞呼吸”或从体验课题中选择…' : '写下你的问题、猜想，或还没想通的那一步…';
+        ? '试问“细胞呼吸”或从体验课题中选择…' : '请写下你的问题、猜想或推理过程。';
     }
   }
   byId('end-interaction').onclick = () => {
@@ -399,6 +476,32 @@ const ReadingRoom = (() => {
       button('继续', () => quickAnswer('继续')));
     bubble.querySelector('.checkpoint-hint')?.remove();
     bubble.querySelector('.msg-bubble').append(hint);
+  }
+
+  let selectedScope = null;
+  function enableTransfer(bubble, context, result) {
+    if (window.PAEG_PREVIEW || ['support','pause'].includes(result.learning_intent)) return;
+    const bar = bubble.querySelector('.msg-actions');
+    if (!bar || bar.querySelector('.rr-prepare')) return;
+    const prepare = button('用于备课', () => {
+      if (!bubble.isConnected || context.learner_id !== STATE.learnerId || pending) return;
+      // Show the response alone. Never infer a title from the student's
+      // potentially identifying question. No frame is loaded before consent.
+      selectedScope = {grade:context.grade_level || '',subject:result.subject_detected || context.subject || ''};
+      const gradeName = [...grade.options].find(o => o.value===selectedScope.grade)?.text || selectedScope.grade;
+      scope.textContent = [gradeName, SUBJECT_LABELS[selectedScope.subject] || selectedScope.subject]
+        .filter(Boolean).join(' · ');
+      byId('rr-use-input').hidden = true;
+      form.elements.topic.value = '';
+      const draft = bubble._rawText || '';
+      form.elements.draft.value = draft.slice(0,4000);
+      if (draft.length>4000) scope.textContent += '　原文较长，仅带入前 4000 字，请核对。';
+      consent.showModal();
+      form.elements.topic.focus();
+    });
+    prepare.classList.add('rr-prepare');
+    prepare.setAttribute('aria-haspopup','dialog');
+    bar.append(prepare);
   }
 
   let activeFrame = null;
@@ -472,6 +575,7 @@ const ReadingRoom = (() => {
     activeFrame = null;
   });
   transfer.onclick = () => {
+    selectedScope = null;
     const canCopy = currentMode === 'teach';
     form.elements.topic.value = canCopy ? (STATE.lastConcept || '').split('\n')[0].slice(0, 120) : '';
     byId('rr-use-input').hidden = !canCopy || !questionInput.value.trim();
@@ -479,7 +583,7 @@ const ReadingRoom = (() => {
     consent.showModal();
     form.elements.topic.select();
   };
-  consent.addEventListener('close', () => form.reset());
+  consent.addEventListener('close', () => { selectedScope=null; form.reset(); });
   byId('rr-use-input').onclick = () => {
     if (currentMode !== 'teach') return;
     if (questionInput.value.length > 4000) {
@@ -495,10 +599,12 @@ const ReadingRoom = (() => {
     pending = {sent:false, data:{
       type:'paeg:lesson-draft', version:1,
       requestId:Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
-      topic, draft:form.elements.draft.value.trim(), subject:subjectSelect.value, grade:grade.value
+      topic, draft:form.elements.draft.value.trim(),
+      subject:selectedScope?.subject ?? subjectSelect.value, grade:selectedScope?.grade ?? grade.value
     }};
     transfer.disabled = true;
     consent.close();
+    if (selectedScope) openTool('studio');
     status.textContent = '等待工作台接收…';
     wait = setTimeout(() => {
       clearPending();
@@ -589,11 +695,27 @@ const ReadingRoom = (() => {
   function resetChat(identityChanged = false) {
     window._genAbort?.abort();
     if (menu.open) menu.close();
+    if (request.open) request.close();
+    if (consent.open) consent.close();
+    task.reset();
+    selectedScope = null;
+    questions.replaceChildren();
+    index.hidden = true;
     chatWin.replaceChildren(opening);
+    if (window.PAEG_EDGE) {
+      subjectSelect.value = '';
+      refreshSubfields();
+    }
     STATE.lastConcept = '';
     setCheckpoint(null);
     clearSelection();
     if (identityChanged) {
+      if (window.PAEG_EDGE) {
+        grade.value = 'high_school';
+        refreshSubjectOptions();
+        byId('study-options').querySelector('details').open = false;
+      }
+      if (workbench.open) workbench.close();
       clearPending();
       clearImport();
       for (const frame of frames.values()) frame.remove();
@@ -609,5 +731,5 @@ const ReadingRoom = (() => {
   }
   changeMode();
   return {canEditProfile, canSignIn, profileMessage, clearProfile, populateProfile, setSession,
-    changeMode, resetChat, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
+    changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
 })();

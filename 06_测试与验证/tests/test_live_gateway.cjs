@@ -95,3 +95,24 @@ test('note corrections compare the original by account, id, timestamp and text',
   assert.equal(edits.length,2);
   assert.match(edits[1].sql,/DELETE FROM study_notes WHERE uid=\? AND id=\?/);
 });
+test('sync and stream use identical consent checks and strip proposed notes',async()=>{
+  for(const enabled of [true,false]) {
+    let writes=0;
+    ctx.fetch=async()=>Response.json({status:'completed',memory_saved:false,
+      _study_note:{text:'学习复合过去时。',subject:'french'}});
+    const out=await ctx.liveRequest({
+      path:'/api/teach',method:'POST',user:{uid:'x',answers:'{}'},data:{concept:'法语'},
+      req:new Request('https://site.invalid/api/teach'),session:'s',now:123,
+      env:{PAEG_GATEWAY_KEY:'example'},tag:async()=> 'e'.repeat(48),
+      stmt(sql){return {sql, first:async()=>sql.includes('consent')?(enabled?{generation:'v'}:null):{hits:1},all:async()=>({results:[]})}},
+      db:{batch:async stmts=>{
+        if(stmts[0].sql.includes('INSERT INTO study_notes')){writes++;return [{meta:{changes:1}}];}
+        return [{results:[{hits:1}]},{results:[{hits:1}]}];
+      }}
+    });
+    const result=await out.json();
+    assert.equal(result.memory_saved,enabled);assert.equal(writes,Number(enabled));
+    assert(!('_study_note' in result));
+  }
+  assert.doesNotMatch(await transform('completed',null),/study_note|复习/);
+});

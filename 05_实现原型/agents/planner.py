@@ -49,6 +49,15 @@ class Planner:
             print(f"[PAEG][Planner] 动态规划失败回退静态: {_pe}", file=sys.stderr)
             _llm_plan = None
 
+        if getattr(learner, "_live_classroom", False):
+            from services.learning_intent import choose
+            ctx = context()
+            intent, source = choose((_llm_plan or {}).get("learning_intent"), ctx.student or concept, subject)
+            if source == "fallback" and getattr(learner, "_method_mode", False) and intent not in {"pause", "support"}:
+                intent = "plan"
+            ctx.intent, ctx.intent_source = intent, source
+            if _llm_plan is not None:
+                _llm_plan["learning_intent"] = intent
         if _llm_plan is not None:
             return _llm_plan
 
@@ -80,7 +89,8 @@ class Planner:
             _, sep, schema = rest.partition("## 策略知识库")
             base = (prefix + sep + schema).replace("{{", "{").replace("}}", "}")
             if getattr(learner, "_live_classroom", False):
-                base = "本轮只规划一个完整的师生对话步骤，优先回应本轮提问，衔接最近的修正。只生成一个 step。\n" + base
+                from services.learning_intent import PLANNING_SCHEMA
+                base = PLANNING_SCHEMA
             prompt = compose(
                 "planner", learner=learner, subject=subject, concept=concept, model=self.model, base=base,
                 task=(("grade", getattr(learner, "grade_level", ""), 40),

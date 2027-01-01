@@ -33,7 +33,9 @@
     return net(input,init);
   };
   let epoch=0, active='', seq=0, citations;
-  const layers={current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
+  const intents={explain:'知识讲解',plan:'学习规划',language:'语言练习',review:'复习诊断',
+    feedback:'作答反馈',clarify:'澄清条件',support:'倾听支持',pause:'暂停'};
+  const layers={intent:'学习意图',teaching_language:'教学语言规范',current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
     preferences:'个人偏好',approved:'已审核的教学策略',response_check:'输出格式检查'};
   async function excerpt(item,ref) {
     if (!/^K[0-9a-f]{20}$/.test(item.id)) return;
@@ -118,19 +120,37 @@
       active=uid;epoch++;
       if(p.grade_level && id('grade-select').querySelector('option[value="'+CSS.escape(p.grade_level)+'"]'))
         id('grade-select').value=p.grade_level;
+      refreshSubjectOptions();
       study();
     },
     update(){},
     finish(result,bubble) {
-      if(!bubble || !result.model || !active) return;
+      if(!bubble || !result.model || !bubble.isConnected) return;
       const meta=document.createElement('details'),title=document.createElement('summary');
       meta.className='study-sources';
       title.textContent=result.model+' · 查看本轮依据';
       meta.append(title);
+      meta.addEventListener('toggle',()=>{
+        if (meta.open) meta.scrollIntoView({block:'nearest'});
+      });
+      const intent=intents[result.learning_intent];
+      if (typeof intent==='string') {
+        const task=document.createElement('p');
+        task.textContent='本轮任务为'+intent+'。';
+        meta.append(task);
+      }
+      const control=result.language_control;
+      if (control?.checked===true) {
+        const language=document.createElement('p');
+        language.textContent=control.revised===true ? '已校阅并修订教学用语。' : '已校阅教学用语。';
+        if (control.protected===true) language.textContent+='校阅时已保护外语、引文或公式。';
+        meta.append(language);
+      }
       const details=[result.profile_used?'参考了学习画像。':'本轮未使用画像偏好。',
         result.memory_used?'已提供相关历史摘要。':'本轮未提供跨会话摘要。'];
       if (result.memory_saved===false) details.push('本次摘要未保存。');
-      if (result.memory_saved) { details.push('已保存本次摘要。'); study(); }
+      if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
+      else if (result.memory_saved!==false) details.push('本轮没有保存摘要的回执。');
       const p=document.createElement('p');
       p.textContent=details.join('');meta.append(p);
       const activeLayers=(result.prompt_layers||[]).map(name=>layers[name]).filter(Boolean);
@@ -156,9 +176,11 @@
   addEventListener('DOMContentLoaded',()=>{
     id('new-lesson').onclick=()=>{
       if (window._genAbort) {alert('请等待本轮回答完成，或先停止生成。');return;}
-      if (!confirm('开始新会话后，将清空当前页面的对话。只会保留已保存的画像和你同意保存的学习摘要。')) return;
+      if ((id('question-input').value.trim() || id('chat-window').querySelector('.msg')) && !confirm('开始新会话后，将清空当前页面的对话。只会保留已保存的画像和你同意保存的学习摘要。')) return;
       lesson=crypto.randomUUID();
       ReadingRoom.resetChat();
+      if (document.documentElement.dataset.mode!=='teach')
+        document.querySelector('.mode-btn[data-mode="teach"]').click();
       id('question-input').value='';
       id('question-input').dispatchEvent(new Event('input'));
       id('question-input').focus();
@@ -174,6 +196,6 @@
       if(confirm('清空已有学习摘要？以后仍会保存新的摘要。')) study('DELETE',{confirm:true});
     };
     id('interactive').checked=false;
-    id('question-input').placeholder='输入任意学习问题，或写出你刚才的推理…';
+    id('question-input').placeholder='请写下你的问题、猜想或推理过程。';
   });
 })();

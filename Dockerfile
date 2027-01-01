@@ -33,6 +33,9 @@ RUN pip install --no-cache-dir -r requirements.txt
 # manim 直接装同一镜像（用户方案：统一 3.12，放弃隔离 venv 换部署简化）
 RUN pip install --no-cache-dir manim==0.19.0 imageio-ffmpeg
 
+COPY 05_实现原型/requirements-credential.txt requirements-credential.txt
+RUN pip install --no-cache-dir -r requirements-credential.txt
+
 # 复制全部源码（server.py + 前端 + Library 等）
 COPY . .
 
