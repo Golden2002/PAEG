@@ -205,6 +205,9 @@ def respond(model, prompt, question):
     from services import evidence_review
     import json
     scope = getattr(prompt, "evidence_scope", None)
+    focus = getattr(scope, "focus", ()) if action_key != "wait" else ()
+    if focus:
+        system += "\n" + "".join(evidence_review.FOCUS[k] for k in focus)
     user, checks, revision = prompt.user, 0, "none"
     # Each class has a single repair. A formatting retry must not consume
     # the only chance to fix a subsequent unsupported claim (or vice versa).
@@ -291,6 +294,9 @@ def respond(model, prompt, question):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")
+        violation = evidence_review.focus_issue(focus, answer)
+        if violation:
+            errors.append("重写本轮的无据断言。" + evidence_review.FOCUS[violation])
         if errors:
             if format_retried:
                 break

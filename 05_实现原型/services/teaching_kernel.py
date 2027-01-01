@@ -306,6 +306,8 @@ class TeachingKernel:
         self._select_intent(plan.get("learning_intent"))
         if getattr(self.learner, "_live_classroom", False):
             from services.formative import decide
+            from services.evidence_review import focus_for
+            self.learner._review_focus = focus_for(self.student_input, plan.pop("evidence_focus", None))
             decision = decide(self.student_input, self.intent, plan.pop("observation", None),
                               self.history, () if self.ignore_history else learner_memory.study_notes(self.learner),
                               getattr(self.learner, "_prior_intent", ""))

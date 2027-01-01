@@ -393,7 +393,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         locators = tuple(item.get("locator", "") for item in references)
     if live and stage == "presenter":
         from services.evidence_review import Scope
-        scope = Scope.selected(data, trace["truncated"], references)
+        scope = Scope.selected(data, trace["truncated"], references, getattr(learner, "_review_focus", ()))
     previous_requests = ()
     if formative_move == "bridge" and not isolated:
         previous_requests = tuple(item["content"] for item in ctx.history[-6:]

@@ -50,9 +50,10 @@ class Scope:
     dialogue: tuple
     notes: str
     references: tuple
+    focus: tuple = ()
 
     @classmethod
-    def selected(cls, data, truncated, references):
+    def selected(cls, data, truncated, references, focus=()):
         turns = []
         for i in reversed(range(8)):
             key = f"history_{i}"
@@ -62,7 +63,7 @@ class Scope:
                     turns.append({"role": role, "text": body})
         return cls(data.get("student_request", ""), tuple(turns),
                    "" if "study_notes" in truncated else data.get("study_notes", ""),
-                   tuple({k: r[k] for k in ("locator", "excerpt") if k in r} for r in references))
+                   tuple({k: r[k] for k in ("locator", "excerpt") if k in r} for r in references), tuple(k for k in FOCUS if k in focus))
 
 
 def _parse(raw, draft):
@@ -84,9 +85,13 @@ def _parse(raw, draft):
 def review(model, scope, draft):
     body = json.dumps(dict(vars(scope), draft=draft), ensure_ascii=False)
     from llm_api import ModelOutputError
+    system = REVIEW
+    if scope.focus:
+        system += "本轮重点复核如下。若答案忽略关键限定，即使局部正确也要摘出该断言并退回。"
+        system += "".join(FOCUS[k] for k in scope.focus if k in FOCUS)
     for _ in range(2):
         try:
-            raw = model.chat(system=REVIEW, messages=[{"role":"user", "content":body}],
+            raw = model.chat(system=system, messages=[{"role":"user", "content":body}],
                              max_tokens=320, temperature=0)
             return _parse(raw, draft)
         except (ModelOutputError, ValueError, TypeError, AttributeError):
@@ -99,3 +104,45 @@ def grounded_numbers(summary, question):
     def numbers(s):
         return set(re.findall(r"\d+(?:\.\d+)?%?", s.replace("％", "%")))
     return numbers(summary) <= numbers(question)
+
+
+# These are checks to perform, never premises. Only a named category from the
+# planner can select instructions. A category cannot establish an answer.
+FOCUS = {
+    "speaker": "区分作者、叙述者、例句说话者和学生。未经学生明确说明，不把第一人称当作本人，"
+               "不询问或依赖学生个人身份。未知时让学生核对人物设定，已说明时沿用相应角色。",
+    "reaction": "分清表达的通常含义和实际受众的心理。若没有该人的反馈，"
+                "明确说明仅凭表达无法确定对方的感受。不要以会、不会、肯定或放心代替判断依据。",
+    "extrapolation": "观察若干项或几次现象后推测新结果，应说明假设与观察相符不保证它会延续。"
+                     "未给生成规则时明确提醒答案未必唯一，不必代举反例。已补充充分规律时据此确认。",
+}
+
+
+def focus_for(text, proposed):
+    """Choose bounded review obligations for the current turn, never from a profile."""
+    keys = set()
+    if isinstance(proposed, list):
+        keys.update(k for k in proposed[:3] if isinstance(k, str) and k in FOCUS)
+    if re.search(r"小说|故事|叙述者|旁白|台词|人物设定|扮演|剧本|对话练习|虚构", text):
+        keys.add("speaker")
+    if re.search(r"(?:会不会|会否|是否会|会不|会).{0,8}(?:认为|误会|觉得|介意|感觉|生气|反感|喜欢|失望|讨厌|高兴|满意)", text):
+        keys.add("reaction")
+    if (re.search(r"数列|找规律|接着填|变化趋势|下一个|下一项|继续增长|下一幅|外推", text)
+            and not re.search(r"已知.{0,10}(?:规律|关系式)|等差|等比|递推式|通项|假定|题目规定", text)):
+        keys.add("extrapolation")
+    return tuple(k for k in FOCUS if k in keys)
+
+
+def focus_issue(keys, answer):
+    """Block explicit identity transfers and categorical mind-reading, even after a model miss."""
+    flat = re.sub(r"[\s*_]", "", answer)
+    if "speaker" in keys and re.search(
+            r"(?:看你|取决于你|告诉我你|请问你|你自己|你本人)(?:自己|本人|的)?(?:的?性别|是男是女|是男生还是女生|多大|的?年龄|的?国籍)", flat):
+        return "speaker"
+    if "reaction" in keys and (
+            re.match(r"^(?:会|不会|一定会|肯定不会|当然不会)[。，！!]", flat)
+            or re.search(r"(?:肯定|必定|绝对|必然|一定|不会)(?:会|不会|因此|为此|就|再|真的){0,3}"
+                         r"(?:觉得|生气|感到|反感|介意|喜欢|误会|讨厌|认为|满意)", flat)
+            and not re.search(r"无法|很难|不能|未必|不一定|不代表|并非|不等于|并不意味|不见得", flat)):
+        return "reaction"
+    return ""

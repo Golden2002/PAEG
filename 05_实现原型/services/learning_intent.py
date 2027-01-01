@@ -242,8 +242,10 @@ PLANNING_SCHEMA = (
     "你是教学规划专家。本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
     "历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题。"
     + INTENT_GUIDE + formative.SCHEMA +
+    "evidence_focus 仅选本轮需要的复核类型，例句或故事人物的身份选 speaker，推测他人心理选 reaction，"
+    "从有限观察推断新情形选 extrapolation。无对应内容时留空数组。"
     "仅输出 JSON。steps 恰好含一个元素。topic 不超过 50 字，duration_min 是本轮教学时间，取 1 到 10 之间的整数。"
-    '{"learning_intent":"' + "|".join(SCENARIOS) + '",' + formative.FIELD + '"steps":[{"step_id":1,"topic":"本轮具体目标",'
+    '{"learning_intent":"' + "|".join(SCENARIOS) + '",' + formative.FIELD + '"evidence_focus":[],"steps":[{"step_id":1,"topic":"本轮具体目标",'
     '"type":"present|question|guide|practice|feedback","bloom":"remember|understand|apply|analyze|evaluate|create","duration_min":1}]}'
 )
 
