@@ -156,6 +156,9 @@ class OpenAICompatModelAPI(ModelAPI):
         except error.HTTPError as e:
             if receipts.get() is not None:
                 receipts.get().append({"error":e.code})
+                # Provider errors may quote credentials or student input.
+                e.close()
+                raise ModelError.from_http(e.code, "课堂模型请求未成功") from None
             detail = e.read().decode("utf-8", errors="replace")[:300]
             raise ModelError.from_http(e.code, detail) from e
         except error.URLError as e:

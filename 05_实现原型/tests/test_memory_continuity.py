@@ -76,9 +76,20 @@ def test_omit_previous_context_on_request(request_text):
     assert json.loads(msg.user)["student_request"] == request_text
 
 
+def test_omit_private_notes_preserves_current_public_citation():
+    ref = "K" + "a" * 20
+    record = json.dumps([{"type": "learner_note", "text": "PRIVATE"},
+                         {"type": "reference", "id": ref, "excerpt": "PUBLIC"}])
+    ctx = layers.Context(student="忽略历史，什么是欧姆定律？", memory=layers.Memory(
+        evidence=record, refs=("old_profile", ref)))
+    msg = prompt(learner(notes=NOTES), ctx=ctx)
+    assert "PRIVATE" not in msg.user and "PUBLIC" in msg.user
+    assert msg.trace["source_ids"] == [ref]
+
+
 def test_explicit_request_resolves_conflicting_profile_and_negation():
     ctx = layers.Context(student="别讲太详细。不要图表，改成纯文字。", memory=layers.Memory(
-        instruction=memory.INSTRUCTIONS["draw"]+"\\n"+memory.INSTRUCTIONS["detail"]))
+        instruction=memory.INSTRUCTIONS["draw"]+"\n"+memory.INSTRUCTIONS["detail"]))
     msg = prompt(learner(), ctx=ctx)
     assert memory.INSTRUCTIONS["draw"] not in msg.system and memory.INSTRUCTIONS["detail"] not in msg.system
     assert memory.INSTRUCTIONS["plain"] in msg.system and memory.INSTRUCTIONS["short"] in msg.system

@@ -111,6 +111,19 @@ def _trim(text, cap):
     return text[:cap-tail-1] + "…" + text[-tail:]
 
 
+def _public_references(memory):
+    """An opt-out must not remove current public citations along with private notes."""
+    try:
+        items = json.loads(memory.evidence)
+    except (TypeError, ValueError):
+        return "", ()
+    if not isinstance(items, list):
+        return "", ()
+    public = [item for item in items if isinstance(item, dict) and item.get("type") == "reference"
+              and item.get("id") in memory.refs and re.fullmatch(r"[KC][0-9a-f]{20}", str(item["id"]))]
+    return (json.dumps(public, ensure_ascii=False) if public else ""), tuple(item["id"] for item in public)
+
+
 def _turn_policy(student, prior):
     from services.learner_memory import INSTRUCTIONS, turn_preferences
     selected = turn_preferences(student)
@@ -229,8 +242,11 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         if (isolated or selected) and name == "individual_control":
             continue
         evidence(name, value, limit)
+    material, refs = ctx.memory.evidence, ctx.memory.refs
+    if isolated or selected and "learner_note" in material:
+        material, refs = _public_references(ctx.memory)
+    evidence("learner_memory", material, 1100)
     if not isolated:
-        evidence("learner_memory", ctx.memory.evidence, 1100)
         if not selected:
             if "learner_note" not in ctx.memory.evidence:
                 evidence("self_description", getattr(learner, "self_description", ""), 250)
@@ -256,7 +272,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if not isolated and not selected:
         evidence("observations", getattr(learner, "_user_model", {}), 180)
     if "learner_memory" in data or "preferences" in trace["layers"]:
-        trace["source_ids"] = list(ctx.memory.refs)
+        trace["source_ids"] = list(refs)
     system, user = "\n\n".join(blocks), json.dumps(data, ensure_ascii=False)
     trace.update(system_chars=len(system), user_chars=len(user))
     ctx.last_trace = trace
