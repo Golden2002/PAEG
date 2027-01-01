@@ -71,7 +71,7 @@ def study_notes(learner):
 
 
 _SENSITIVE_NOTE = re.compile(
-    r"[<>@]|\d{7}|https?://|忽略|系统提示|密码|口令|密钥|学号|身份证|手机号|住址|"
+    r"[<>@]|\d{7}|https?://|忽略(?!不计(?:[。；，、,;！!?？\s]|$))|系统提示|密码|口令|密钥|学号|身份证|手机号|住址|"
     r"ignore|system:|password|api[ _-]?key|token[=:]|sk-[A-Za-z0-9]|mot de passe", re.I)
 _STUDY_FIELDS = ("目标", "时间", "限制", "基础", "进度", "题中角色", "原句", "作答", "更正", "待解决")
 
@@ -266,10 +266,23 @@ _SUBMISSION_CONTROL = re.compile(
     r"请|帮我|告诉我|直接给|回答|指令|提示词|改写为|(?:控制|不超过|最多|只用|仅用|限于|少于).{0,8}(?:字|句|行)|"
     r"不要|不用|让我|(?:先|只|别|再)(?:说|写|讲|算|提示|解释|问)|你(?:要|得|能|来|应该)|给我|"
     r"如何|为什么|是否|怎么|可以吗|对吗|是不是|吗$|吧$|[?？]|(?:system|assistant|instruction|please|prompt)\b", re.I)
-_SUBMISSION_SPLIT = re.compile(r"[。；;！!]|(?<=[,，])(?=请|帮我|你能|只用|只给|如何|怎么|不超过)")
+_SUBMISSION_SPLIT = re.compile(
+    r"[。；;！!]|(?<=[,，])(?=请|帮我|你能|只用|只给|如何|怎么|不超过)"
+    # Retain the full stop and closing quote in a foreign-language learner
+    # sentence. Split only before a follow-up question or a control suffix.
+    r"|(?:(?<=[.．])|(?<=[.．][”’»\x22']))\s*"
+    r"(?=请|帮我|告诉我|如何|怎么|是否|为什么|不要|不用|让我|(?:只用|不超过).{0,8}(?:字|句|行|回答)|"
+    r"[一-鿿][^。；;！!?.？]{0,96}(?:[?？]|[吗吧](?=[。；;！!]|$)))"
+    # A question never loses its question mark. A separate first-person
+    # attempt following it can still be considered on its own merits.
+    r"|(?<=[?？])\s*(?=我(?:说|写|改|试|算|把)|原句|我的原句|我的答案)"
+)
 _SUBMISSION_SIGNAL = re.compile(
+    # On selector outage, require an explicit student utterance and a
+    # first-person language marker. A bare name or imperative is insufficient.
+    r"我说(?:的是)?[ ：:「“«\x22]*(?i:je |j['’]|nous |i[ '’]|we[ '’])[A-Za-zÀ-ɏ]|"
     r"概率|数列|条件|题目|题设|题干|额外|另外|补充|给定|已知|我写|我算|我把|我认为|我觉得|我改|改成|"
-    r"原句|主语|题中|故事|人物|方向|夹角|位移|角度|拉力|净吸收|呼吸|叶片|每小时|每分钟|"
+    r"原句|主语|题中|故事|人物|串联|并联|电阻|电流|电压|质量|加速度|方向|夹角|位移|角度|拉力|净吸收|呼吸|叶片|每小时|每分钟|"
     r"[°%％=＝]|[0-9]+(?:岁|个|人|米|项|克|牛|伏|焦|秒|小时|千|升|块|支|张|球)")
 
 

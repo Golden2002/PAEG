@@ -9,7 +9,7 @@ services 层懒加载引用（避免蓝图反向依赖入口模块造成循环�
 """
 from __future__ import annotations
 
-from flask import Blueprint, jsonify, request
+from flask import Blueprint, jsonify, request, g
 
 from infra.runtime import get_conv_store, get_llm
 from infra.sessions import SESSIONS
@@ -182,6 +182,11 @@ def affection_support():
     text = data.get("text") or data.get("concept") or ""
     if not text:
         return jsonify({"error": "text is required"}), 400
+    if getattr(g, "live_class", False):
+        # The edge supplies a session- and lesson-specific pseudonym. A
+        # separate bounded window prevents disclosure to academic turns.
+        from services.live_classroom import listening_response
+        return listening_response(get_llm(), learner, text)
     # v0.20.3：模式自动纠正——倾诉模式下若明显是知识/方法/出题，纠正（情绪输入保留）
     try:
         from services.routing import _mode_auto_correct
@@ -197,7 +202,8 @@ def affection_support():
     _llm = get_llm()
     _emo_result = _emo.run(_llm, text, learner, history=_chat_hist)
     from services.lang_gate import lang_gate_content as _polish_text
-    _emo_content = _polish_text(_emo_result.get("content", ""), context=f"affection:{text[:30]}")
+    _emo_content = (_emo_result["content"] if _emo_result.get("language_control")
+                    else _polish_text(_emo_result.get("content", ""), context=f"affection:{text[:30]}"))
     # v0.21.7：保存会话到 CONV_STORE（前端历史会话可恢复）
     # v0.32 ⭐ 匿名对话落盘：放宽为 _is_registered（允许 web_ 前缀）
     try:

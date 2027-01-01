@@ -718,7 +718,7 @@ def _generate_turn(data, _rollout_id, services: TeachingServices, _generation):
             _llm_intent = None
     # v0.35 调试：可观察一次 LLM 路由结果（不影响行为）
     if _llm_intent is not None:
-        print(f"[PAEG][v0.35-LLM-ROUTE] intent={_llm_intent!r} conf={_llm_conf:.2f} text={concept[:40]!r} mode={data.get('mode')!r}",
+        print(f"[PAEG][v0.35-LLM-ROUTE] intent={_llm_intent!r} conf={_llm_conf:.2f}",
               file=__import__("sys").stderr, flush=True)
     # §3.57 ⭐ 写回会话意图（供下一轮延续判定）——无论长短，有有效意图即写回。
     # 追问分支已把 concept 设为 prev_concept，写回保持同一主题；新主题写回新值。

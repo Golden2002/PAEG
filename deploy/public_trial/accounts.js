@@ -148,7 +148,8 @@ async function account(req, env) {
       'nickname=COALESCE(?,nickname),touched=? WHERE uid=?',
       data.self_description ?? null,data.grade_level ?? null,data.nickname?.trim() ?? null,now,user.uid).run();
   } else if (method==='DELETE' && data.confirm===true) {
-    await stmt('DELETE FROM accounts WHERE uid=?',user.uid).run();
+    await db.batch([stmt('DELETE FROM inference_usage WHERE bucket=?','extra:'+user.uid),
+      stmt('DELETE FROM accounts WHERE uid=?',user.uid)]);
     return signedOut();
   } else return fail('请求未执行。',405);
   return response({ok:true});

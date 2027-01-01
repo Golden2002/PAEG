@@ -1,4 +1,4 @@
-"""One teaching move per turn. Only locally defined policies can become instructions."""
+"""Compatibility services and narrowly scoped classroom checks."""
 from __future__ import annotations
 
 import re
@@ -230,23 +230,16 @@ DIALOGUE_GUIDE = (
     "能直接回答就回答。只有缺少会实质改变下一步的信息时，才问一个具体问题，等学生回答。"
     "不要让学生选模式、填表、逐项交代情况或重复已说过的内容。"
 )
-INTENT_GUIDE = (
-    "顶层 JSON 必须包含 learning_intent 字段。按学生当前目的选择一项，"
-    "不要按学科默认。外语学习计划属于 plan，只有倾诉需求时选 support。"
-    "用上下文判断简短回复是在补充条件、修改安排还是转问新问题。补充原计划的学科、目标或时段仍属 plan。"
-    "学生只想知道如何着手时可以给出起点，无须生成日程。只有时段而没有复习内容时必须选 clarify。"
-    "取消某天或缩短时间是调整计划，选择 plan。只有明确要求暂停或结束当前交流时才选择 pause。"
-    + "。".join(f"{key} {scene.purpose}" for key, scene in SCENARIOS.items()) + "。"
-)
+from services.intent_attention import GUIDE as INTENT_GUIDE, _SCHEMA
 PLANNING_SCHEMA = (
     "你是教学规划专家。保留本轮真实的分歧和学生已经指出的关系。学生反驳教师时检验双方的论据，不能为了维护教师权威而忽视事实。"
-    "本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
+    "本次只规划当前一轮可完成的一步。理解 student_request 中的各项需要。"
     "历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题。"
-    + INTENT_GUIDE + formative.SCHEMA +
+    + INTENT_GUIDE + _SCHEMA + formative.SCHEMA +
     "evidence_focus 仅选本轮需要的复核类型，例句或故事人物的身份选 speaker，推测他人心理选 reaction，"
     "从有限观察推断新情形选 extrapolation。无对应内容时留空数组。"
     "仅输出 JSON。steps 恰好含一个元素。topic 不超过 50 字，duration_min 是本轮教学时间，取 1 到 10 之间的整数。"
-    '{"learning_intent":"' + "|".join(SCENARIOS) + '",' + formative.FIELD + '"evidence_focus":[],"steps":[{"step_id":1,"topic":"本轮具体目标",'
+    '{' + formative.FIELD + '"evidence_focus":[],"steps":[{"step_id":1,"topic":"本轮具体目标",'
     '"type":"present|question|guide|practice|feedback","bloom":"remember|understand|apply|analyze|evaluate|create","duration_min":1}]}'
 )
 

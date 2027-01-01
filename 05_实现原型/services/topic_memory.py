@@ -20,7 +20,7 @@ MAX_MESSAGES = 8
 _TOPIC = re.compile(r"[0-9a-f]{32}")
 _RETURN = re.compile(r"回到|说回|接回|接着谈|继续谈|继续说|重新看|回过头|再看|回头看|重提")
 _RECALL = re.compile(r"上次|上回|上节|之前|前面|先前|原来那|原题|原句|原计划|还记得|那道|那一题|那个问题|那段|那句|那份|那张|当时|最初|起初|刚才|前一题|上一题|上一道|第[一二三四五1-5]道")
-_FRESH = re.compile(r"换(?:一|个|道|一道|一个)?(?:话题|问题|题|学科|科目)|另(?:一|个|道|一道|一个|外一)?(?:话题|问题|题)|新(?:的|的一道|一道)?(?:话题|题|问题)|从头开始|重新开始|先不(?:说|谈|管|看)|跳过这个|接下来学")
+_FRESH = re.compile(r"换(?:一|个|道|一道|一个)?(?:话题|问题|题|学科|科目|[^。！？?，,]{1,6}题)|另(?:一|个|道|一道|一个|外一)?(?:话题|问题|题)|新(?:的|的一道|一道)?(?:话题|题|问题)|从头开始|重新开始|先不(?:说|谈|管|看)|跳过这个|接下来学")
 _FOLLOW = re.compile(r"^(?:那|这|所以|因此|因为|也就是|如果|可是|但|还有|接着|继续|我(?:再|算|写|改|觉得|想通|刚|的答案|不懂)|补充|更正|改成|刚才|还是|能不能|为什么呢|然后呢|下一步|能再)|"
                      r"不变|还要|刚才|这样|这(?:里|步|题|句|个|道|两|条)|哪一步|接下来呢|周[一二三四五六日天].{0,8}(?:取消|没空)")
 _NEW_REQUEST = re.compile(r"解释|讲一讲|是什么|什么是|怎么算|怎么求|帮我|学一|想学|练习|一道|求解|题目|题设|请问")
@@ -33,6 +33,10 @@ _GENERIC = re.compile(
 _WORD = re.compile(r"[a-zà-ɏ]{3,}|[\u3400-\u9fff]{2,}")
 _POPULAR = {"the","are","and","how","what","this","that","from","les","des","une","est"}
 _SUBJECT = re.compile(r"数学|物理|生物|化学|法语|法文|英语|地理|历史|科学|语文|哲学|编程|德语|日语|政治|高数")
+
+
+def explicit_switch(text):
+    return bool(_FRESH.search(text))
 
 
 def terms(text):
@@ -102,7 +106,7 @@ def route(question, selected, threads, *, recalled="", edge_mode="", note_subjec
     marks = list(_RETURN.finditer(question))
     focus = question[marks[-1].end():] if marks else question
     recall = bool(marks or _RECALL.search(focus))
-    fresh = bool(_FRESH.search(focus) and not recall)
+    fresh = bool(explicit_switch(focus) and not recall)
     prior = active.subject if active else ""
     subject = selected
     if selected == "general":

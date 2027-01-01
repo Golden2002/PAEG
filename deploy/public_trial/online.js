@@ -25,7 +25,7 @@
         const verifier = Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2,'0')).join('');
         init = {...init, body:JSON.stringify({identifier:name,nickname:data.nickname,verifier})};
       }
-      if (path.startsWith('/api/teach') && typeof init.body==='string') {
+      if ((path.startsWith('/api/teach') || path==='/api/affection') && typeof init.body==='string') {
         init={...init,body:JSON.stringify({...JSON.parse(init.body),lesson})};
       }
       return net(input,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
@@ -194,6 +194,31 @@
     epoch++;active='';writing=refreshPending=false;
     book().close();id('study-notice').textContent='';render(null);
   }
+  function receiptNotes(result, social) {
+    const countNotes=Number.isInteger(result.memory_count)&&result.memory_count>=1&&result.memory_count<=3;
+    const details=[];
+    if (social) {
+      if (result.profile_used) details.push('参考了你的学习偏好。');
+      if (result.memory_used) details.push(countNotes?'参考了 '+result.memory_count+' 条学习摘要。':'参考了学习摘要。');
+    } else {
+      details.push(result.profile_used?'模型收到了画像信息或据此选用的教学要求。':'本轮未提供画像偏好。',
+        result.memory_used?(countNotes?'已向模型提供 '+result.memory_count+' 条学习摘要。':'已向模型提供学习摘要。'):'本轮未提供跨会话摘要。');
+    }
+    const topic={resume:'已回到本次课堂中先前的问题。',recall:'本轮根据学习摘要续接先前的话题。',
+      clarify:'有多个可能的话题，尚未选用旧记录。',isolated:'本轮只参考了你这次提供的信息。'};
+    if (!social && Object.hasOwn(topic,result.topic_route)) details.unshift(topic[result.topic_route]);
+    if (result.image_used===true) details.push('本轮回答与复核参考了图片。继续讨论具体标注时，请重新附图或写出相关条件。');
+    if (result.memory_saved===false) details.push(social?'未保存学习摘要。':'本次摘要未保存。');
+    if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
+    else if (result.memory_saved!==false && (!social || result.memory_used)) details.push('本轮没有保存摘要的回执。');
+    if (Array.isArray(result.warnings) && result.warnings.length) {
+      const tasks={prior_feedback:'前次作答分析',evaluator:'本轮评价',adapter:'教学调整',
+        reflection:'课后反思',history:'本轮对话记录',sources:'依据核对',summary:'学习摘要'};
+      const missing=[...new Set(result.warnings.map(k=>Object.hasOwn(tasks,k)?tasks[k]:'辅助处理'))];
+      details.push(missing.join('、')+'未完成。');
+    }
+    return details;
+  }
   window.PaegPractice={
     clear:clearStudy,
     profile(uid,p) {
@@ -209,7 +234,21 @@
       if (uid && uid===active) study();
     },
     finish(result,bubble) {
-      if(!bubble || !result.model || !bubble.isConnected) return;
+      if(!bubble || !bubble.isConnected) return;
+      if (ReadingRoom.isConversation(result)) {
+        // 只用本次回执判断。回复到达前，学生可能已切换其他模式。
+        const notes=receiptNotes(result, true);
+        if (notes.length) {
+          const message=document.createElement('span');
+          message.className='conversation-note';
+          message.setAttribute('role','status');
+          if (result.warnings?.length) message.dataset.warning='';
+          message.textContent=notes.join('');
+          (bubble.querySelector('.msg-actions')||bubble).append(message);
+        }
+        return;
+      }
+      if (!result.model) return;
       const meta=document.createElement('details'),title=document.createElement('summary');
       meta.className='study-sources';
       title.textContent='本轮教学依据 · '+result.model;
@@ -252,22 +291,7 @@
         strategy.textContent='本轮按画像选择的讲法是'+moves[result.scaffold]+'。你可以直接说“这次请完整讲解”。';
         meta.append(strategy);
       }
-      const countNotes=Number.isInteger(result.memory_count)&&result.memory_count>=1&&result.memory_count<=3;
-      const details=[result.profile_used?'模型收到了画像信息或据此选用的教学要求。':'本轮未提供画像偏好。',
-        result.memory_used?(countNotes?'已向模型提供 '+result.memory_count+' 条学习摘要。':'已向模型提供学习摘要。'):'本轮未提供跨会话摘要。'];
-      const topic={resume:'已回到本次课堂中先前的问题。',recall:'本轮根据学习摘要续接先前的话题。',
-        clarify:'有多个可能的话题，尚未选用旧记录。',isolated:'本轮只参考了你这次提供的信息。'};
-      if (Object.hasOwn(topic,result.topic_route)) details.unshift(topic[result.topic_route]);
-      if (result.image_used===true) details.push('本轮回答与复核参考了图片。继续讨论具体标注时，请重新附图或写出相关条件。');
-      if (result.memory_saved===false) details.push('本次摘要未保存。');
-      if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
-      else if (result.memory_saved!==false) details.push('本轮没有保存摘要的回执。');
-      if (Array.isArray(result.warnings) && result.warnings.length) {
-        const tasks={prior_feedback:'前次作答分析',evaluator:'本轮评价',adapter:'教学调整',
-          reflection:'课后反思',history:'本轮对话记录',sources:'依据核对',summary:'学习摘要'};
-        const missing=[...new Set(result.warnings.map(k=>Object.hasOwn(tasks,k)?tasks[k]:'辅助处理'))];
-        details.push(missing.join('、')+'未完成。');
-      }
+      const details=receiptNotes(result, false);
       const p=document.createElement('p');
       p.textContent=details.join('');meta.append(p);
       const activeLayers=(result.prompt_layers||[]).map(name=>layers[name]).filter(Boolean);

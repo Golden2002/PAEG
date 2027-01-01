@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>PAEG · 教育者智能体</title>
+<title>爱弥儿 · Émile Novis</title>
 <!-- v0.19.6：Markdown 渲染（本地优先 + CDN 兜底，摆脱国内 CDN 不稳定） -->
 <script src="assets/vendor/marked.min.js"></script>
 <script>
@@ -1533,14 +1533,14 @@ body {
 
 <!-- 顶栏 -->
 <header class="topbar">
-  <button id="profile-menu" class="rr-icon" aria-label="打开学习侧栏" aria-haspopup="dialog">
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
+  <button id="profile-menu" class="rr-icon" aria-label="展开学习侧栏" title="展开学习侧栏" aria-haspopup="dialog" aria-controls="rr-side" aria-expanded="false">
+    <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/></svg>
   </button>
   <div class="brand">
     <div class="brand-logo"><img src="assets/icons/paeg-logo.svg" alt="PAEG Logo" class="logo-svg" /></div>
     <div>
-      <div class="brand-name">Émile Novis <span>教育者</span></div>
-      <div class="brand-sub">PAEG · 自我更新的教育者</div>
+      <div class="brand-name">爱弥儿 <em lang="fr">Émile Novis</em></div>
+      <div class="brand-sub">PAEG · 教育智能体</div>
     </div>
   </div>
   <div class="topbar-right">
@@ -1607,10 +1607,10 @@ body {
 </dialog>
 
 <!-- v0.42：学习问卷（公网课堂由学生主动打开） -->
-<dialog class="questionnaire-modal" id="questionnaire-modal" role="dialog" aria-modal="true" aria-label="学习问卷">
+<dialog class="questionnaire-modal" id="questionnaire-modal" role="dialog" aria-modal="true" aria-labelledby="questionnaire-title">
   <div class="questionnaire-card">
-    <h2>认识一下你<span style="font-size:13px;font-weight:400;color:var(--text-dim);margin-left:6px">（帮助老师更好地教你）</span></h2>
-    <div class="questionnaire-sub">10 个小问题，任意题可跳过。请勿填写真实学生资料。</div>
+    <h2 id="questionnaire-title">让我更了解你</h2>
+    <div class="questionnaire-sub">你的回答能帮助我调整讲解方式。共 10 个问题，任意一题都可以跳过。请勿填写真实学生资料。</div>
     <div class="questionnaire-progress" id="questionnaire-progress">0 / 10 已作答</div>
 
     <form class="questionnaire-list" id="questionnaire-form" onsubmit="return false;">
@@ -1733,7 +1733,7 @@ body {
       <div class="questionnaire-msg" id="questionnaire-msg" role="status"></div>
       <span class="q-hint">稍后可从“学生个人画像”继续填写</span>
       <button class="q-btn" id="questionnaire-skip" type="button">跳过</button>
-      <button class="q-btn primary" id="questionnaire-save" type="button">保存问卷</button>
+      <button class="q-btn primary" id="questionnaire-save" type="button">保存回答</button>
     </div>
   </div>
 </dialog>
@@ -1752,7 +1752,15 @@ body {
       <p>公开体验限这六个课题，不连接在线大模型。请勿输入真实学生资料。</p>
     </section>
     <div class="card" id="student-profile" tabindex="-1">
-      <h3>学生个人画像 <button class="desc-toggle" id="desc-toggle">编辑画像</button></h3>
+      <h3>学生个人画像
+        <button class="desc-toggle profile-action" id="desc-toggle" type="button" aria-expanded="false" aria-controls="desc-editor">
+          <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true">
+            <path class="edit-mark" d="M4 16 16.5 3.5a2 2 0 0 1 2.8 0l1.2 1.2a2 2 0 0 1 0 2.8L8 20l-5 1 1-5ZM14 6l4 4M4 16l4 4m5 0h8"/>
+            <path class="fold-mark" d="M4 5h16M6 15l6-6 6 6m-6-6v11"/>
+          </svg>
+          <span>编辑画像</span>
+        </button>
+      </h3>
       <div class="profile-head">
         <div class="avatar" id="learner-avatar" title="点击更换头像"><span class="avatar-text">学</span><span class="avatar-hint">点击更换头像</span></div>
         <div>
@@ -1788,8 +1796,12 @@ body {
           <span>跨会话学习摘要</span>
           <input id="study-toggle" type="checkbox" role="switch" aria-label="记住跨会话学习摘要" disabled>
         </label>
-        <button type="button" id="study-manage" aria-haspopup="dialog" aria-controls="study-book">
-          <span id="study-state" role="status">正在读取</span><span>管理摘要 <span aria-hidden="true">→</span></span>
+        <button type="button" id="study-manage" aria-haspopup="dialog" aria-controls="study-book" aria-labelledby="study-action" aria-describedby="study-state">
+          <span id="study-state" role="status">正在读取</span>
+          <span class="profile-action" id="study-action">
+            <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+            管理摘要
+          </span>
         </button>
       </section>
       <section id="practice-options" aria-label="跨课练习建议">
@@ -1802,10 +1814,13 @@ body {
       <!-- OMIT-5/OMIT-13：问卷状态 + 入口（登录后由 JS 填充；初始隐藏） -->
       <div class="questionnaire-status" id="questionnaire-status" style="display:none">
         <div class="questionnaire-status-row">
-          <span class="questionnaire-status-icon" aria-hidden="true">问卷</span>
-          <span class="questionnaire-status-text" id="questionnaire-status-text">加载中…</span>
+          <span id="profile-intro-label"><svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-8l-5 3v-3H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z"/><path d="M7.5 9h9m-9 4h5"/></svg>让我更了解你</span>
+          <span class="questionnaire-status-text" id="questionnaire-status-text" role="status">加载中…</span>
         </div>
-        <button class="questionnaire-status-btn" id="questionnaire-status-btn" type="button">查看/修改</button>
+        <button class="questionnaire-status-btn profile-action" id="questionnaire-status-btn" type="button" aria-haspopup="dialog" aria-controls="questionnaire-modal" aria-labelledby="profile-intro-label questionnaire-action" aria-describedby="questionnaire-status-text">
+          <span id="questionnaire-action">填写</span>
+          <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6"/></svg>
+        </button>
       </div>
       <div class="mastery-list" id="mastery-list"><!-- 动态 --></div>
     </div>
@@ -2030,7 +2045,7 @@ body {
 </dialog>
 <dialog id="account-deletion" class="rr-dialog rr-sheet" aria-labelledby="delete-heading">
   <h2 id="delete-heading">确定删除这个体验账号？</h2>
-  <p>删除后账号、已保存的个人画像和问卷都无法恢复。此操作不会删除浏览器内的教师工作台数据。</p>
+  <p>删除后账号、已保存的个人画像和学习偏好回答都无法恢复。此操作不会删除浏览器内的教师工作台数据。</p>
   <div class="rr-row">
     <button class="rr-btn" data-dismiss autofocus>取消</button>
     <button class="rr-btn" id="confirm-delete">确认永久删除</button>
@@ -2038,7 +2053,10 @@ body {
   <p id="delete-feedback" role="status"></p>
 </dialog>
 <dialog id="rr-side" class="rr-dialog" aria-label="学习侧栏">
-  <button data-dismiss class="rr-text">收起侧栏</button>
+  <button data-dismiss class="rr-text" type="button">
+    <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16m8-11-3 3 3 3"/></svg>
+    收起侧栏
+  </button>
 </dialog>
 <dialog id="rr-material" class="rr-dialog rr-sheet" aria-labelledby="rr-make-heading">
   <div class="rr-row"><h2 id="rr-make-heading">备课制作</h2><button class="rr-text" data-dismiss>关闭</button></div>
@@ -2598,7 +2616,7 @@ async function genSelectedDoc() {
   });
   if (!items.length) { alert('请先选择回复'); return; }
   const title = 'PAEG学习笔记_' + new Date().toISOString().slice(0, 10);
-  const content = items.map(it => `## Émile\n\n${it.content}`).join('\n\n');
+  const content = items.map(it => `## 爱弥儿 · Émile Novis\n\n${it.content}`).join('\n\n');
   try {
     const r = await api('/api/save-document', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2624,7 +2642,8 @@ const THINK_STAGES_CHAT = [
 function addThinking(mode) {
   const div = document.createElement('div');
   div.className = 'msg paeg';
-  const stages = mode === 'chat' ? THINK_STAGES_CHAT : THINK_STAGES_TEACH;
+  const stages = mode === 'dialogue' ? ['爱弥儿正在回复'] :
+    mode === 'chat' ? THINK_STAGES_CHAT : THINK_STAGES_TEACH;
   let si = 0;
   const inner = document.createElement('div');
   inner.className = 'msg-bubble';
@@ -2644,7 +2663,7 @@ function addThinking(mode) {
   chatWin.appendChild(div);
   chatWin.scrollTop = chatWin.scrollHeight;
   // 阶段轮换：每 2.2s 进入下一阶段（纯前端预制，不等后端）
-  div._stageTimer = setInterval(() => {
+  if (stages.length > 1) div._stageTimer = setInterval(() => {
     si = (si + 1) % stages.length;
     const t = box.querySelector('.th-text');
     if (t) t.firstChild.textContent = stages[si];
@@ -2964,8 +2983,14 @@ document.getElementById('avatar-input').addEventListener('change', async (e) => 
 });
 
 // ─── 自我描述编辑（v0.10） ───
-document.getElementById('desc-toggle').addEventListener('click', () => {
-  document.getElementById('desc-editor').classList.toggle('open');
+function setProfileEditing(open) {
+  const toggle = document.getElementById('desc-toggle');
+  document.getElementById('desc-editor').classList.toggle('open', open);
+  toggle.setAttribute('aria-expanded', String(open));
+  toggle.querySelector('span').textContent = open ? '收起编辑' : '编辑画像';
+}
+document.getElementById('desc-toggle').addEventListener('click', e => {
+  setProfileEditing(e.currentTarget.getAttribute('aria-expanded') !== 'true');
 });
 
 document.getElementById('desc-save').addEventListener('click', async () => {
@@ -3188,7 +3213,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
     if (dtag) dtag.style.display = 'none';
     setDeepThink(false);
   }
-  const thinking = addThinking('teach');
+  const thinking = addThinking(window.PAEG_EDGE ? 'dialogue' : 'teach');
   // v0.41.9 ⭐ 修复：生成中不设 disabled（disabled 按钮不派发 click →
   // 停止键点了无反应）。用 data-generating 标记控制样式与行为。
   askBtn.disabled = false;
@@ -3347,13 +3372,14 @@ async function teach(question, subject, subtopic, followUp = false, image = null
             }
             throw new Error(obj.error || '教学暂时中断，请重试。');
           }
-          const leaveSpace = ['wait','probe','release','bridge','clarify'].includes(obj.teaching_decision?.move);
+          const social = ReadingRoom.isConversation(obj);
+          const leaveSpace = social || ['wait','probe','release','bridge','clarify'].includes(obj.teaching_decision?.move);
           if (STATE.learnerId===context.learner_id && mainBubble && allText) {
             if (!leaveSpace && checkpoint?.question) {
               ReadingRoom.showCheckpoint(mainBubble, checkpoint.question);
               chatWin.scrollTop = chatWin.scrollHeight;
             }
-            ReadingRoom.enableTransfer(mainBubble, context, obj);
+            if (!social) ReadingRoom.enableTransfer(mainBubble, context, obj);
             if (window.PAEG_EDGE) window.PaegPractice?.finish(obj,mainBubble);
           }
           window.__e2eDone = (window.__e2eDone || 0) + 1;
@@ -3366,7 +3392,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
           // v0.27：消费 done 事件——自动维护学科/学段下拉
           try {
             // 仅自动识别时接受服务端建议，保留学生手动选择的学科。
-            if (obj.subject_steered && obj.subject_steered_to && !subjectSelect.value) {
+            if (!social && obj.subject_steered && obj.subject_steered_to && !subjectSelect.value) {
               if (SUBJECT_LABELS[obj.subject_steered_to] || (SUBJECT_TREE_API && SUBJECT_TREE_API.subjects && SUBJECT_TREE_API.subjects[obj.subject_steered_to])) {
                 if (subjectSelect.value !== obj.subject_steered_to) {
                   subjectSelect.value = obj.subject_steered_to;
@@ -4382,7 +4408,7 @@ document.getElementById('auth-submit').addEventListener('click', async () => {
     applyLogin(result);
     if (registering && !window.PAEG_EDGE) openQuestionnaire(result.user_id);
     else {
-      ReadingRoom.profileMessage(registering ? '注册成功，问卷可随时选填。' : '登录成功');
+      ReadingRoom.profileMessage(registering ? '注册成功。你可以随时补充学习偏好。' : '登录成功');
       questionInput.focus();
     }
   } catch (e) {
@@ -4484,18 +4510,18 @@ function fillQuestionnaireAnswers(answers) {
 function renderQuestionnaireStatus(answers) {
   const box = document.getElementById('questionnaire-status');
   const textEl = document.getElementById('questionnaire-status-text');
-  const btn = document.getElementById('questionnaire-status-btn');
+  const btn = document.getElementById('questionnaire-action');
   if (!box || !textEl) return;
   if (answers && typeof answers === 'object' && Object.keys(answers).length > 0) {
     // 摘要：学段 · 风格 · 深度
     const parts = [];
     if (answers.grade_level) parts.push(answers.grade_level);
-    if (answers.cognitive_style) parts.push(answers.cognitive_style.replace(/型$/, '型'));
+    if (answers.cognitive_style) parts.push(answers.cognitive_style);
     if (answers.depth_pref) parts.push(answers.depth_pref);
     const summary = parts.join(' · ');
     textEl.textContent = summary || '已填写';
     textEl.className = 'questionnaire-status-text filled';
-    if (btn) btn.textContent = '查看/修改';
+    if (btn) btn.textContent = '查看或修改';
   } else {
     textEl.textContent = window.PAEG_EDGE ? '选填' : '尚未填写';
     textEl.className = 'questionnaire-status-text empty';
@@ -4537,7 +4563,7 @@ async function submitQuestionnaire() {
     });
     if (STATE.learnerId !== learnerId) return;
     if (result && result.ok) {
-      msgEl.textContent = '问卷已保存';
+      msgEl.textContent = '回答已保存';
       msgEl.className = 'questionnaire-msg ok';
       // OMIT-5：保存成功后立即更新 STATE + 左侧栏状态（无需刷新页面）
       try {
@@ -4553,7 +4579,7 @@ async function submitQuestionnaire() {
         }
         renderQuestionnaireStatus(answers);
       } catch (e) { /* 状态更新失败不影响主流程 */ }
-      ReadingRoom.profileMessage('问卷已保存');
+      ReadingRoom.profileMessage('回答已保存');
       setTimeout(() => {
         if (STATE.learnerId === learnerId && saveBtn.disabled) closeQuestionnaire();
       }, 650);
@@ -4672,7 +4698,7 @@ askBtn.addEventListener('click', () => {
   }
   // v0.62 ⭐ 快速开始：关键词绑定 → 直接输出详细使用指南（欢迎语引导）
   if (!window.PAEG_EDGE && !window.PAEG_PREVIEW && !STATE.checkpoint && /^(快速开始|使用指南|怎么用|如何使用|help|帮助)$/i.test(q.trim())) {
-    addMsg('paeg', '<b>Émile 使用指南</b><br><br>' +
+    addMsg('paeg', '<b>爱弥儿使用指南</b><br><br>' +
       '· <b>学知识</b> —— 直接输入学科主题（如「什么是熵」），进入教学：诊断→讲解→评估→调整<br>' +
       '· <b>做题目</b> —— 说「给我一道经典题」，我给你出题并讲解<br>' +
       '· <b>制定学习计划</b> —— 在「学习方法」模式说「我对X感兴趣，想系统学Y」，我给你分阶段+资源+时长的学习计划<br>' +
@@ -4711,7 +4737,9 @@ askBtn.addEventListener('click', () => {
   // 保留学生原话。简短的回答可能在补充上一轮的条件。
   function sendNow(q) {
     if (currentMode === 'chat') {
-      generalChat(q);
+      // 公网闲聊共用课堂会话、账号校验及授权回执。由服务端区分聊天与学科请求。
+      if (window.PAEG_EDGE) teach(q, 'general', '');
+      else generalChat(q);
     } else if (currentMode === 'answer') {
       answerChat(q, subjectSelect.value);
     } else if (currentMode === 'method') {

@@ -88,7 +88,7 @@ def respond(model, prompt, question):
     max_chars = limit(question)
     count = re.search(r"(?<![0-9十第每])([一二三四五六1-6])句(?!话中|子中|的意思|的语法)",question)
     # “解释这三句”“每天读两句” are input facts, not an output budget.
-    if count and (re.search(r"(?:这|那|每天|每次|每周|阅读|练习|背诵|朗读|纠正|修改|改正|下列|以下|分别是|共|写了|说了|有)$", question[:count.start()])
+    if count and (re.search(r"(?:想问|先问|请教|这|那|每天|每次|每周|阅读|练习|背诵|朗读|纠正|修改|改正|下列|以下|分别是|共|写了|说了|有)$", question[:count.start()])
                   or (intent == "plan" and not re.search(r"(?:限|只用|仅用|不超过|最多|用)$", question[:count.start()]))):
         count = None
     sentences = ("一二三四五六".find(count[1])+1 or int(count[1])) if count else None
@@ -105,8 +105,11 @@ def respond(model, prompt, question):
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
     from services import formative, gas_exchange
     action_key = prompt.trace.get("teaching_decision", {}).get("move", "normal")
+    requested_probe = ask
     if action_key in formative.GUIDES:
-        ask = action_key == "probe"
+        # An autonomous invitation to explain may be a sentence, not a quiz
+        # with a mandatory question mark or an artificial ban on “why”.
+        ask = requested_probe and action_key == "probe"
     rules = []
     carbon = (action_key != "wait" and intent in ("explain","feedback")
               and gas_exchange.applies(question))
@@ -130,7 +133,7 @@ def respond(model, prompt, question):
     extrema = intent in ("explain", "feedback") and "导数" in question and re.search(r"极[值大小]", question)
     if extrema:
         rules.append("按极值的局部定义核对推理。可导函数在内点取得极值必有导数为零，逆命题不成立。导数在两侧分别保持相反符号是常用充分判据，一般并非必要条件。只说明与本题直接有关的事实。")
-    clarify = (intent == "clarify" and not ask and not stem and not sentences
+    clarify = (prompt.trace.get("intent_source") != "attention" and not visual and intent == "clarify" and not ask and not stem and not sentences
                and prefs.get("interaction") != "tell"
                and not re.search(r"别问|不要问|无需提问|不必问|不用问|不追问|不要追问|无需追问", question))
     days = getattr(prompt, "schedule_days", ())
@@ -230,8 +233,15 @@ def respond(model, prompt, question):
                        "若图示缺少必要量则说明缺什么。保留最后的数值计算。至多两句。")
     if move == "hint":
         system += "\n只留一个明确的思考任务。如果用问句引导，不要在前一句先给出这个问题的答案。"
+    if visual:
+        system += "\n本轮以图中的清晰标注和当前问题为准。条件已经充分时完成学生要求的操作。"
     if compact:
         system += "\n" + compact
+    elif scope is not None:
+        # Permit a third independent draft for a live turn, not another
+        # copy of the same prompt with every prior repair instruction.
+        compact = ("根据本轮问题重新组织简明的回答，核对题设和学生实际请求。"
+                   "保留学生指定的格式和限定。不要复述此前的修改意见。")
     format_retried = False
     for attempt in range(3):
         from llm_api import ModelOutputError
@@ -270,12 +280,20 @@ def respond(model, prompt, question):
         issue = formative.issue(action_key, answer, getattr(prompt, "earlier_requests", ()))
         if issue:
             errors.append(issue)
+        if action_key == "probe" and not requested_probe and (
+                len(re.findall("[?？]",answer)) > 1 or re.search(r"答案是|最后得到|已经掌握|所以结果",answer)):
+            errors.append(formative.GUIDES["probe"])
         from services.learning_intent import SCENARIOS
         scene = SCENARIOS.get(intent)
         if scene and scene.check:
             issue = scene.check(question, answer)
             if issue:
                 errors.append(issue)
+        if prompt.trace.get("check_schedule") and intent != "plan":
+            from services.learning_intent import schedule_issue
+            conflict = schedule_issue(question, answer)
+            if conflict:
+                errors.append(conflict)
         if french and (re.search(r"[一-龥]", answer) or not re.search(r"[A-Za-zÀ-ɏ]", answer)):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
@@ -370,7 +388,7 @@ def respond(model, prompt, question):
             user = prompt.user
             system = (prompt.system + '\n' + '\n'.join(rules)
                       + '\n' + ''.join(evidence_review.FOCUS[k] for k in focus)
-                      + '\n重新独立核对。只保留一个有直接依据的判断，省略背景、评价和扩展。' + compact)
+                      + '\n重新独立核对。保留有直接依据的内容，省略题外扩展。' + compact)
         system += '\n' + ''.join(errors)
         if ask:
             system += ("请重新构思一个不同的问题，完全不用数字、公式、冒号或特殊标记，"

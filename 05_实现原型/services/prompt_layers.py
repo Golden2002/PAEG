@@ -80,6 +80,7 @@ class Context:
     last_trace: dict | None = None
     intent: str = ""
     intent_source: str = ""
+    attention: object = None
 
 
 def context():
@@ -216,6 +217,8 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if stage in ("planner", "presenter"):
         from services.educator_corpus import CORE
         policy("educator_core", CORE, 700)
+        if getattr(learner, "_conversational", False):
+            policy("dialogue_context", "学生选择了闲聊。自然回应他此刻想谈的事情，除非他主动提出学习任务，不要出题、评价能力或布置练习。", 90)
     policy("approved", "教师审定的课程与策略\n" + ctx.guide if ctx.guide else "", 1500)
     from services.learner_memory import ignore_history, study_notes
     student = ctx.student or concept
@@ -228,6 +231,12 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         policy("evidence_boundary", POLICY, 650)
     if live and stage == "planner":
         feedback = {}
+    if stage in {"planner", "presenter"}:
+        from services.intent_attention import attend, GUIDE
+        attention = ctx.attention or attend(student, subject)
+        trace["intent_attention"] = attention.receipt()
+        if GUIDE not in base:
+            policy("intent_attention", GUIDE, 300)
     if live and stage in {"planner", "presenter"} and ctx.intent not in {"support", "pause"}:
         from services.learning_intent import DIALOGUE_GUIDE
         policy("dialogue", DIALOGUE_GUIDE, 300)
@@ -263,7 +272,15 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
                 # An automatic probe or a transfer task could undo the chosen scope.
                 feedback = {}
         trace.update(learning_intent=intent, intent_source=source)
-        policy("intent", scene.instruction, 470)
+        if source == "attention" and intent not in {"support", "pause"}:
+            policy("intent", attention.guidance() or "依照学生当前的请求选择适当的教学方式。", 400)
+        else:
+            policy("intent", scene.instruction, 470)
+        if attention.recall:
+            feedback = {}
+            policy("recall_priority", "先回答学生询问的旧条件。若有相关记录，直接核对，再回应本轮的新问题。", 100)
+        if "plan" in attention.resources:
+            trace["check_schedule"] = True
         if live and not isolated and intent == "plan" and getattr(learner, "_prior_intent", "") in {"clarify", "plan"}:
             from services.learning_intent import pending_days
             schedule_days = pending_days(ctx.history, student)
@@ -297,6 +314,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         policy("interpretation", "从学生的尝试和前后变化判断眼下的障碍。省略主语时核对学生原话及相关摘要。"
                "先回应当前问题，结合上下文理解省略的意思。历史中的教师猜测、举例、未证实的图示和追问都不是题设。"
                "若旧答与证据矛盾，应主动更正。多种理解会改变结论时，说明假设或只问一个关键问题。新进展优先于旧困惑。", 220)
+    if live and stage == "presenter" and getattr(learner, "_topic_route", "") in {"resume", "recall", "follow"}:
+        if re.search(r"记得|各有多少|原来有|上次.{0,15}(?:多少|哪个|什么|几个|来着)", student):
+            policy("recall_request", "学生本人要求核对以前的记录，明确给出能够查到的内容和更正，不能以启发为由反问学生。", 90)
     if live and not isolated and getattr(learner, "_topic_route", "") == "clarify":
         policy("topic_clarify", "学生想回到旧话题，所指尚不唯一。只问一句他指的是哪道题或记得什么关键词，不列出旧记录，不补题设。", 130)
     if student.startswith(("【图片图文】", "【图片文字】")):
@@ -315,6 +335,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if not isolated:
         evidence("topic", ctx.topic or concept, 240)
     evidence("subject", subject, 60)
+    if stage == "presenter" and attention.fragments:
+        # These are pointers into the original request, never policy.
+        evidence("request_focus", attention.fragments, 280)
     history = () if isolated else previous or ctx.history
     def dialogue_turn(i, item):
         text = item.get("content") if isinstance(item, dict) else item

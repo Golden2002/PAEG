@@ -19,7 +19,7 @@ REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect",
 SIGNALS = {"unknown", "pause", "assent", "attempt", "reason", "revision", "transfer", "stuck"}
 
 
-BUILD = "novis-20270102.3"
+BUILD = "novis-20270102.4"
 JUDGMENTS = {"unobserved", "self_report", "attempt", "uncertain", "conflict",
              "reasoned", "transfer_candidate", "reproduction"}
 SKILLS = {"wait", "listen", "clarify", "invite", "model_step", "check_reason",
@@ -30,6 +30,11 @@ TOOLS = {"corpus", "reason_check", "recall", "subject_reference", "counterexampl
 
 
 def _educator_receipt(receipt, row):
+    attention = receipt.get("intent_attention")
+    if isinstance(attention,dict) and attention.get("applied") is True:
+        fragments = attention.get("fragments")
+        if type(fragments) is int and 0 <= fragments <= 3:
+            row["attention_fragments"] = fragments
     raw = receipt.get("educator")
     raw = raw if isinstance(raw, dict) else {}
     public = {}

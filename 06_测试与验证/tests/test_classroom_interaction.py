@@ -132,6 +132,46 @@ class ClassroomInteraction(unittest.TestCase):
         self.assertEqual(p.input_value("#subject-select"), "")
         self.assertFalse(p.locator("#opening").evaluate("el=>el.hasAttribute('data-subject')"))
 
+    def test_profile_actions_and_optional_intro(self):
+        p = self.load()
+        p.wait_for_selector("#study-toggle:enabled")
+        for key in ("#desc-toggle", "#study-manage", "#questionnaire-status-btn"):
+            self.assertTrue(p.locator(key + " svg[aria-hidden=true]").is_visible())
+        self.assertEqual(p.inner_text("#profile-intro-label"), "让我更了解你")
+        self.assertEqual(p.inner_text("#questionnaire-status-text"), "选填")
+        p.get_by_role("button", name="编辑画像").click()
+        self.assertEqual(p.get_attribute("#desc-toggle", "aria-expanded"), "true")
+        self.assertTrue(p.locator("#desc-editor").is_visible())
+        p.get_by_role("button", name="收起编辑").click()
+        self.assertEqual(p.get_attribute("#desc-toggle", "aria-expanded"), "false")
+        p.set_viewport_size(dict(width=320,height=568))
+        p.get_by_role("button", name="展开学习侧栏").click()
+        self.assertEqual(p.get_attribute("#profile-menu", "aria-expanded"), "true")
+        self.assertTrue(p.locator("#rr-side > button svg[aria-hidden=true]").is_visible())
+        p.get_by_role("button", name="管理摘要").click()
+        p.click("#study-close")
+        p.click("#questionnaire-status-btn")
+        self.assertTrue(p.get_by_role("dialog", name="让我更了解你").is_visible())
+        for answer in ("大学本科", "视觉型", "深入钻研"):
+            p.check(f'#questionnaire-form input[value="{answer}"]')
+        p.get_by_role("button", name="保存回答").click()
+        p.wait_for_selector("#questionnaire-modal", state="hidden")
+        p.click("#profile-menu")
+        self.assertEqual(p.inner_text("#questionnaire-action"), "查看或修改")
+        self.assertIn("深入钻研", p.inner_text("#questionnaire-status-text"))
+        self.assertTrue(p.locator("#questionnaire-status-btn svg").is_visible())
+        for width in (320, 390, 850, 851, 1246, 1366):
+            p.set_viewport_size(dict(width=width, height=680))
+            for key in ("#student-profile", "#questionnaire-status", "#questionnaire-status-text",
+                        "#study-manage", "#desc-toggle"):
+                self.assertTrue(p.locator(key).evaluate("el=>el.clientWidth>0 && el.scrollWidth<=el.clientWidth"),
+                                (width, key))
+        p.set_viewport_size(dict(width=390,height=680))
+        p.click("#profile-entry")
+        self.assertEqual(p.get_attribute("#desc-toggle", "aria-expanded"), "true")
+        p.get_by_role("button", name="收起侧栏").click()
+        p.wait_for_selector('#profile-menu[aria-expanded="false"]')
+
     def test_study_book(self):
         p = self.load()
         p.wait_for_selector("#study-toggle:enabled")
@@ -262,6 +302,59 @@ class ClassroomInteraction(unittest.TestCase):
         self.assertEqual(p.input_value("#subject-select"), "")
         self.fixture.send("怎么说早上好？")
         self.assertNotEqual(self.fixture.turns[-1]["lesson"], request["lesson"])
+
+    def test_natural_conversation_and_teaching_share_the_live_session(self):
+        p = self.load()
+        self.intent = "explain"
+        for width in (320, 390, 820, 941, 1366):
+            p.set_viewport_size(dict(width=width,height=680))
+            self.assertIn("爱弥儿", p.inner_text(".brand-name"))
+            self.assertEqual(p.inner_text(".brand-name em"), "Émile Novis")
+            self.assertTrue(p.locator(".brand-name em").is_visible())
+            self.assertTrue(p.evaluate("document.body.scrollWidth<=innerWidth"))
+        p.set_viewport_size(dict(width=320,height=640))
+        for kind, question in [("introduction","你是谁？"),("capability","你能做什么？"),
+                               ("conversation","今天听到一首很喜欢的歌。")]:
+            if kind == "conversation":
+                p.click("#tools-btn")
+                p.click('[data-aux="chat"]')
+            self.receipt = dict(conversation=kind,memory_saved=False,checkpoint_pending=True,
+                                inference_calls=8)
+            self.content = "我是爱弥儿。" if kind == "introduction" else "我们可以聊聊。"
+            self.fixture.send(question)
+            turn = self.fixture.turns[-1]
+            self.assertEqual(turn["concept"], question)
+            self.assertEqual(turn["lesson"], self.fixture.turns[0]["lesson"])
+            self.assertEqual(turn["mode"], "chat" if kind == "conversation" else "teach")
+            self.assertTrue(turn["attempt_token"])
+            reply = p.locator(".msg.paeg").last
+            self.assertTrue(reply.locator('[title="复制此回复"]').is_visible())
+            self.assertIn("未保存学习摘要", reply.locator(".conversation-note").inner_text())
+            self.assertFalse(p.evaluate("Boolean(STATE.checkpoint)"))
+            self.assertEqual(reply.locator(".study-sources,.rr-prepare,.rr-quiz").count(), 0)
+            self.assertNotIn("模型调用", reply.text_content())
+            self.assertTrue(p.evaluate("document.body.scrollWidth<=innerWidth"))
+        self.receipt = {}
+        self.content = "导数描述函数的局部变化率。"
+        self.fixture.send("那你能讲讲导数吗？")
+        self.assertEqual(self.fixture.turns[-1]["mode"], "chat")
+        self.assertEqual(p.locator(".study-sources").count(), 1)
+        self.assertEqual(p.locator(".rr-prepare").count(), 1)
+        self.assertEqual(p.locator(".rr-quiz").count(), 1)
+
+    def test_conversation_never_hides_memory_or_failure_notices(self):
+        p = self.load()
+        self.receipt = dict(conversation="capability",memory_used=True,memory_count=2,
+                            memory_saved=True,warnings=["history"])
+        self.fixture.send("你能接着上次聊吗？")
+        text = p.inner_text(".conversation-note[role=status]")
+        self.assertIn("参考了 2 条学习摘要", text)
+        self.assertIn("已保存本次摘要", text)
+        self.assertIn("本轮对话记录未完成", text)
+        self.receipt = dict(conversation="introduction", status="failed",error="未收到完整回答。")
+        self.fixture.send("你叫什么名字？")
+        self.assertIn("未收到完整回答", p.inner_text("#chat-window"))
+        self.assertEqual(p.input_value("#question-input"), "你叫什么名字？")
 
     def test_optional_examples_and_specialized_tools(self):
         p = self.load()

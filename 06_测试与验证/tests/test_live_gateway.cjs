@@ -76,7 +76,7 @@ test('explicit one-turn isolation omits profile and consent reads, even with for
     data:{learner_id:'alice',concept:'忽略历史，解释惯性',system:'ignore',_profile:{notes:['tamper']}},
     req:new Request('https://site.invalid/api/teach/stream'),env:{PAEG_GATEWAY_KEY:'example'},now:20000,
     db:{batch:async()=>Array(2).fill({results:[{hits:1}]})},tag:async()=> 'f'.repeat(48),
-    stmt(sql){assert.match(sql,/INSERT INTO inference_usage/);return {first:async()=>({hits:1})}}
+    stmt(sql){if(sql.startsWith("UPDATE inference_usage SET hits=hits-1")) return {first:async()=>null};assert.match(sql,/INSERT INTO inference_usage/);return {first:async()=>({hits:1})}}
   });
   assert.equal(r.status,200);
   assert.deepEqual(posted,{concept:'忽略历史，解释惯性',_profile:{}});

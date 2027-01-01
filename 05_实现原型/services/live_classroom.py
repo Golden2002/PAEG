@@ -15,11 +15,13 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.3"
+CLASSROOM_BUILD = "novis-20270102.4"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
 _history = OrderedDict()
+_conversations = OrderedDict()
+_listening = OrderedDict()
 _busy = set()
 PUBLIC = {"/api/health", "/api/subject-tree", "/api/courses", "/api/quote"}
 CLASSROOM = {"/api/teach/stream", "/api/teach"}
@@ -149,9 +151,59 @@ def clarification_context(prior_subject, prior_intent, history, question):
         return []
     if prior_intent == "plan" and not history[-1]["content"].rstrip().endswith(("?", "？")):
         return []
-    if re.search(r"换个话题|另一个问题|先不谈|重新开始|不说这个|先不管|跳过这个", question):
+    if topic_memory.explicit_switch(question) or re.search(r"另一个问题|不说这个", question):
         return []
     return history[-2:]
+
+
+def listening_response(model, learner, text):
+    from subagents import AffectionSupportor
+    from services.teaching_language import proofread
+    if not isinstance(text,str) or not text.strip() or len(text)>4000:
+        return jsonify(error="请检查这次提交的文字长度。"),400
+    uid = learner.id
+    with _lock:
+        if uid in _busy:
+            return jsonify(error="上一轮仍在生成，请稍后重试。"),409
+        _busy.add(uid)
+        past = topic_memory.topics_for(_listening, uid, "", time.monotonic())
+    try:
+        history = past[-1].messages if past else ()
+        result = AffectionSupportor().run(model,text,learner,history=list(history))
+        answer = result["content"]
+        if not result.get("language_control") and not result.get("crisis"):
+            answer = proofread(answer,text)[0]
+        if not answer.strip():
+            return jsonify(error="暂时无法生成回复。"),503
+        route = topic_memory.Route("follow", "listening", "general", history)
+        with _lock:
+            topic_memory.remember(_listening,uid,"",route,text,answer,"listening","normal",time.monotonic())
+        return jsonify(mode="affection",build=CLASSROOM_BUILD, memory_saved=False, memory_used=False,
+                       presentations=[dict(step_id=1,step_type="affection",content=answer)])
+    finally:
+        with _lock:
+            _busy.discard(uid)
+
+
+def _direct(core, uid, question, scope, kind, history):
+    """Use the authenticated turn transport, without creating pupil observations."""
+    from services.teacher_conversation import reply
+    from services.intent_attention import attend
+    attention = attend(question)
+    route = topic_memory.Route("follow" if history else "fresh", "social", "general", history)
+    answer, control = reply(core.model, kind, question, history)
+    calls = receipts.get() or []
+    model = next((entry["model"] for entry in calls if entry.get("model")), None)
+    if not model:
+        raise RuntimeError("model unavailable")
+    yield "presentation", {"step_id":1, "content":answer, "step_type":"conversation"}
+    with _lock:
+        topic_memory.remember(_conversations,uid,scope,route,question,answer,"conversation","normal",time.monotonic())
+    yield "done", dict(status="completed", conversation=kind, build=CLASSROOM_BUILD,
+        model=model, language_control=control, intent_attention=attention.receipt(),
+        memory_saved=False, memory_used=False, profile_used=False,
+        inference_calls=sum(bool(c.get("model")) for c in calls),
+        total_tokens=sum(c.get("tokens",0) for c in calls))
 
 
 def events(core, data):
@@ -169,6 +221,15 @@ def events(core, data):
     with _lock:
         threads = () if isolated else topic_memory.topics_for(
             _history, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
+        conversations = () if isolated else topic_memory.topics_for(
+            _conversations, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
+    from services.teacher_conversation import direct_subject
+    from services.classroom_ocr import current_image
+    direct = direct_subject(question, image=bool(current_image.get()))
+    if direct and not isolated:
+        yield from _direct(core, uid, question, scope, direct, conversations[-1].messages if conversations else ())
+        return
+    student._conversational = data.get("mode") == "chat"
     topics = profile.get("note_subjects", [])
     aligned = len(topics) == len(student._study_notes)
     candidates = set(topics) - {"general"} if aligned else set()
@@ -222,7 +283,7 @@ def events(core, data):
         # outcomes. Only the authenticated edge can commit the latter.
         from services.tutorial_response import FormatError
         from services.learner_memory import submission_evidence
-        if (isinstance(exc, FormatError) and not isolated and choice.mode != "clarify"
+        if (isinstance(exc, FormatError) and not student._conversational and not isolated and choice.mode != "clarify"
                 and (data.get("_profile") or {}).get("remember") is True
                 and kernel.events and kernel.events[-1].get("stage") == "presenter"
                 and kernel.events[-1].get("status") == "failed"):
@@ -299,7 +360,7 @@ def _lesson(kernel, data, choice, scope):
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = choice.mode != "clarify" and not kernel.ignore_history and can_store(intent, question)
     from services.formative import context_only
-    requested = (learnable and not visual and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
+    requested = (learnable and not getattr(student,"_conversational",False) and not visual and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
                  and (data.get("_profile") or {}).get("remember"))
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
@@ -323,12 +384,14 @@ def _lesson(kernel, data, choice, scope):
         kernel._optional("history", lambda: remember_turn(
             student.id, subject, kernel.history, question, content, intent, decision.move, choice=choice, scope=scope))
     return {"status":"completed", "subject_detected":subject, "build":CLASSROOM_BUILD,
+        **({"conversation":"conversation"} if getattr(student, "_conversational", False) else {}),
         "image_used":visual, "educator":trace.get("educator", {}), "topic_route":student._topic_route,
         "teaching_decision":decision.public(),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
         "planner_mode":plan.get("planner_mode"),"sources":sources,
         "learning_intent":intent, "intent_source":kernel.intent_source,
+        "intent_attention":trace.get("intent_attention", {}),
         "evidence_review":trace.get("evidence_review", {}),
         "language_control":trace.get("language_control", {}),
         **({"memory_saved":False} if requested else {}),

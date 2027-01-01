@@ -142,8 +142,9 @@ def test_new_scenario_must_explicitly_opt_into_memory():
     from services.learning_intent import SCENARIOS, PLANNING_SCHEMA, Scenario, can_store
     assert Scenario("新需求", "试验").memory == "off"
     assert not can_store("unknown", "请记住")
-    for name in SCENARIOS:
-        assert name in PLANNING_SCHEMA
+    assert "learning_intent" not in PLANNING_SCHEMA
+    assert "request_focus" in PLANNING_SCHEMA
+    assert "|".join(SCENARIOS) not in PLANNING_SCHEMA
     assert can_store("plan", "调整学习计划。")
 
 

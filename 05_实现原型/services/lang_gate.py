@@ -22,6 +22,11 @@ def lang_gate_content(text: str, context: str = "", apply_l2: bool = True) -> st
     """
     if not text or not text.strip():
         return text
+    if context.startswith("affection:"):
+        # This draft already went through the listening or safety protocol.
+        # Do not run a free paraphrase over it a second time.
+        from services.teaching_language import proofread
+        return proofread(text,context.partition(":")[2])[0]
     _out = text
     # ── L0-0：病句确定性修正（v0.71 ⭐ 规则兜底，不依赖 AI 味检测）──
     try:

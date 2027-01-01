@@ -6,8 +6,9 @@ before final validation. Never pass an already validated reply to a free rewrite
 from __future__ import annotations
 
 import re
+from services import chinese_usage
 
-GUIDE = (
+GUIDE = chinese_usage.USAGE + (
     "中文讲解使用准确的学科术语和完整自然的句子，明确主语、谓语、动宾搭配、代词所指和推理条件。"
     "从学生正在讨论的对象出发，直接解释关键关系。学生要求类比，或类比确实能说明这个关系时，才说明两者的对应与限度。"
     "不要臆测学生的心理、替学生编造两种困惑让他选择，或为了互动在结尾强行提问。"
@@ -57,7 +58,7 @@ def proofread(text, question):
             return span
         if start == 0:
             span = _PREFIX.sub("", span)
-        span = fix_known_gaffes(span)
+        span = chinese_usage.correct(fix_known_gaffes(span), question)
         span = re.sub(r"我们先来看看(?=.{0,18}(?:为什么|为何|哪|怎么|怎样|如何|原因|是否))", "我们先分析", span)
         span = span.replace("我们先来看看", "我们先看")
         for original, replacement in _REPAIRS:
@@ -108,6 +109,9 @@ def prose_issue(text, question):
     if _EXACT.search(question) or re.search(r"分析语病|仿写|模仿|原句|口语化|翻译|举例说明病句", question):
         return ""
     plain = _LITERAL.sub("□", text)
+    problem = chinese_usage.issue(plain)
+    if problem:
+        return problem
     # Distinguish diagnosing an unreported dilemma from contrasting real
     # alternatives in a problem. Quoted examples and requested choices survive.
     if (not re.search(r"二选一|给.{0,4}选项|供我选|猜猜|帮我判断.{0,8}(?:哪里|哪一步)", question)

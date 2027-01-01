@@ -13,7 +13,7 @@ from typing import Iterator, Literal
 
 from world_view import select_tone
 from services import learner_memory, prompt_layers, stage_journal
-from services.learning_intent import SCENARIOS, choose
+from services.learning_intent import SCENARIOS
 
 
 log = logging.getLogger("paeg")
@@ -134,6 +134,7 @@ class TeachingKernel:
         self.journal = stage_journal.Journal(channel)
         self.intent = ""
         self.intent_source = ""
+        self.attention = None
         self.session = session
         self.learner = session.learner
         self.student_input = student_input or session.concept
@@ -222,12 +223,15 @@ class TeachingKernel:
         self.events.append(event)
         self.journal.record(event, (time.monotonic() - started) * 1000)
 
-    def _select_intent(self, supplied=None):
-        self.intent, self.intent_source = choose(
-            supplied, self.student_input, self.session.subject,
-            method=getattr(self.learner, "_method_mode", False),
-            prior_intent=getattr(self.learner, "_prior_intent", "") if self.history else "")
+    def _select_intent(self, supplied=None, fragments=None):
+        from services.intent_attention import attend, project
+        options = dict(method=getattr(self.learner, "_method_mode", False),
+                       prior=getattr(self.learner, "_prior_intent", "") if self.history else "")
+        self.attention = attend(self.student_input, self.session.subject, raw=fragments, **options)
+        self.intent, self.intent_source = project(self.attention, self.student_input, self.session.subject,
+                                                 supplied, **options)
         if self.prompt_context:
+            self.prompt_context.attention = self.attention
             self.prompt_context.intent = self.intent
             self.prompt_context.intent_source = self.intent_source
 
@@ -303,9 +307,17 @@ class TeachingKernel:
                 params.update(teach_state=teach_state, action=action)
             plan = _invoke(self.paeg.planner.run, params, ("learner","diagnosis","subject","concept","tone_info"))
         _validate("planner", plan)
-        self._select_intent(plan.get("learning_intent"))
+        # A modern planner may mark zero, one or several exact fragments.
+        # Retain a legacy hint only for old callers without this field.
+        supplied = None if "request_focus" in plan else plan.get("learning_intent")
+        self._select_intent(supplied, plan.pop("request_focus", None))
         if getattr(self.learner, "_live_classroom", False):
             from services.understanding import assess
+            from services.classroom_ocr import current_image
+            # The text planner cannot decide that a fact is missing from an
+            # attachment it never received. Let the visual teacher inspect it.
+            if current_image.get() and self.intent == "clarify":
+                self._select_intent("explain")
             from services.evidence_review import focus_for
             self.learner._review_focus = focus_for(self.student_input, plan.pop("evidence_focus", None))
             decision, finding = assess(
@@ -313,6 +325,15 @@ class TeachingKernel:
                 () if self.ignore_history else self.history,
                 () if self.ignore_history else learner_memory.study_notes(self.learner), s.subject,
                 "" if self.ignore_history else getattr(self.learner, "_prior_intent", ""))
+            if current_image.get() and decision.move == "clarify":
+                from services.formative import Decision
+                decision = Decision()
+            # A request for an old fact can accompany a new attempt. Keep
+            # the evidence but do not replace either request with a probe.
+            if (self.attention.recall or len(self.attention.resources) > 1) and decision.move in (
+                    "probe", "bridge", "release"):
+                from services.formative import Decision
+                decision = Decision(decision.signal, "normal", decision.previous)
             self.learner._finding = finding
             self.learner._decision = decision
             if decision.move != "normal":
@@ -355,7 +376,7 @@ class TeachingKernel:
             self.prompt_context = prompt_layers.Context(
                 student=self.student_input, topic=self.topic, guide=self.guide, memory=self.memory,
                 profile=ind.get("profile_prompt", ""), history=tuple(self.history),
-                intent=self.intent, intent_source=self.intent_source)
+                intent=self.intent, intent_source=self.intent_source, attention=self.attention)
         if self.session.evaluations:
             self.prompt_context.feedback = self.session.evaluations[-1].get("reply_feedback")
         return self.prompt_context

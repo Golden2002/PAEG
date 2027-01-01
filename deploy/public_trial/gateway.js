@@ -39,7 +39,7 @@ function selectTopic(rows,selected,question) {
   // Negative references before a return instruction are not search terms.
   const focus=question.split(/回到|说回|接回|接着谈|继续谈|继续说|重新看|回头看|重提/u).pop();
   const recall=focus!==question||/上次|上节|上回|之前|那道|那句|那段|那个问题|原句|原题|原计划|还记得|不变|刚才|最后补充|先前|原来那|继续|上一个|最初|刚刚/u.test(focus);
-  if(!recall&&/换(?:一|个|道|一道|一个)?(?:话题|问题|题|科目)|另(?:一|个|道|一道|一个)?(?:话题|问题|题)|新(?:的|一道)?(?:题|话题|问题)|重新开始|从头开始/u.test(focus)) return empty();
+  if(!recall&&/换(?:一|个|道|一道|一个)?(?:话题|问题|题|科目|[^。！？?，,]{1,6}题)|另(?:一|个|道|一道|一个)?(?:话题|问题|题)|新(?:的|一道)?(?:题|话题|问题)|重新开始|从头开始/u.test(focus)) return empty();
   if(selected==='general'){
     const subjects={数学:'math',物理:'physics',生物:'biology',化学:'chemistry',地理:'geography',法语:'french',
       英语:'english',日语:'japanese',德语:'german',语文:'chinese',高数:'math',历史课:'history'};
@@ -183,12 +183,13 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   }
   if (method!=='POST' || !env.PAEG_GATEWAY_KEY) return fail('课堂服务暂不可用。',503);
   const teaching=path==='/api/teach/stream'||path==='/api/teach';
+  const listening=path==='/api/affection';
   const material=path.startsWith('/api/lesson_prep/');
   // This header requests a separate budget, never authorization. Only a D1
   // administrator can issue a grant, bound to the signed-in UID and this turn.
   const vision=path==='/api/diagram';
   const budget=req.headers.get('X-PAEG-Quota');
-  if (budget!==null && (budget!=='acceptance' || (!teaching && !vision) || !data.attempt_token))
+  if (budget!==null && (budget!=='acceptance' || (!teaching && !vision && !listening) || !data.attempt_token))
     return fail('该请求不能使用验收额度。',403);
   // A dedicated vision request consumes an inference grant. CPU OCR does not.
   // Neither image is part of a teaching turn, profile, D1 row or chat history.
@@ -214,13 +215,15 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (teaching && (typeof data.concept!=='string' || !data.concept.trim() || data.concept.length>4000))
     return fail('请将本轮问题控制在 1 至 4000 字。',400);
   // A fresh classroom can discard short-term history without changing D1 consent.
-  const lesson=path.startsWith('/api/teach') && typeof data.lesson==='string'
+  const lesson=(path.startsWith('/api/teach') || path==='/api/affection') && typeof data.lesson==='string'
     && /^[0-9a-f-]{36}$/.test(data.lesson) ? data.lesson : '';
   const key='web_'+(await tag('class',session+'|'+lesson)).slice(0,48);
   const input={...data};
   delete input.lesson;
   for (const k of ['learner_id','user_id','_profile','topic_key','topic_match','topic_memory','memory_scope','nickname','self_description','questionnaire_answers','system','messages'])
     delete input[k];
+  if (listening && (typeof (data.text||data.concept)!=='string'||!(data.text||data.concept).trim()||(data.text||data.concept).length>4000))
+    return fail('请将本轮发言控制在 1 至 4000 字。',400);
   const isolated=teaching && isolateHistory.test(data.concept);
   const active=teaching && !isolated && await consent();
   if (teaching) {
@@ -239,7 +242,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     // a restarted model host. Neither the token nor the question enters D1.
     let claim=null;
     const duplicate=()=>fail('本轮问题已提交。请查看原会话，若需重新生成，请再次发送。',409);
-    if ((teaching || vision) && data.attempt_token) {
+    if ((teaching || vision || listening) && data.attempt_token) {
       if (typeof data.attempt_token!=='string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(data.attempt_token))
         return fail('本轮请求标识无效。',400);
       claim='turn:'+await tag('attempt',user.uid+'|'+data.attempt_token);
@@ -251,7 +254,10 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       const spent=await stmt('UPDATE inference_usage SET hits=0 WHERE bucket=? AND until_time>? AND hits=1 RETURNING hits',
         ticket,now).first();
       if (!spent) return fail('验收额度不存在、已过期或已使用。',403);
-    } else {
+    } else if (!await stmt('UPDATE inference_usage SET hits=hits-1 WHERE bucket=? AND until_time>? AND hits>0 RETURNING hits',
+        'extra:'+user.uid,now).first()) {
+      // Admin-funded finite allowances are bound to an existing UID. A zero
+      // balance or an expired row falls through to the usual daily budget.
       const bucket=Math.floor((now+8*3600)/day);
       const increment=key=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
         bucket+':'+key,now+day);

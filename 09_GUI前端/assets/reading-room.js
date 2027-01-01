@@ -175,7 +175,7 @@ const ReadingRoom = (() => {
     continuing = value;
     if (opening.hasAttribute('data-welcome')) renderOpening();
   }
-  const welcome = ['学习手记', '今天想弄明白什么？',
+  const welcome = ['我是爱弥儿', '今天想弄明白什么？',
     '可以直接提出问题，也可以从一句“我想复习，却不知道从哪里开始”说起。'];
   const topicButtons = topics.map(([subject, topic], i) => {
     const pick = () => {
@@ -307,10 +307,15 @@ const ReadingRoom = (() => {
   }
   mobile.addEventListener('change', moveSidebar);
   moveSidebar();
-  byId('profile-menu').onclick = () => {
-    menu.showModal();
+  function showSidebar() {
+    if (!menu.open) menu.showModal();
+    byId('profile-menu').setAttribute('aria-expanded', 'true');
     menu.scrollTop = 0;
-  };
+  }
+  byId('profile-menu').onclick = showSidebar;
+  menu.addEventListener('close', () => {
+    byId('profile-menu').setAttribute('aria-expanded', String(menu.open));
+  });
   byId('questionnaire-status-btn').addEventListener('click', () => menu.close(), {capture:true});
   document.querySelectorAll('[data-dismiss]').forEach(b => b.onclick = () => b.closest('dialog').close());
   byId('rr-make').onclick = () => material.showModal();
@@ -372,7 +377,7 @@ const ReadingRoom = (() => {
     byId('questionnaire-modal').removeAttribute('data-learner-id');
     byId('questionnaire-msg').textContent = '';
     byId('user-badge').textContent = '';
-    byId('desc-editor').classList.remove('open');
+    setProfileEditing(false);
     byId('desc-textarea').value = '';
     byId('profile-nickname').value = '';
     byId('profile-grade').value = '';
@@ -421,7 +426,7 @@ const ReadingRoom = (() => {
       ? '当前页面尚未连接账户服务。请打开在线版登录、注册或保存画像。此页的草稿和对话不会随链接传递。'
       : '建议使用化名和专用测试密码。请勿填写真实学生信息。';
     byId('profile-login').textContent = account === 'offline' ? '查看账户说明' : '登录/注册';
-    byId('learner-meta').textContent = account === 'offline' ? '此版本未连接账户服务' : '登录后可编辑画像和问卷';
+    byId('learner-meta').textContent = account === 'offline' ? '此版本未连接账户服务' : '登录后可编辑画像和学习偏好';
     renderAvatar();
     if (member) {
       populateProfile({nickname: h.nickname});
@@ -433,9 +438,9 @@ const ReadingRoom = (() => {
     byId('user-btn').click();
   };
   byId('profile-entry').onclick = () => {
-    if (mobile.matches && !menu.open) menu.showModal();
+    if (mobile.matches) showSidebar();
     const card = byId('student-profile');
-    if (canEditProfile()) byId('desc-editor').classList.add('open');
+    if (canEditProfile()) setProfileEditing(true);
     card.focus({preventScroll:true});
     menu.scrollTop = 0;
     sidebar.scrollTop = 0;
@@ -506,6 +511,9 @@ const ReadingRoom = (() => {
   }
 
   let selectedScope = null;
+  function isConversation(result) {
+    return ['introduction', 'capability', 'conversation'].includes(result?.conversation);
+  }
   function enableTransfer(bubble, context, result) {
     if (window.PAEG_PREVIEW || ['support','pause'].includes(result.learning_intent)) return;
     const bar = bubble.querySelector('.msg-actions');
@@ -772,5 +780,5 @@ const ReadingRoom = (() => {
   }
   changeMode();
   return {canEditProfile, canSignIn, profileMessage, clearProfile, populateProfile, setSession,
-    hasNotes, renderOpening, changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
+    hasNotes, renderOpening, changeMode, resetChat, isConversation, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
 })();

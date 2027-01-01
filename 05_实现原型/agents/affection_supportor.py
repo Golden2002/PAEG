@@ -67,6 +67,23 @@ class AffectionSupportor:
                     _crisis_context = "active"
         except Exception as _check_e:
             print(f"[PAEG][subagents.py] 危机识别异常: {_check_e}")
+        # Evaluate risk before selecting a conversational process. A missing
+        # classifier, elevated risk or previous safety state stays on the
+        # existing safety-aware path, never on a style-only shortcut.
+        try:
+            from safety import RiskClassifier
+            ordinary = (_crisis_context is None and not getattr(_sr,"blocked",False)
+                        and not getattr(learner,"_crisis_opt_out",False)
+                        and not getattr(learner,"_crisis_flag",False)
+                        and not getattr(learner,"_crisis_state",None)
+                        and RiskClassifier().classify(text) <= 1)
+        except Exception:
+            ordinary = False
+        if ordinary:
+            from services.listening import generate
+            result = generate(shared._safe_chat_with_retrieval, model, text, history)
+            if result:
+                return result
         # 加载情绪支持原则
         core = self._load_principles()
         grade_cn = ""

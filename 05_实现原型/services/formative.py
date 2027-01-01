@@ -93,7 +93,7 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
         # A learner asking only for verification should get a local check,
         # even when their usual preference is for a hint.
         return Decision(kind, "release")
-    elif _ASK.search(text) or re.search(r"不用问|别问|不必问|不要问|换个话题|别提示|别说|只要|讲解|复习|安排|计划|给出|出题", text):
+    elif _ASK.search(text) or re.search(r"不用问|别问|不必问|不要问|换个话题|别提示|别说|只要|只说|只告诉我|暂时别算|各有多少|还记得|有几个|是多少|讲解|复习|安排|计划|给出|出题", text):
         return Decision()
     # A short extracted quote may contain only the result. Inspect the whole
     # utterance for the relation the student actually supplied, never for a grade.

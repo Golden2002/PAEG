@@ -111,6 +111,15 @@ test('image tools use distinct quotas and never receive learner metadata', async
     assert.equal((await call('/api/diagram',{image})).status,200);
     assert.equal(db.prepare("SELECT hits FROM inference_usage WHERE bucket='2:all'").get().hits,1);
     assert.deepEqual(posted,[{image},{image}]);
+    const count=()=>db.prepare("SELECT hits FROM inference_usage WHERE bucket='2:all'").get().hits;
+    db.exec("INSERT INTO inference_usage VALUES ('extra:s',172810,1),('extra:t',172800,5)");
+    assert.equal((await call('/api/diagram',{image},{user:{uid:'t'}})).status,200);
+    assert.equal(count(),2); // expired, no borrowing
+    assert.equal((await call('/api/diagram',{image})).status,200);
+    assert.equal(count(),2); // last grant still authorizes this request
+    assert.equal((await call('/api/diagram',{image})).status,200);
+    assert.equal(count(),3);
+    assert.equal(db.prepare("SELECT hits FROM inference_usage WHERE bucket='extra:s'").get().hits,0);
     assert.equal(db.prepare("SELECT COUNT(*) n FROM study_notes").get().n,0);
     assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM inference_usage').all()),/image\/jpeg/);
   } finally { db.close(); }
