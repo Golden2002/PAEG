@@ -87,6 +87,15 @@ main{max-width:1240px;margin:auto;padding:26px 20px 70px}
 #candidate p{margin:.45em 0}
 #model-state{font-size:14px;margin-top:10px}
 @media print{#model-draft{display:none}}
+
+/* 保留原生键盘操作，整行均可点击。 */
+details>summary {display:flex;align-items:center;justify-content:space-between;gap:12px;list-style:none;cursor:pointer;min-height:40px;line-height:1.6}
+details>summary::-webkit-details-marker {display:none}
+details>summary::after {content:"展开 ＋";white-space:nowrap;flex:none;color:var(--accent,currentColor);font:500 12px/2 sans-serif}
+details[open]>summary::after {content:"收起 −"}
+details>summary:hover::after {text-decoration:underline;text-underline-offset:4px}
+details[open]>summary {margin-bottom:7px}
+@media print {details>summary::after {display:none}}
 </style>
 <header><div class="brand">PAEG<span>课堂备课室</span></div><button id="back" class="quiet">← 返回工作台</button></header>
 <main>

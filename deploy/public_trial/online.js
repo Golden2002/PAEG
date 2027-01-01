@@ -50,74 +50,117 @@
     } catch { /* The exact locator remains available if the release index is offline. */ }
   }
   const id = k=>document.getElementById(k);
-  function render(info) {
-    const enabled=!!info.enabled;
-    id('study-toggle').checked=enabled;
-    id('study-clear').hidden=!info.notes?.length;
-    const list=id('study-list');
-    list.replaceChildren();
-    if (!enabled || !info.notes?.length) {
-      list.textContent=enabled?'在教学对话后，你可以在此查看摘要。':'当前不保存跨会话摘要。';
-      return;
+  let snapshot=null, writing=false, refreshPending=false;
+  const switches=()=>[id('study-toggle'),id('study-consent')];
+  const book=()=>id('study-book');
+  const editing=()=>id('study-list').querySelector('textarea');
+  function controls(){
+    for(const input of switches()){
+      input.checked=!!snapshot?.enabled;
+      input.disabled=!snapshot || writing || !!editing();
     }
-    for(const record of info.notes) {
+    for(const control of book().querySelectorAll('.study-actions button,#study-clear,#study-find,textarea'))
+      control.disabled=writing || (!!editing() && !control.closest('.editing'));
+  }
+  function render(info) {
+    snapshot=info;
+    const notes=info?.enabled ? info.notes : [];
+    const find=id('study-find'),list=id('study-list');
+    id('study-state').textContent=!info?'等待读取':info.enabled?'已开启 · '+notes.length+' 条':'未开启';
+    id('study-clear').hidden=find.hidden=!notes.length;
+    if(!notes.length) find.value='';
+    const query=find.value.trim().toLocaleLowerCase();
+    list.replaceChildren();
+    let count=0;
+    for(const record of notes) {
+      const subject=SUBJECT_LABELS[record.subject] || '综合学习';
+      if(query && !(subject+' '+record.note).toLocaleLowerCase().includes(query)) continue;
+      count++;
+      const row=document.createElement('article'), heading=document.createElement('header');
+      const date=document.createElement('time');
+      date.textContent=new Date(record.at*1000).toLocaleDateString('zh-CN');
+      heading.append(subject,date);
       const item=document.createElement('p');
-      item.textContent=new Date(record.at*1000).toLocaleDateString('zh-CN')+' · '+record.note;
-      list.append(item);
+      item.textContent=record.note;
       const actions=document.createElement('div');
       actions.className='study-actions';
       const edit=document.createElement('button'), remove=document.createElement('button');
       edit.type=remove.type='button';
       edit.textContent='更正';remove.textContent='删除此条';
-      actions.append(edit,remove);list.append(actions);
+      actions.append(edit,remove);row.append(heading,item,actions);list.append(row);
       const identity={noteId:record.id,at:record.at,before:record.note};
       const field=document.createElement('textarea');
       field.setAttribute('aria-label','更正这条学习摘要，最多 180 字');
-      field.maxLength=180;field.rows=5;
-      const error=document.createElement('div');
-      error.setAttribute('role','status');
-      list.append(error);
+      field.maxLength=180;field.rows=4;
+      const notice=id('study-notice');
       edit.onclick=()=>{
+        notice.textContent='';
         if (!field.isConnected) {
           field.value=record.note;
+          row.classList.add('editing');
           item.after(field);item.hidden=true;edit.textContent='保存';remove.textContent='取消';
-          field.focus();return;
+          controls();field.focus();return;
         }
-        if (!field.value.trim()) {error.textContent='请填写更正后的内容。';return;}
-        study('PATCH',{...identity,after:field.value},error);
+        if (!field.value.trim()) {notice.textContent='请填写更正后的内容。';field.focus();return;}
+        study('PATCH',{...identity,after:field.value});
       };
       remove.onclick=()=>{
         if (field.isConnected) {
           field.remove();item.hidden=false;edit.textContent='更正';remove.textContent='删除此条';
-          error.textContent='';return;
+          row.classList.remove('editing');notice.textContent='';controls();edit.focus();
+          if(refreshPending) study();
+          return;
         }
-        if(confirm('删除这一条摘要？其他记录会保留。')) study('PATCH',{...identity,after:null,confirm:true},error);
+        if(confirm('删除这一条摘要？其他记录会保留。')) study('PATCH',{...identity,after:null,confirm:true});
       };
     }
+    id('study-total').textContent='我的摘要'+(notes.length?' · '+(query ? count+' / ' : '')+notes.length:'');
+    if(!count) list.textContent=!info?'正在读取学习摘要。':!info.enabled?'当前未开启跨会话摘要。':
+      query?'没有找到相关记录，请更换关键词。':'完成教学对话后，你可以在这里查看和更正摘要。';
+    controls();
   }
-  async function study(method='GET',payload,notice) {
-    const key=epoch, op=++seq;
+  async function study(method='GET',payload) {
     if (!active) return;
-    const toggle=id('study-toggle');
-    toggle.disabled=true;
+    if (method==='GET' && (writing || editing())) {refreshPending=true;return;}
+    if (writing) return;
+    const key=epoch,op=++seq;
+    refreshPending=false;
+    writing=method!=='GET';
+    const notice=id('study-notice');
+    notice.textContent='';controls();
     try {
       const r=await window.fetch('/api/study',{method,headers:{'Content-Type':'application/json'},
         body:payload?JSON.stringify({...payload,learner_id:active}):undefined});
       const info=await r.json();
-      if(!r.ok) throw Error(info.error||"");
-      if (key===epoch && op===seq) render(info);
+      if(!r.ok || typeof info.enabled!=='boolean' || !Array.isArray(info.notes)) throw Error(info.error||'');
+      if (key!==epoch || op!==seq) return;
+      if (!writing && editing()) {refreshPending=true;return;}
+      render(info);
+      if(writing) notice.textContent=method==='PATCH'?(payload.after===null?'已删除这条摘要。':'已保存更正。'):
+        method==='DELETE'?'已清空记录，仍会保存新的摘要。':info.enabled?'已开启跨会话摘要。':'已关闭并清空摘要。';
     } catch (err) {
       if(key===epoch && op===seq) {
-        if (notice) {notice.textContent=err.message || '保存失败，请重试。';return;}
-        if(method==='PUT') toggle.checked=!payload.enabled;
-        id('study-list').textContent='未能确认记忆设置，请刷新后重试。';
+        if(!snapshot) id('study-list').textContent='';
+        id('study-state').textContent='请重新核对';
+        notice.textContent=method==='PATCH' && err.message ? err.message : '未能确认摘要状态，请重新打开管理面板。';
+        if(!book().open) ReadingRoom.profileMessage(notice.textContent,true);
       }
-    } finally { if(key===epoch&&op===seq)toggle.disabled=false; }
+    } finally {
+      if(key===epoch&&op===seq) {
+        writing=false;controls();
+        if(refreshPending && !editing()) study();
+      }
+    }
+  }
+  function clearStudy(){
+    epoch++;active='';writing=refreshPending=false;
+    book().close();id('study-notice').textContent='';render(null);
   }
   window.PaegPractice={
-    clear(){epoch++;active='';render({});id('study-toggle').disabled=false;},
+    clear:clearStudy,
     profile(uid,p) {
-      active=uid;epoch++;
+      if(active!==uid) clearStudy();
+      active=uid;
       if(p.grade_level && id('grade-select').querySelector('option[value="'+CSS.escape(p.grade_level)+'"]'))
         id('grade-select').value=p.grade_level;
       refreshSubjectOptions();
@@ -128,7 +171,7 @@
       if(!bubble || !result.model || !bubble.isConnected) return;
       const meta=document.createElement('details'),title=document.createElement('summary');
       meta.className='study-sources';
-      title.textContent=result.model+' · 查看本轮依据';
+      title.textContent='本轮教学依据 · '+result.model;
       meta.append(title);
       meta.addEventListener('toggle',()=>{
         if (meta.open) meta.scrollIntoView({block:'nearest'});
@@ -191,10 +234,20 @@
       id('question-input').dispatchEvent(new Event('input'));
       id('question-input').focus();
     };
-    id('study-toggle').onchange=()=>{
-      const enabled=id('study-toggle').checked;
+    id('study-manage').onclick=()=>{
+      book().showModal();study();
+    };
+    id('study-close').onclick=()=>book().close();
+    book().onclose=()=>{
+      id('study-find').value='';
+      render(snapshot);
+      if(refreshPending) study();
+    };
+    id('study-find').oninput=()=>render(snapshot);
+    for (const input of switches()) input.onchange=()=>{
+      const enabled=input.checked;
       if(!enabled && !confirm('关闭后将清除所有跨会话学习摘要。确认关闭吗？')) {
-        id('study-toggle').checked=true;return;
+        controls();return;
       }
       study('PUT',{enabled});
     };

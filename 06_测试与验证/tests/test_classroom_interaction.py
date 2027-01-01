@@ -41,6 +41,7 @@ class ClassroomInteraction(unittest.TestCase):
                     language_control={} if method else dict(checked=True, revised=True, protected=True),
                     prompt_layers=["intent", "teaching_language"], inference_calls=3)
                 content = "先写出学习目标。" if method else "Hier, je suis allé au marché."
+                content = getattr(self, "content", content)
                 return route.fulfill(content_type="text/event-stream", body=rr.frame(
                     "presentation", {"content": content}) + rr.frame("done", done))
             return serve(route)
@@ -61,15 +62,11 @@ class ClassroomInteraction(unittest.TestCase):
         p = self.load(False)
         source = "Hier, j’ai allé au marché. Où est l’école ?"
         p.fill("#question-input", source)
-        p.click("#rr-language")
-        self.assertEqual(p.input_value("[name=sample]"), source)
-        p.keyboard.press("Escape")
-        self.assertEqual(p.input_value("#question-input"), source)
-        p.click("#rr-language")
-        p.fill("[name=level]", "A1")
-        p.click("#rr-request [type=submit]")
+        p.select_option("#subject-select", "french")
+        self.assertEqual(p.locator("#rr-language,#rr-language-fields").count(), 0)
+        self.assertIn("法语",p.get_attribute("#question-input", "placeholder"))
         draft = p.input_value("#question-input")
-        self.assertTrue(all(t in draft for t in ["A1", "法语", source]))
+        self.assertEqual(draft, source)
         self.assertFalse(self.fixture.turns)
         p.click("#ask-btn")
         p.fill("#auth-identifier", "student15")
@@ -84,13 +81,114 @@ class ClassroomInteraction(unittest.TestCase):
         self.assertTrue(all(s in receipt for s in ("语言练习", "已校阅并修订", "已保护", "没有保存摘要的回执")))
         self.assertNotIn("已保存本次摘要", receipt)
         self.assertEqual(self.fixture.turns[0]["concept"], draft)
-        self.assertEqual(self.fixture.turns[0]["subject"], "general")
+        self.assertEqual(self.fixture.turns[0]["subject"], "french")
         self.assertEqual(p.inner_text(".md-content"), "Hier, je suis allé au marché.")
         self.assertFalse(p.locator('[title="朗读此回复"]').is_visible())
         p.click("#user-btn")
         p.wait_for_selector("html[data-account=guest]")
         self.assertEqual(p.locator("#rr-index li").count(), 0)
         self.assertNotIn(source, p.inner_text("body"))
+
+    def test_language_is_an_ordinary_subject(self):
+        p = self.load()
+        p.wait_for_selector("#study-toggle:enabled")
+        for key, label in (("german", "德语"), ("japanese", "日语"), ("english", "英语"), ("french", "法语")):
+            p.select_option("#subject-select",key)
+            self.assertEqual(p.inner_text("#rr-kicker"),label)
+            self.assertEqual(p.input_value("#question-input"),"")
+            self.assertFalse(p.locator("#rr-request").is_visible())
+        p.select_option("#grade-select", "undergraduate")
+        self.assertEqual(p.input_value("#subject-select"),"french")
+        for i, text in enumerate(("Une baguette, s’il vous plaît.", "Et deux croissants !"),1):
+            self.fixture.send(text)
+            p.wait_for_selector(f":nth-match(.study-sources, {i})")
+            self.assertEqual(self.fixture.turns[-1]["subject"], "french")
+            self.assertEqual(self.fixture.turns[-1]["concept"], text)
+        p.select_option("#grade-select","high_school")
+        p.select_option("#subject-select","physics")
+        self.fixture.send("为什么会出现暗纹？")
+        self.assertEqual(self.fixture.turns[-1]["subject"], "physics")
+        p.once("dialog", lambda dialog: dialog.accept())
+        p.click("#new-lesson")
+        self.assertEqual(p.input_value("#subject-select"), "")
+        self.assertFalse(p.locator("#opening").evaluate("el=>el.hasAttribute('data-subject')"))
+
+    def test_study_book(self):
+        p = self.load()
+        p.wait_for_selector("#study-toggle:enabled")
+        state = {"enabled":False, "notes":[]}
+        notes = [dict(subject="french",id=2,at=1700000123,note="复合过去时"),
+                 dict(subject="physics",id=1,at=1700000100,note="明暗条纹")]
+        def study(route):
+            request = route.request
+            if request.method != "GET":
+                data = request.post_data_json
+                self.assertEqual(data["learner_id"], self.fixture.uid)
+                if request.method == "PUT":
+                    state.update(enabled=data["enabled"], notes=notes.copy() if data["enabled"] else [])
+                elif request.method == "PATCH":
+                    row = next(x for x in state["notes"] if x["id"]==data["noteId"])
+                    self.assertEqual((row["at"],row["note"]), (data["at"],data["before"]))
+                    if data["after"] is None and data["confirm"]:
+                        state["notes"].remove(row)
+                    else:
+                        row["note"] = data["after"]
+                elif request.method == "DELETE" and data["confirm"]:
+                    state["notes"]=[]
+            route.fulfill(json=state)
+        p.route("**/api/study",study)
+        p.click("#study-toggle")
+        p.wait_for_selector('#study-state:text("2 条")')
+        p.click("#study-manage")
+        self.assertTrue(p.is_checked("#study-consent"))
+        p.fill("#study-find", "法语")
+        self.assertEqual(p.locator("#study-list article").count(),1)
+        p.click(".study-actions button:text('更正')")
+        p.fill("#study-list textarea","过去分词与主语的配合")
+        p.click(".study-actions button:text('保存')")
+        p.wait_for_selector("#study-list p:text('过去分词')")
+        p.once("dialog", lambda d:d.accept())
+        p.click(".study-actions button:text('删除此条')")
+        p.wait_for_selector("#study-list:text('没有找到')")
+        p.fill("#study-find","")
+        self.assertIn("明暗条纹", p.inner_text("#study-list"))
+        p.once("dialog", lambda d:d.dismiss())
+        p.click("#study-consent")
+        self.assertTrue(p.is_checked("#study-consent"))
+        p.once("dialog", lambda d:d.accept())
+        p.click("#study-clear")
+        p.wait_for_selector("#study-list:text('完成教学对话')")
+        p.keyboard.press("Escape")
+        self.assertTrue(p.is_checked("#study-toggle"))
+        self.assertEqual(p.inner_text("#study-state"),"已开启 · 0 条")
+        p.set_viewport_size(dict(width=320,height=568))
+        p.click("#profile-menu")
+        p.click("#study-manage")
+        self.assertTrue(p.locator("#study-book").evaluate("x=>x.scrollWidth<=x.clientWidth"))
+        p.once("dialog", lambda d:d.accept())
+        p.click("#study-consent")
+        p.wait_for_selector("#study-list:text('当前未开启')")
+        p.click("#study-close")
+        self.assertFalse(p.is_checked("#study-toggle"))
+
+    def test_math_inside_punctuation_in_stream_and_history(self):
+        self.content = (r"**暗纹条件**（$N$ 为偶数，$N = 2k$，$k = \pm1, \pm2, \dots$）：" + "\n\n"
+                        r"$$a\sin\theta=k\lambda$$" + "\n\n"
+                        r"**明纹条件**($N$ 为奇数，$N = 2k+1$，$k = \pm1, \pm2, \dots$)" + "\n\n"
+                        r"\[a\sin\theta=(k+\tfrac12)\lambda\]" + "\n\n"
+                        r"\(x_1 < x_2\)，`$abc$`，arrivé(e) (est-ce) [资料](https://example.org/a-b)")
+        p = self.load()
+        self.fixture.send("暗纹与明纹")
+        p.wait_for_selector(".study-sources")
+        p.evaluate("s=>{addMsg('paeg',s)}",self.content)
+        for block in p.locator(".msg.paeg .md-content").all():
+            self.assertEqual(block.locator(".katex-error").count(),0)
+            self.assertEqual(block.locator(".katex").count(),9)
+            self.assertEqual(block.locator("code").inner_text(),"$abc$")
+            self.assertIn("arrivé(e) (est-ce)",block.inner_text())
+            self.assertEqual(block.locator("a").get_attribute("href"),"https://example.org/a-b")
+        self.assertEqual(p.locator(".msg.paeg .md-content").count(),2)
+        self.assertEqual(p.evaluate("lessonMath('暗纹条件N$ 为偶数，$N=2k$')"), "暗纹条件$N$ 为偶数，$N=2k$")
 
     def test_keyboard_planning_and_fresh_session(self):
         p = self.load()
@@ -151,7 +249,7 @@ class ClassroomInteraction(unittest.TestCase):
             p.set_viewport_size(dict(width=width,height=height))
             with self.subTest(width=width):
                 self.assertTrue(p.evaluate("document.body.scrollWidth<=innerWidth"))
-                for s in ("#rr-language","#rr-plan","#ask-btn","#new-lesson","#enter-studio",
+                for s in ("#subject-select","#rr-plan","#ask-btn","#new-lesson","#enter-studio",
                           "#user-btn","#windy-entry","#profile-entry"):
                     self.assertTrue(p.locator(s).is_visible(), s)
                     r = p.locator(s).bounding_box()

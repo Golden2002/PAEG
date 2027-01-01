@@ -108,7 +108,15 @@ const ReadingRoom = (() => {
       <g opacity=".45" stroke-width=".8"><path stroke-dasharray="3 4" d="M18 244h290M28 259V15"/>
       <path d="M21 34h14M28 27v14M280 244h14M287 237v14"/></g>`;
     let figure;
-    if (subject === 'biology') {
+    if (subject === 'book') {
+      const leaves = lines(17, i => `<path d="M49 ${72+i*8}q56 -12 121 18q65 -30 121 -18"/>`);
+      figure = `<g transform="rotate(-9 170 150)">
+        <path d="M23 73q72 -22 147 17q75 -39 147 -17v161q-72 -21 -147 13q-75 -34 -147 -13Z" stroke-width="2" fill="var(--ink-wash)"/>
+        <path d="M37 56q67 -20 133 16q66 -36 133 -16v162q-67 -19 -133 15q-66 -34 -133 -15Z" fill="var(--surface)" stroke-width="1.6"/>
+        <g stroke-width=".85">${leaves}</g>
+        <path d="M170 72v161M25 238q65 -20 145 15q80 -35 145 -15" stroke-width="1.5"/>
+        <path d="M225 51v94l10 -11l10 8V47Z" fill="var(--clay)" stroke="none"/></g>`;
+    } else if (subject === 'biology') {
       function vein(i) {
         const t = i / 112;
         const a = (t - .5) * 2.81;
@@ -140,6 +148,25 @@ const ReadingRoom = (() => {
     }
     return `<svg viewBox="0 0 340 290" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${sun}${figure}</svg>`;
   }
+  const greetings = {
+    french: 'Bonjour ! Comment allez-vous ?',
+    english: 'What did you do yesterday?',
+    college_english: 'What did you do yesterday?',
+    japanese: 'こんにちは。今日は何をしましたか。',
+    german: 'Guten Tag! Wie geht es Ihnen?'
+  };
+  function selectedExample() {
+    const key = subjectSelect.value;
+    if (!key || currentMode !== 'teach' || window.PAEG_PREVIEW) return null;
+    const subject = SUBJECT_LABELS[key] || subjectSelect.selectedOptions[0].text;
+    const greeting = greetings[key];
+    if (greeting) return [subject, greeting,
+      '你可以直接对话，也可以写下自己的句子，请老师解释语法或帮你修改。',
+      greeting, 'book'];
+    const sample = topics.find(t => t[0] === key);
+    if (sample) return [subject + '　/　' + sample[1],sample[2],sample[3],sample[2] + '\n' + sample[3],key];
+    return [subject,'你想从哪里开始？','可以提出一个问题，也可以写下你对某个概念的理解。','请先问我一个问题，了解我的' + subject + '基础。','book'];
+  }
   let page = 0;
   const topicButtons = topics.map(([subject, topic], i) => {
     const pick = () => {
@@ -152,6 +179,10 @@ const ReadingRoom = (() => {
         return;
       }
       page = i;
+      if (selectedExample()) {
+        subjectSelect.value = '';
+        subjectSelect.dispatchEvent(new Event('change'));
+      }
       changeMode();
     };
     const dot = button(String(i+1).padStart(2, '0'), pick);
@@ -163,18 +194,21 @@ const ReadingRoom = (() => {
     return [dot, item];
   });
   function setPrompt(i) {
-    const [subject, topic, title, clue] = topics[i];
-    const value = modes[currentMode]?.[3] || topic + ' · ' + title + '\n' + clue;
+    const [subject, topic, title, clue] = topics[i ?? page];
+    const selected = i === null && selectedExample();
+    const value = selected?.[3] || modes[currentMode]?.[3] || topic + ' · ' + title + '\n' + clue;
     if (questionInput.value.trim() && !confirm('将输入框里的草稿替换为示例问题？')) return;
-    if (currentMode === 'teach') {
+    if (!selected && currentMode === 'teach') {
       subjectSelect.value = subject;
       subjectSelect.dispatchEvent(new Event('change'));
     }
     fill(value);
     return true;
   }
-  function changeMode() {
-    const mode = modes[currentMode];
+  function renderOpening() {
+    const selected = selectedExample();
+    const mode = selected || modes[currentMode];
+    opening.toggleAttribute('data-subject',!!selected);
     const [subject, topic, title, clue] = topics[page];
     root.dataset.mode = currentMode;
     chatWin.setAttribute('role','tabpanel');
@@ -184,9 +218,12 @@ const ReadingRoom = (() => {
     byId('rr-context').textContent = mode?.[2] || clue;
     byId('rr-name').textContent = 'Émile Novis';
     byId('rr-start').firstChild.data = mode ? '写入示例 ' : '使用这个问题 ';
-    byId('rr-drawing').innerHTML = plate(mode ? 'biology' : subject);
+    byId('rr-drawing').innerHTML = plate(selected?.[4] || (mode ? 'biology' : subject));
     byId('rr-count').textContent = '选读';
     topicButtons.forEach((pair, i) => pair.forEach(b => b.setAttribute('aria-current', String(i === page))));
+  }
+  function changeMode() {
+    renderOpening();
     document.querySelectorAll('.mode-btn').forEach(b => b.tabIndex = b.dataset.mode === currentMode ? 0 : -1);
     setResourcesMode(false);
     setDeepThink(false);
@@ -196,7 +233,7 @@ const ReadingRoom = (() => {
     tab.id = 'rr-mode-' + tab.dataset.mode;
     tab.setAttribute('aria-controls','chat-window');
   }
-  byId('rr-start').onclick = () => setPrompt(page);
+  byId('rr-start').onclick = () => setPrompt(null);
   byId('rr-next').onclick = () => { page = (page + 1) % topics.length; changeMode(); };
   document.querySelector('.mode-switch').addEventListener('keydown', e => {
     if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
@@ -230,14 +267,10 @@ const ReadingRoom = (() => {
   const request = byId('rr-request');
   const task = byId('rr-request-form');
   const entry = task.elements;
-  function compose(language) {
+  byId('rr-plan').onclick = () => {
     task.reset();
-    for (const field of [entry.language, entry.sample, entry.goal]) field.setCustomValidity('');
-    byId('rr-request-title').textContent = language ? '语言练习' : '学习规划';
-    const a = byId('rr-language-fields'), b = byId('rr-plan-fields');
-    a.hidden = a.disabled = !language;
-    b.hidden = b.disabled = language;
-    const field = language ? entry.sample : entry.goal;
+    const field = entry.goal;
+    field.setCustomValidity('');
     if (questionInput.value.length > field.maxLength) {
       questionInput.setCustomValidity('原草稿较长。请保留原文直接提问，或精简后再使用此工具。');
       questionInput.reportValidity();
@@ -247,33 +280,20 @@ const ReadingRoom = (() => {
     field.value = questionInput.value;
     request.showModal();
     field.focus();
-  }
-  byId('rr-language').onclick = () => compose(true);
-  byId('rr-plan').onclick = () => compose(false);
+  };
   request.onclose = () => task.reset();
   task.oninput = e => e.target.setCustomValidity('');
   task.onsubmit = e => {
     e.preventDefault();
-    const lang = !byId('rr-language-fields').disabled;
-    for (const field of lang ? [entry.language, entry.sample] : [entry.goal]) {
-      if (!field.value.trim()) {
-        field.setCustomValidity('请填写具体内容。');
-        field.reportValidity();
-        return;
-      }
+    if (!entry.goal.value.trim()) {
+      entry.goal.setCustomValidity('请填写具体的学习目标。');
+      entry.goal.reportValidity();
+      return;
     }
-    const level = entry.level.value.trim(), base = entry.baseline.value.trim(), time = entry.budget.value.trim();
-    const draft = lang
-      ? ['我想练习' + entry.language.value.trim() + '。', level && '目前的水平为' + level + '。',
-         entry.practice.value, entry.sample.value.trim()]
-      : ['请帮我制订学习计划。', entry.goal.value.trim(), base && '我的基础是' + base,
-         time && '可用时间及限制为' + time, '请安排第一步和复习时间，并说明如何检查学习效果。'];
+    const base = entry.baseline.value.trim(), time = entry.budget.value.trim();
+    const draft = ['请帮我制订学习计划。', entry.goal.value.trim(), base && '我的基础是' + base,
+       time && '可用时间及限制为' + time, '请安排第一步和复习时间，并说明如何检查学习效果。'];
     request.close();
-    if (lang && currentMode !== 'teach') document.querySelector('[data-mode="teach"].mode-btn').click();
-    // A new task may cross subjects. Leave detection to the kernel instead
-    // of sending an old example's subject or a stale subfield.
-    subjectSelect.value = '';
-    subjectSelect.dispatchEvent(new Event('change'));
     fill(draft.filter(Boolean).join('\n'));
   };
   const mobile = matchMedia('(max-width: 850px)');
@@ -334,7 +354,11 @@ const ReadingRoom = (() => {
   function canSignIn() {
     return ['full', 'guest'].includes(root.dataset.account);
   }
+  let messageTimeout;
   function profileMessage(message, failed = false) {
+    clearTimeout(messageTimeout);
+    if (message && !failed && !message.endsWith('…'))
+      messageTimeout = setTimeout(() => profileMessage(''), 3600);
     byId('profile-status').textContent = message;
     byId('profile-status').classList.toggle('err', failed);
   }
@@ -459,6 +483,7 @@ const ReadingRoom = (() => {
       refreshSubfields();
       if (currentMode === 'teach') questionInput.placeholder = window.PAEG_PREVIEW
         ? '试问“细胞呼吸”或从体验课题中选择…' : '请写下你的问题、猜想或推理过程。';
+      subjectHint();
     }
   }
   byId('end-interaction').onclick = () => {
@@ -704,6 +729,7 @@ const ReadingRoom = (() => {
     chatWin.replaceChildren(opening);
     if (window.PAEG_EDGE) {
       subjectSelect.value = '';
+      STATE.subject = '';
       refreshSubfields();
     }
     STATE.lastConcept = '';
@@ -713,7 +739,7 @@ const ReadingRoom = (() => {
       if (window.PAEG_EDGE) {
         grade.value = 'high_school';
         refreshSubjectOptions();
-        byId('study-options').querySelector('details').open = false;
+        byId('study-book').close();
       }
       if (workbench.open) workbench.close();
       clearPending();
@@ -731,5 +757,5 @@ const ReadingRoom = (() => {
   }
   changeMode();
   return {canEditProfile, canSignIn, profileMessage, clearProfile, populateProfile, setSession,
-    changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
+    renderOpening, changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
 })();

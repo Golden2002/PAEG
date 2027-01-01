@@ -40,7 +40,8 @@ function renderMath(el) {
           { left: '\\(', right: '\\)', display: false },
           { left: '\\[', right: '\\]', display: true }
         ],
-        throwOnError: false,   // 渲染失败显示原始 LaTeX，不崩溃
+        throwOnError: false, errorColor: 'inherit', trust: false,
+        ignoredClasses: ['katex', 'katex-error'],
         ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
       });
     } catch (e) {}
@@ -49,8 +50,6 @@ function renderMath(el) {
 </script>
 <script>
 // v0.19.5：marked 公式保护扩展——$...$ / $$...$$ / \(...\) / \[...\] 原样保留给 MathJax。
-// 参考 marked 官方 extension 模式 + MathJax 集成最佳实践：
-//   marked.parse → innerHTML → MathJax.typesetPromise
 (function () {
   if (typeof marked === 'undefined' || !marked.use) return;
   try {
@@ -61,7 +60,7 @@ function renderMath(el) {
           name: 'mathInline',
           level: 'inline',
           start(src) {
-            const m = src.match(/\\\(|\$\$|\$(?!\$)/);
+            const m = src.match(/\\[([]|\$/);
             return m ? m.index : undefined;
           },
           tokenizer(src) {
@@ -73,8 +72,8 @@ function renderMath(el) {
             return undefined;
           },
           renderer(token) {
-            // 原样输出（含 $ 分隔符），MathJax 从文本节点识别
-            return token.text;
+            // Preserve TeX as text until KaTeX runs after HTML sanitization.
+            return token.text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
           }
         }
       ]
@@ -1236,8 +1235,6 @@ body {
   padding: 6px 0; list-style: none; display: flex; align-items: center; gap: 4px;
 }
 .vocab-card__accessories summary::-webkit-details-marker { display: none; }
-.vocab-card__accessories summary::before { content: '▸'; transition: transform .15s ease; display: inline-block; }
-.vocab-card__accessories[open] summary::before { transform: rotate(90deg); }
 .vocab-card__acc-list { list-style: none; margin: 4px 0 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
 .vocab-card__acc-list a {
   display: inline-flex; align-items: center; gap: 6px;
@@ -1261,7 +1258,6 @@ body {
   .vocab-card__title { font-size: 19px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .vocab-card__accessories summary::before { transition: none; }
 }
 
 /* ─── v0.x：资料检索（需求C）─── */
@@ -1781,17 +1777,19 @@ body {
         <button id="delete-account" class="rr-text" type="button">删除体验账号</button>
       </div>
       <section id="study-options" aria-label="跨会话学习摘要">
-        <label><input id="study-toggle" type="checkbox" disabled> 记住跨会话学习摘要</label>
-        <details><summary>查看与管理</summary>
-          <p>用于学科教学与学习方法。开启后，模型会概括疑问、修正和待验证的问题。最近 30 天最多保留 12 条，每轮参考至多 3 条。摘要可能有误，不计为成绩。关闭开关即清空。</p>
-          <div id="study-list" aria-live="polite"></div>
-          <button type="button" class="rr-text" id="study-clear" hidden>清空学习摘要</button>
-        </details>
+        <label class="memory-switch" for="study-toggle">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h13v18H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM4 19a2 2 0 0 1 2-2h13M9 3v8l2.5-2 2.5 2V3"/></svg>
+          <span>跨会话学习摘要</span>
+          <input id="study-toggle" type="checkbox" role="switch" aria-label="记住跨会话学习摘要" disabled>
+        </label>
+        <button type="button" id="study-manage" aria-haspopup="dialog" aria-controls="study-book">
+          <span id="study-state" role="status">正在读取</span><span>管理摘要 <span aria-hidden="true">→</span></span>
+        </button>
       </section>
       <section id="practice-options" aria-label="跨课练习建议">
-        <label><input id="practice-remember" type="checkbox"> 记住下次练习建议</label>
+        <label class="memory-switch">记住下次练习建议<input id="practice-remember" type="checkbox" role="switch"></label>
         <div id="practice-list" aria-live="polite"></div>
-        <details><summary>会保存什么？</summary>开启后每课只保留最近的复习或迁移建议和时间，最多 30 天。关闭时清空。不会把原话、选择或分数写入这份记录。输入“完整讲解”可跳过建议。</details>
+        <details><summary>练习记录的保存方式</summary>开启后每课只保留最近的复习或迁移建议和时间，最多 30 天。关闭时清空。不会把原话、选择或分数写入这份记录。输入“完整讲解”可跳过建议。</details>
         <button type="button" class="rr-text" id="practice-remove" hidden>清空练习建议</button>
       </section>
       <div id="profile-status" role="status" aria-live="polite"></div>
@@ -1968,8 +1966,6 @@ body {
         <img class="upload-btn-icon" src="assets/icons/mic.svg" alt="语音" />
       </button>
       <div id="rr-task-tools" aria-label="拟写学习请求" role="group">
-        <button id="rr-language" type="button" aria-haspopup="dialog" class="rr-text">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 5h12M8 2v3m3 0Q10 13 3 16M5 9q2 4 6 6m1 6 5-13 5 13m-8-5h6"/></svg>语言练习</button>
         <button id="rr-plan" type="button" aria-haspopup="dialog" class="rr-text">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v16H3zM3 10h18M8 3v4m8-4v4M7 15l3 3 6-6"/></svg>学习规划</button>
       </div>
@@ -1986,6 +1982,26 @@ body {
 
   </section>
 </main>
+<dialog id="study-book" class="rr-dialog" aria-labelledby="study-title">
+  <div class="study-head">
+    <div><p>学生个人画像</p><h2 id="study-title">学习摘要</h2></div>
+    <button type="button" id="study-close" aria-label="关闭学习摘要" autofocus><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg></button>
+  </div>
+  <div class="study-page">
+    <label class="memory-switch" for="study-consent">记住跨会话学习摘要<input id="study-consent" type="checkbox" role="switch" disabled></label>
+    <p class="study-intro">开启后，系统会概括你在学科教学和学习方法对话中的疑问、修正与待验证的判断，供后续教学参考。摘要可能有误，你可以更正或删除。摘要不计入成绩。</p>
+    <dl class="study-limits">
+      <div><dt>保留期限</dt><dd>30 <small>天</small></dd></div>
+      <div><dt>最多保存</dt><dd>12 <small>条</small></dd></div>
+      <div><dt>每轮最多参考</dt><dd>3 <small>条</small></dd></div>
+    </dl>
+    <div class="study-index"><h3 id="study-total">我的摘要</h3><button type="button" id="study-clear" hidden>清空记录</button></div>
+    <input id="study-find" type="search" aria-label="搜索已保存的摘要" placeholder="搜索学科或摘要内容" hidden>
+    <div id="study-list" aria-live="polite"></div>
+    <p id="study-notice" role="status"></p>
+  </div>
+  <div class="study-foot">关闭跨会话摘要后，系统会清空已保存的记录。</div>
+</dialog>
 <dialog id="account-deletion" class="rr-dialog rr-sheet" aria-labelledby="delete-heading">
   <h2 id="delete-heading">确定删除这个体验账号？</h2>
   <p>删除后账号、已保存的个人画像和问卷都无法恢复。此操作不会删除浏览器内的教师工作台数据。</p>
@@ -2028,20 +2044,9 @@ body {
 <dialog id="rr-request" class="rr-dialog rr-sheet" aria-labelledby="rr-request-title">
   <form id="rr-request-form">
     <div class="rr-row">
-      <h2 id="rr-request-title"></h2>
+      <h2 id="rr-request-title">学习规划</h2>
       <button type="button" class="rr-text" data-dismiss>取消</button>
     </div>
-    <fieldset id="rr-language-fields">
-      <label>练习语言<input name="language" value="法语" maxlength="40" required></label>
-      <label>目前水平（选填）<input name="level" maxlength="100" placeholder="例如，刚开始学习，或 CEFR A2"></label>
-      <label>练习方式<select name="practice">
-        <option value="请指出最影响理解的一处错误，保留原句，先让我自己尝试修正。">修改句子</option>
-        <option value="请与我进行情境对话。每次只说一句，等我回答后再继续。">情境对话</option>
-        <option value="请比较原文与译文，解释两种语言在语义和语气上的差别。">翻译辨析</option>
-        <option value="请围绕我读到的段落提出一个问题，让我用原文举证。">阅读理解</option>
-      </select></label>
-      <label>原文、译文或对话场景<textarea name="sample" maxlength="3400" rows="4" placeholder="例如，Hier, j’ai allé au marché." required></textarea></label>
-    </fieldset>
     <fieldset id="rr-plan-fields">
       <label>学习目标<textarea name="goal" rows="3" maxlength="2400" required placeholder="例如，六周后能用法语在餐厅点餐。"></textarea></label>
       <label>已有基础（选填）<input name="baseline" maxlength="400" placeholder="已经能听懂简单的问候语。"></label>
@@ -2243,7 +2248,19 @@ function getAvailableSubjects(grade) {
       });
     }
   }
+  // Explicit language choices survive an incomplete tree or grade change.
+  for (const key of ['french','german','japanese',grade==='undergraduate' ? 'college_english' : 'english'])
+    subjects[key] ||= SUBJECT_LABELS[key];
   return subjects;
+}
+const languageSubjects = new Set(['english','college_english','french','german','japanese']);
+function subjectHint() {
+  if (document.documentElement.dataset.mode !== 'teach' || window.PAEG_PREVIEW || STATE.checkpoint) return;
+  if (typeof ReadingRoom !== 'undefined' && !chatWin.querySelector('.msg')) ReadingRoom.renderOpening();
+  const key = document.getElementById('subject-select').value;
+  questionInput.placeholder = languageSubjects.has(key)
+    ? '直接用' + SUBJECT_LABELS[key].replace('大学','') + '对话，或用中文提问。'
+    : '请写下你的问题、猜想或推理过程。';
 }
 
 function matchesGrade(minGrade, grade) {
@@ -2267,23 +2284,29 @@ function refreshSubjectOptions() {
   // 首项"不限"
   const optAll = document.createElement('option');
   optAll.value = '';
-  optAll.textContent = '不限';
+  optAll.textContent = '自动识别学科';
   sel.appendChild(optAll);
   // 按学段过滤的学科
   const subjects = getAvailableSubjects(grade);
-  Object.keys(subjects).forEach(k => {
-    const opt = document.createElement('option');
-    opt.value = k;
-    opt.textContent = subjects[k];
-    sel.appendChild(opt);
-  });
+  const languages = document.createElement('optgroup');
+  languages.label = '外语';
+  const other = document.createElement('optgroup');
+  other.label = '其他学科';
+  for (const [key, name] of Object.entries(subjects)) {
+    const group = languageSubjects.has(key) ? languages : other;
+    group.append(new Option(name, key));
+  }
+  sel.append(languages, other);
   // 恢复或默认选择
   if ([...sel.options].some(o => o.value === current)) sel.value = current;
-  else if (sel.options.length) sel.value = '';
+  else if (['english','college_english'].includes(current))
+    sel.value = grade==='undergraduate' ? 'college_english' : 'english';
+  else sel.value = '';
 
   // 刷新后联动刷新二级学科
   refreshSubfields();
   if (typeof STATE !== 'undefined') STATE.subject = sel.value;
+  subjectHint();
 }
 
 // 按 (grade, subject) 级联刷新二级学科
@@ -2315,7 +2338,7 @@ function refreshSubfields() {
     sel.disabled = true;
     sel.title = grade && subject ? '本学段与一级学科下暂无二级细分' : '请先选择学段与一级学科';
   } else {
-    optAll.textContent = '不限';
+    optAll.textContent = '自动识别学科';
     sel.disabled = false;
     sel.title = '三级学科';
   }
@@ -2374,6 +2397,7 @@ const subfieldSelect = document.getElementById('subfield-select');
 subjectSelect.addEventListener('change', () => {
   refreshSubfields();         // 切一级学科→刷新二级学科
   if (typeof STATE !== 'undefined') STATE.subject = subjectSelect.value;
+  subjectHint();
 });
 
 // ─── 消息渲染 ───
@@ -2392,95 +2416,39 @@ function isFormulaLike(inner) {
   if (/\\[a-zA-Z]+/.test(s)) return true;
   // 特征3：数学函数调用形式 f(x) 且含变量/数字/运算符
   if (/^[a-zA-Zα-ωπ]\s*\([^()]*\)/.test(s) && /[+\-*/×÷0-9a-zA-Zα-ωπ]/.test(s)) return true;
+  // 保留外语复合词、斜杠备选词和词尾标记。
+  if (/^[A-Za-zÀ-ž]+(?:[-/][A-Za-zÀ-ž]+)+$/.test(s) && /[A-Za-zÀ-ž]{2}/.test(s)) return false;
   // 特征4：纯数学表达式（无汉字，含数字/希腊字母和运算符）
   if (!/[\u4e00-\u9fff]/.test(s) && /[0-9a-zA-Zα-ωπ]/.test(s) && /[+\-*/^=<>]/.test(s)) return true;
   // 特征5：单个数学变量（单字母或希腊字母）
   if (/^[a-zA-Zα-ωπ]$/.test(s)) return true;
   return false;
 }
-function fixBracketedFormulas(text) {
-  if (!text) return text;
-  let out = '';
-  let i = 0;
-  const len = text.length;
-  while (i < len) {
-    const ch = text[i];
-    // 跳过已存在的 $...$ 或 $$...$$（已被 MathJax 渲染，不二次处理）
-    if (ch === '$') {
-      // 判断是 $$ 还是 $
-      if (text[i + 1] === '$') {
-        // $$...$$ 块级公式
-        let j = i + 2;
-        while (j < len && !(text[j] === '$' && text[j + 1] === '$')) j++;
-        if (j < len) { out += text.slice(i, j + 2); i = j + 2; continue; }
-      } else {
-        // $...$ 行内公式
-        let j = i + 1;
-        let found = false;
-        while (j < len) {
-          if (text[j] === '$') { found = true; break; }
-          if (text[j] === '\n') break;
-          j++;
-        }
-        if (found) { out += text.slice(i, j + 1); i = j + 1; continue; }
-      }
-      out += ch; i++;
-      continue;
-    }
-    if (ch === '(' || ch === '（') {
-      // 找匹配右括号（支持一层嵌套）
-      let depth = 1, j = i + 1, inner = '';
-      while (j < len && depth > 0) {
-        if (text[j] === '(' || text[j] === '（') depth++;
-        else if (text[j] === ')' || text[j] === '）') depth--;
-        if (depth > 0) { inner += text[j]; j++; }
-      }
-      if (depth === 0 && isFormulaLike(inner) && inner.length <= 120) {
-        out += '$' + inner + '$';
-        i = j + 1;
-        continue;
-      }
-      out += ch; i++;
-    } else if (ch === '[') {
-      let j = i + 1, inner = '';
-      while (j < len && text[j] !== ']') { inner += text[j]; j++; }
-      if (j < len && isFormulaLike(inner) && inner.length <= 120) {
-        out += '$' + inner + '$';
-        i = j + 1;
-        continue;
-      }
-      out += ch; i++;
-    } else {
-      out += ch; i++;
-    }
+// Pair explicit delimiters first. Only infer a formula within one uninterrupted
+// piece of prose. A parenthesis around several inline formulas stays punctuation.
+function lessonMath(source) {
+  // 学生转贴的公式偶尔缺少第一个美元符。只处理单个变量紧接中文判断的情形。
+  const delimited = /(?<![a-zA-Z0-9$\\])[a-zA-Zα-ω]\$(?=[ \t]*为[奇偶]数)|`{3}[\s\S]*?`{3}|`+[^`\n]*`+|\\\$|\$\$(?:\\.|[^$\\])*\$\$|\\\[(?:\\.|[^\\])*?\\\]|\$(?!\$)(?:\\.|[^$\n\\])+\$|\\\((?:\\.|[^\\])*?\\\)/g;
+  const implicit = text => text.replace(/[(（]((?:[^()（）\n]|\([^()\n]{1,80}\)){1,120})[)）]|\[([^\]\n]{1,120})\](?!\()/g,
+    (whole, parens, brackets, offset, line) => {
+      const raw = parens || brackets;
+      if (/[$`]|\\[()[\]]|[\u3400-\u9fff]/.test(raw) || !isFormulaLike(raw)) return whole;
+      if (parens && /[A-Za-zÀ-ž]/.test(line[offset-1] || '') && /^[a-z]$/i.test(raw)) return whole;
+      if (line[offset-1] === '\\' || (parens && line[offset-1] === ']')) return whole;
+      return '$' + raw + '$';
+    });
+  let result = '', end = 0;
+  for (const match of String(source).matchAll(delimited)) {
+    result += implicit(source.slice(end, match.index));
+    const fence = /^`{3}math[ \t]*\n([\s\S]+?)`{3}$/i.exec(match[0]);
+    if (fence) {
+      const body = fence[1].trim().replace(/^\${1,2}([\s\S]+?)\${1,2}$/, '$1');
+      result += '\n\n$$' + body + '$$\n\n';
+    } else if (/^[a-zA-Zα-ω]\$$/.test(match[0])) result += '$' + match[0];
+    else result += match[0];
+    end = match.index + match[0].length;
   }
-  return out;
-}
-
-// v0.17.2：处理 ```math ... ``` 代码块（LLM 常用它包数学）。
-// 提取内容、清理错乱的 $ 分隔符、统一包成 $$...$$（MathJax 显示公式）。
-function fixMathCodeBlocks(text) {
-  if (!text) return text;
-  return text.replace(/```math\s*\n?([\s\S]*?)```/g, (m, inner) => {
-    let body = inner.trim();
-    if (!body) return m;
-    // 去掉混入的行内 $ 分隔符（错乱的），保留 LaTeX 命令和运算符
-    body = body.replace(/\$/g, '').trim();
-    // 如果本身已是 $$...$$ 包裹则保留
-    return '\n\n$$' + body + '$$\n\n';
-  });
-}
-
-// v0.19.1：最终公式消毒——处理不成对/错位的 $（LLM 偶发输出问题）
-function sanitizeFormulas(text) {
-  if (!text) return text;
-  // 计算 $ 总数，若为奇数，说明有未闭合的公式（多半是 LLM 少写了一个 $）
-  // 策略：不强行配对（可能误伤），只修复明显的 `$$` 后跟单个 `$` 的错位
-  // 1) `$$...$$$` → `$$...$$`（块级后多一个 $）
-  text = text.replace(/\$\$([\s\S]*?)\$\$\$/g, '$$$1$$');
-  // 2) `$...$$` → `$...$`（行内闭合符写成了两个）
-  text = text.replace(/(?<!\$)\$([^$\n]{1,120}?)\$\$/g, '$$1$');
-  return text;
+  return result + implicit(source.slice(end));
 }
 
 function addMsg(role, html, tone, intent, preHtml, localWidget = false) {
@@ -2492,16 +2460,7 @@ function addMsg(role, html, tone, intent, preHtml, localWidget = false) {
   let intentTag = '';
   if (intent && INTENT_LABELS[intent]) intentTag = `<span class="intent-tag">${INTENT_LABELS[intent]}</span>`;
   // v0.14：Markdown 渲染（PAEG 消息是 markdown 内容）
-  // v0.16：preHtml（如 step-tag）不进入 markdown 渲染，避免被转义
-  // v0.17：渲染前修复括号包住的公式（如 "函数 (f(x)=x^2)" → "函数 $f(x)=x^2$"）
-  // v0.17.2：修复 ```math 代码块
-  // v0.19.1：最终公式消毒
-  let fixed = String(html ?? '');
-  if (role === 'paeg') {
-    fixed = fixMathCodeBlocks(fixed);
-    fixed = fixBracketedFormulas(fixed);
-    fixed = sanitizeFormulas(fixed);
-  }
+  const fixed = role === 'paeg' ? lessonMath(String(html ?? '')) : String(html ?? '');
   let contentHtml;
   if (localWidget) contentHtml = String(html);
   else if (role === 'paeg' && typeof marked !== 'undefined') {
@@ -3308,7 +3267,7 @@ async function teach(question, subject, subtopic, followUp = false) {
           // （教学模式观感=非流式；chat 路径逐段 appendChild 正常，此处对齐）
           // v0.40.2 ⭐ 分片流式：每次分片到达即实时渲染（marked 开销可接受，60 字/片）
           const contentDiv = mainBubble.querySelector('.md-content');
-          const fixedText = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(allText)));
+          const fixedText = lessonMath(allText);
           contentDiv.innerHTML = typeof marked !== 'undefined'
             ? ReadingRoom.markdown(fixedText) : escapeHtml(allText);
           mainBubble._rawText = allText;
@@ -3383,12 +3342,12 @@ async function teach(question, subject, subtopic, followUp = false) {
           }
           // v0.27：消费 done 事件——自动维护学科/学段下拉
           try {
-            // subject_steered=true 时同步一级学科到 subject_steered_to
-            if (obj.subject_steered && obj.subject_steered_to) {
+            // 仅自动识别时接受服务端建议，保留学生手动选择的学科。
+            if (obj.subject_steered && obj.subject_steered_to && !subjectSelect.value) {
               if (SUBJECT_LABELS[obj.subject_steered_to] || (SUBJECT_TREE_API && SUBJECT_TREE_API.subjects && SUBJECT_TREE_API.subjects[obj.subject_steered_to])) {
                 if (subjectSelect.value !== obj.subject_steered_to) {
                   subjectSelect.value = obj.subject_steered_to;
-                  refreshSubfields();  // 联动刷新二级学科（不主动清，仅当二级不再有效时 refreshSubfields 内部会清）
+                  subjectSelect.dispatchEvent(new Event('change'));
                 }
               }
             } else if (obj.subject_detected) {
@@ -3417,7 +3376,7 @@ async function teach(question, subject, subtopic, followUp = false) {
     // 最终渲染（marked + 公式修复 + MathJax）
     if (mainBubble && allText) {
       const contentDiv = mainBubble.querySelector('.md-content');
-      const fixedText = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(allText)));
+      const fixedText = lessonMath(allText);
       contentDiv.innerHTML = typeof marked !== 'undefined'
         ? ReadingRoom.markdown(fixedText) : escapeHtml(allText);
       mainBubble._rawText = allText;
@@ -3476,7 +3435,7 @@ function renderStepBubble(bubble, text, idx) {
   if (!bubble) return;
   const contentDiv = bubble.querySelector('.md-content');
   const label = idx === 1 ? '先看一个问题' : (idx === 2 ? '讲给你听' : (idx >= 3 ? '深入一些' : ''));
-  const fixed = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(text)));
+  const fixed = lessonMath(text);
   contentDiv.innerHTML = `<div class="md-content">${
     typeof marked !== 'undefined' ? ReadingRoom.markdown(fixed) : escapeHtml(text)
   }</div>`;
@@ -3617,7 +3576,7 @@ async function generalChat(text) {
       .map(s => s.textContent).join('');
     if (textParts) {
       try {
-        const fixedText = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(textParts)));
+        const fixedText = lessonMath(textParts);
         // v1.2.26 ⭐ 保留检索徽章：重建前取出徽章 outerHTML，重建后放回顶部
         // （原 innerHTML 整体替换会把徽章清除——徽章与正文分属独立 DOM 块）
         const _badgeEl = bubbleBody.querySelector('.retrieval-badge');
@@ -3785,7 +3744,7 @@ function renderStudyPlan(plan, actions, subject) {
   // v0.68+ ⭐ 推荐学习资料附录（来自检索/Library 的 4 路结论）
   if (plan.resources && plan.resources.length) {
     html += `<details class="plan-resources" open style="margin-top:8px;border:1px solid var(--border);border-radius:8px;padding:8px 10px;">`;
-    html += `<summary style="cursor:pointer;font-weight:600;font-size:13px;">📚 推荐学习资料（${plan.resources.length} 路检索）</summary>`;
+    html += `<summary style="cursor:pointer;font-weight:600;font-size:13px;">推荐学习资料（${plan.resources.length} 路检索）</summary>`;
     (plan.resources || []).forEach(r => {
       html += `<div style="margin:6px 0;font-size:12px;">`;
       html += `<b>${escapeHtml(r.label || '')}</b>：`;
@@ -4138,9 +4097,15 @@ function applyLogin(result) {
   if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) {
     // Only a local sign-in from a guest may resume an unsent draft. Do not
     // restore it on a background session refresh, account switch or logout.
-    const guestDraft = window.PAEG_EDGE && document.documentElement.dataset.account === 'guest'
-      ? questionInput.value : '';
+    const guest = window.PAEG_EDGE && document.documentElement.dataset.account === 'guest';
+    const guestDraft = guest ? questionInput.value : '';
+    const selected = guest ? subjectSelect.value : '';
     ReadingRoom.setSession({accounts:true, learner_session:result.user_id, nickname:result.nickname});
+    if (selected) {
+      subjectSelect.value = selected;
+      if (!subjectSelect.value) subjectSelect.value = selected === 'college_english' ? 'english' : '';
+      subjectSelect.dispatchEvent(new Event('change'));
+    }
     if (guestDraft) {
       questionInput.value = guestDraft;
       questionInput.dispatchEvent(new Event('input'));
@@ -5317,6 +5282,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
          : (isMethod ? '问这门课该怎么学、怎么复习、怎么规划…'
             : (isKnowledge ? '查看我的知识库：输入关键词检索你收着的资料…'
                : (isAffection ? '难过、焦虑、迷茫……想说什么都可以' : '想聊什么都可以，我听着…'))));
+    subjectHint();
     // v0.x ⭐ 修复：聊天头部动态模式 tag——切换时更新（用户能直观看到当前模式）
     const _modeTag = document.getElementById('current-mode-tag');
     if (_modeTag) {
