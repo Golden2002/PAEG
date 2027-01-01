@@ -116,3 +116,32 @@ test('sync and stream use identical consent checks and strip proposed notes',asy
   }
   assert.doesNotMatch(await transform('completed',null),/study_note|复习/);
 });
+test('a single durable claim prevents double dispatch across transports and account sessions',async()=>{
+  let generated=0, quotas=0;
+  const claims=new Map();
+  ctx.fetch=async()=>{generated++;return Response.json({status:'completed'});};
+  const call=async(uid,now,path='/api/teach',token='turn-1')=>ctx.liveRequest({
+    path,method:'POST',user:{uid,answers:'{}'},data:{concept:'法语',attempt_token:token},
+    req:new Request('https://site.invalid'+path),session:'s'+now,now,
+    env:{PAEG_GATEWAY_KEY:'example'},tag:async(kind,text)=>kind+text,
+    stmt(sql,key,expiry,time){return {sql,first:async()=>{
+      if(sql.includes('consent'))return null;
+      if(sql.startsWith('SELECT 1'))return claims.get(key)>expiry?{hits:1}:null;
+      if(sql.includes('excluded.until_time')){
+        if(claims.get(key)>time)return null;
+        claims.set(key,expiry);
+      }
+      return {hits:1};
+    }}},
+    db:{batch:async()=>{quotas++;return [{results:[{hits:1}]},{results:[{hits:1}]}];}}
+  });
+  const results=await Promise.all([call('alice',1),call('alice',1)]);
+  assert.deepEqual(results.map(r=>r.status).sort(),[200,409]);
+  const prior=quotas;
+  assert.equal((await call('alice',2,'/api/teach/stream')).status,409);
+  assert.equal(quotas,prior);
+  assert.equal((await call('bob',2)).status,200);
+  assert.equal((await call('alice',86401)).status,200);
+  assert.equal((await call('alice',86403,'/api/teach','?bad')).status,400);
+  assert.equal(generated,3);
+});

@@ -84,6 +84,17 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   }
   if ((!material || path==='/api/lesson_prep/generate') && path!=='/api/teach/quiz/answer') {
     // Account, source and site-wide limits also apply to throwaway accounts.
+    // A single account-scoped claim covers sync, stream, multiple workers and
+    // a restarted model host. Neither the token nor the question enters D1.
+    let claim=null;
+    const duplicate=()=>fail('本轮问题已提交。请查看原会话，若需重新生成，请再次发送。',409);
+    if (teaching && data.attempt_token) {
+      if (typeof data.attempt_token!=='string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(data.attempt_token))
+        return fail('本轮请求标识无效。',400);
+      claim='turn:'+await tag('attempt',user.uid+'|'+data.attempt_token);
+      if (await stmt('SELECT 1 FROM inference_usage WHERE bucket=? AND until_time>?',claim,now).first())
+        return duplicate();
+    }
     const bucket=Math.floor((now+8*3600)/day);
     const increment=key=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
       bucket+':'+key,now+day);
@@ -92,6 +103,13 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     if (counts[0].results[0].hits>20 || counts[1].results[0].hits>60)
       return fail('今天的试用次数已用完，请明天继续。',429);
     if ((await increment('all').first()).hits>160) return fail('今天的站点试用额度已用完。',429);
+    if (claim) {
+      // The early read avoids charging sequential retries. This conditional
+      // insert is the concurrency boundary, before any upstream side effect.
+      const won=await stmt('INSERT INTO inference_usage(bucket,until_time,hits) VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET until_time=excluded.until_time WHERE until_time<=? RETURNING hits',
+        claim,now+day,now).first();
+      if (!won) return duplicate();
+    }
   }
   let upstream;
   try {

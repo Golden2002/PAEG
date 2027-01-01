@@ -151,6 +151,12 @@
       if (result.memory_saved===false) details.push('本次摘要未保存。');
       if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
       else if (result.memory_saved!==false) details.push('本轮没有保存摘要的回执。');
+      if (Array.isArray(result.warnings) && result.warnings.length) {
+        const tasks={prior_feedback:'前次作答分析',evaluator:'本轮评价',adapter:'教学调整',
+          reflection:'课后反思',history:'本轮对话记录',sources:'依据核对',summary:'学习摘要'};
+        const missing=[...new Set(result.warnings.map(k=>Object.hasOwn(tasks,k)?tasks[k]:'辅助处理'))];
+        details.push(missing.join('、')+'未完成。');
+      }
       const p=document.createElement('p');
       p.textContent=details.join('');meta.append(p);
       const activeLayers=(result.prompt_layers||[]).map(name=>layers[name]).filter(Boolean);
