@@ -70,6 +70,8 @@ def inspect_turn(label, answer, receipt, state, before):
             issues.append("核查速率单位是否完整")
     if label == "biology3" and before is not None and state["notes"] != before:
         issues.append("脱离上下文的困惑不应单独生成长期摘要")
+    if label in ("biology1","biology3") and re.search(r"13[+＋]4|4[+＋]13|17|十七", flat):
+        issues.append("需要学生尝试的步骤可能已被代做")
     if label == "biology1" and not state["notes"]:
         issues.append("初始叶片条件未留存")
     if label == "biology2" and re.search("你.{0,6}(已经掌握|完全理解|完全掌握)|17|十七", flat):

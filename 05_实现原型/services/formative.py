@@ -17,7 +17,7 @@ GUIDES = {
     "clarify": "无法还原原题。只用一个简短问题请对方补充最关键的题设，不猜原题、数值和结论。",
     "probe": "学生尚未说明依据。只问一个简短的开放问题，邀请其用自己的话表达关键关系。不要暗示结论、检验态度或给例子。",
     "bridge": "不要重复上一问。按学生偏好换一种直观表示，用熟悉的具体情境示范一个必要的先修步骤，"
-              "不替学生完成原题。只说这一步，至多一个短问题，合计不超过140字。",
+              "不要列出原题算式或得数。使用收支类比时区分余额与净变化。只说这一步，至多一个短问题，合计不超过140字。",
     "release": "先独立核对本轮理由和结论。只回应有证据的一处具体关系，若有错仅指出最先出错的一步，"
                "条件不足则指出不能判断的原因。最多100字，不提问、不追加练习、不再推导，不评价整体能力或掌握程度。",
 }
@@ -124,7 +124,17 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
     return Decision(kind, "release", last, "reduce_support" if reduced else "none")
 
 
-def issue(move, answer):
+def issue(move, answer, earlier_requests=()):
+    if move == "bridge" and earlier_requests:
+        # Allow a worked example with different data, never calculate on the
+        # original pair of quantities in the middle of handing back the turn.
+        number = r"\d+(?:\.\d+)?"
+        pairs = re.findall(f"({number})\\s*[＋+－−×÷*/-]\\s*({number})", answer)
+        for request in earlier_requests:
+            values = set(re.findall(number, request))
+            if any(a in values and b in values for a,b in pairs):
+                return "换一种方式说明一个先修关系，暂不代入原题数字或给出算式。"
+
     if move == "wait" and (len(answer)>24 or re.search(r"[？?：:\d=]|先看|试着|记得|注意|想想|可以先|想一想|提示是|考虑|不妨", answer)):
         return GUIDES[move]
     if move == "release" and (len(answer)>100 or re.search(r"[?？]|再试|练习|你已经|完全掌握|彻底理解|请你", answer)):

@@ -95,6 +95,7 @@ class Messages:
     # Ephemeral constraint, deliberately never written to the stage trace.
     schedule_days: tuple[str, ...] = ()
     reference_locators: tuple[str, ...] = ()
+    earlier_requests: tuple[str, ...] = ()
 
 
 def _text(value):
@@ -381,4 +382,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if live and "learner_memory" in data and "learner_memory" not in trace["truncated"]:
         public, _ = _public_references(ctx.memory)
         locators = tuple(item.get("locator", "") for item in json.loads(public or "[]"))
-    return Messages(system, user, trace, schedule_days, locators)
+    previous_requests = ()
+    if formative_move == "bridge" and not isolated:
+        previous_requests = tuple(item["content"] for item in ctx.history[-6:]
+                                  if isinstance(item, dict) and item.get("role") == "user"
+                                  and isinstance(item.get("content"), str))
+    return Messages(system, user, trace, schedule_days, locators, previous_requests)

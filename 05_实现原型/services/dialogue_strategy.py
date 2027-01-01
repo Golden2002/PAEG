@@ -87,3 +87,25 @@ def check_move(key, answer, question=""):
     if key == "one_change" and re.search(r"另外|除此之外|第二处|还有一处|顺便|还有一个错误|完整句子是", answer):
         return "只保留最切合本轮疑问的一处修改。"
     return ""
+
+
+def operation_choice(move, question):
+    """A one-step learner asks about the operation. Leave the arithmetic to them."""
+    return bool(move in ("step", "hint") and re.search(r"\d", question)
+                and re.search(r"(?:应该?|该|要不要|是否|需要|是不是|能不能|可以|到底|是用|用).{0,10}"
+                              r"(?:加上|减去|乘以|除以|相加|相减|相乘|相除|加法|减法|乘法|除法|加还是减|乘还是除)", question)
+                and not re.search(r"求出|算出|计算出|完整|直接|答案|给出|写出|是多少|等于多少|具体数值|算式", question))
+
+
+OPERATION_GUIDE = (
+    "学生正在判断运算方向，希望一次只理解一步。只说明一个量的含义或收支关系，用文字回应其疑问。"
+    "让学生自己选择或完成运算。不要写等式、报出新的数字、说出最终结果或接着演算。"
+    "如果采用收支类比，区分余额与余额的变化量。"
+)
+
+
+def computed_for_student(question, answer):
+    def numbers(value):
+        return set(re.findall(r"\d+(?:\.\d+)?", value))
+    return bool(numbers(answer) - numbers(question)
+                or re.search(r"[=＝]|最终答案|计算结果|算得|结果为", answer))

@@ -172,3 +172,26 @@ def test_not_every_obstacle_is_a_useful_long_term_note():
     from services.formative import context_only
     assert context_only("还是说不出来。")
     assert not context_only("我还是说不出来导数为零为什么不够。")
+
+
+def test_leave_the_arithmetic_to_the_learner_until_explicitly_requested():
+    from types import SimpleNamespace
+    from services.dialogue_strategy import operation_choice
+    from services.tutorial_response import respond
+    from test_tutorial_response import Replies
+    q = "叶片光合作用每小时净吸收13毫克二氧化碳，呼吸每小时释放4毫克。应该减去呼吸量吗？"
+    bad = "总固定量为每小时17毫克。"
+    good = "叶片每小时净吸收的13毫克是光合作用固定后又扣除了呼吸释放量的差额。"
+    prompt = SimpleNamespace(system="课堂",user="{}",trace={"layers":[], "scaffold":"step"})
+    assert respond(Replies(bad, good), prompt, q) == good
+    assert operation_choice("hint", "每盒有12支，一共3盒，是用乘法吗？")
+    assert not operation_choice("step", q+"请直接给出算式。")
+    assert not operation_choice("step", "解释细胞呼吸的意义。")
+    assert not operation_choice(None, q)
+
+
+def test_bridge_can_use_an_example_without_working_the_original_pair():
+    problem = ("叶片每小时净吸收13毫克，呼吸释放4毫克。", "嗯，懂了。")
+    assert issue("bridge", "所以是13＋4。", problem)
+    assert not issue("bridge", "例如，收入和支出分别为8元和2元，净增加量是8－2。", problem)
+    assert not issue("release", "你的算式13＋4有依据。", problem)

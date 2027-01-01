@@ -156,8 +156,12 @@ def respond(model, prompt, question):
         rules.append("只用文字，不画图表。")
     if not stem and prefs.get('interaction') == 'tell' and intent != 'language':
         rules.append("本轮不向学生提问。")
-    from services.dialogue_strategy import MOVES, check_move
+    from services.dialogue_strategy import (MOVES, check_move, operation_choice,
+                                            OPERATION_GUIDE, computed_for_student)
     move = prompt.trace.get("scaffold")
+    leave_calculation = operation_choice(move, question)
+    if leave_calculation:
+        rules.append(OPERATION_GUIDE)
     if move in MOVES:
         action = MOVES[move]
         rules.append(f"{action.guidance} 含标点尽量控制在{action.budget * 2 // 3}字，至多{action.budget}字符。")
@@ -204,7 +208,7 @@ def respond(model, prompt, question):
             issue = gas_exchange.issue(question, answer)
             if issue:
                 errors.append(issue)
-        issue = formative.issue(action_key, answer)
+        issue = formative.issue(action_key, answer, getattr(prompt, "earlier_requests", ()))
         if issue:
             errors.append(issue)
         from services.learning_intent import SCENARIOS
@@ -217,6 +221,8 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
+        if leave_calculation and computed_for_student(question, answer):
+            errors.append(OPERATION_GUIDE)
         scope_error = check_move(move, answer, question)
         if scope_error:
             errors.append(scope_error)
