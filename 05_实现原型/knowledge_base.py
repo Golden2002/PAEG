@@ -303,6 +303,13 @@ class KnowledgeBase:
             "仅凭总量或净量不能追踪气体在叶片内部的实际去向。",
             "intuition": "边界上的净变化量无法区分系统内部的不同路径。",
         }
+        s["physics.mechanics.constant_force_work"] = {
+            "id": "physics.mechanics.constant_force_work", "subject": "physics", "topic": "mechanics",
+            "concept": "constant_force_work", "level": "high_school", "difficulty": 3, "prerequisites": [],
+            "definition": "恒力做功等于该力与作用点位移的点积。两者均非零时，W=Fs cosθ，θ 是力与位移之间的夹角。"
+            "夹角未知且未给出等价投影信息时，仅凭力和位移的大小不能唯一确定功。单个力的功一般不能决定动能变化。",
+            "intuition": "把力和位移箭头的起点重合，只看力沿位移方向的有向分量。",
+        }
         s["math.probability.bayes"] = {
             "id": "math.probability.bayes", "subject": "math", "topic": "probability",
             "concept": "bayes", "level": "undergraduate", "difficulty": 7,

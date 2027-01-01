@@ -109,6 +109,10 @@ def grounded_numbers(summary, question):
 # These are checks to perform, never premises. Only a named category from the
 # planner can select instructions. A category cannot establish an answer.
 FOCUS = {
+    "supplement": "学生刚刚补读、发现或转述的题设属于新条件。核对学生利用新条件进行的推理即可，"
+                  "不得假设学生试图从旧条件推导出新条件，不要再重复条件不足时的告诫。",
+    "diagram": "看不到原图时，只采用学生明确说明的方向和标记。数值相符不证明学生实际用了哪种算法。"
+               "只指出要核对的几何关系，让学生按已知信息标出有关方向或角。必要时问图中还标了什么，切勿补画未知方向。",
     "speaker": "区分作者、叙述者、例句说话者和学生。未经学生明确说明，不把第一人称当作本人，"
                "不询问或依赖学生个人身份。未知时让学生核对人物设定，已说明时沿用相应角色。",
     "reaction": "分清表达的通常含义和实际受众的心理。若没有该人的反馈，"
@@ -123,6 +127,11 @@ def focus_for(text, proposed):
     keys = set()
     if isinstance(proposed, list):
         keys.update(k for k in proposed[:3] if isinstance(k, str) and k in FOCUS)
+    if re.search(r"漏看|补充.{0,6}条件|题(?:目|干).{0,8}(?:还写|还说|还给|还有|另有)|原题还|我看清了", text):
+        keys.add("supplement")
+    if (re.search(r"图上|图中|示意图|原图|箭头|虚线", text)
+            and re.search(r"角|边|线|斜|方向|投影|垂直|平行|位移", text)):
+        keys.add("diagram")
     if re.search(r"小说|故事|叙述者|旁白|台词|人物设定|扮演|剧本|对话练习|虚构", text):
         keys.add("speaker")
     if re.search(r"(?:会不会|会否|是否会|会不|会).{0,8}(?:认为|误会|觉得|介意|感觉|生气|反感|喜欢|失望|讨厌|高兴|满意)", text):

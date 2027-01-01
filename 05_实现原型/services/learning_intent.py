@@ -321,6 +321,10 @@ def resolve_subject(question, prior):
     from services.learner_memory import _IGNORE_HISTORY
     question = _IGNORE_HISTORY.sub("", question).strip(" ，。,:：")
     found = detect_subject(question[:150], llm=None).get("subject")
+    if ((not found or found in {"general", "learning", "math"})
+            and re.search(r"拉力|推力|合力|恒力|摩擦力|重力", question)
+            and re.search(r"位移|做功|力的方向|夹角|焦耳", question)):
+        return "physics"
     if not found or found in {"english", "expression", "linguistics", "writing"}:
         if (not re.search(r"英语|英文|翻译成|日语|德语", question)
                 and re.search(r"(?<![a-zà-ɏ])(?:je (?:veux|voudrais|suis|peux|vais|prends|cherche)|j[’']ai|je m[’']appelle|bonjour|merci)(?![a-zà-ɏ])", question, re.I)):

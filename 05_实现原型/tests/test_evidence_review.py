@@ -158,3 +158,37 @@ def test_focus_stops_explicit_overreach(key, bad, good):
     assert er.focus_issue((key,), bad) == key
     assert not er.focus_issue((key,), good)
     assert not er.focus_issue((), bad)
+
+
+def test_diagram_needs_no_previous_session_to_route():
+    from services import grounded_context as gc
+    from services.learning_intent import resolve_subject
+    q = "拉力箭头与水平位移的夹角该怎么标？"
+    assert resolve_subject(q, "") == "physics"
+    assert "diagram" in er.focus_for(q, [])
+    assert not er.focus_for("我在写图书馆借阅表", [])
+    ref, = gc.retrieve({}, "physics", "恒定推力大小已知，怎样判断它做功的正负？")
+    assert "作用点位移" in ref["excerpt"]
+    assert not gc.retrieve({}, "physics", "弹簧变力做功怎么算？")
+
+
+def test_failed_claim_can_return_a_reviewed_observation_prompt():
+    class Model:
+        def chat(self, system, **kwargs):
+            if system.startswith(er.REVIEW):
+                return next(reviews)
+            systems.append(system)
+            return next(drafts)
+    systems = []
+    drafts = iter(["你一定用了直角。", "请把两支箭头的起点重合，标出它们的夹角。"])
+    reviews = iter(['{"issue":"attribution","quote":"一定用了直角"}', '{"issue":"none","quote":""}'])
+    scope = er.Scope("图上这个角呢？", (), "", (), ("diagram",))
+    msg = Messages("课堂", "{}", {"layers":[], "scaffold":"sketch"}, evidence_scope=scope)
+    assert "起点重合" in respond(Model(), msg, scope.current)
+    assert "切换为最小提示" in systems[-1]
+    assert msg.trace["evidence_review"]["checks"] == 2
+
+
+def test_learner_supplement_is_a_condition_not_an_inference():
+    assert er.focus_for("原题还给了初速度，前面漏看了。", []) == ("supplement",)
+    assert er.focus_for("我看清了，图上箭头指向西北方向。", []) == ("supplement", "diagram")

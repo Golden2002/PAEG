@@ -41,6 +41,7 @@ _NAMES = {
     "biology.plant.carbon_balance": ("叶片二氧化碳收支",),
     "math.probability.bayes": ("贝叶斯定理", "贝叶斯公式"),
     "math.linear_algebra.vector": ("向量",),
+    "physics.mechanics.constant_force_work": ("恒力做功", "恒力的功"),
     "physics.optics.single_slit": ("单缝夫琅禾费衍射", "单缝衍射", "单缝的衍射"),
     "physics.thermodynamics.entropy": ("熵", "热力学熵", "热力学第二定律", "玻尔兹曼公式"),
     "physics.mechanics.newton_laws": ("牛顿三定律", "牛顿运动定律", "牛顿第二定律", "牛二定律"),
@@ -262,6 +263,10 @@ def _focus(subject, question):
         if applies(question):
             return "叶片二氧化碳收支"
     if subject == "physics":
+        if (re.search(r"恒(?:定的?)?(?:拉|推|阻|摩擦|外|合)?力", question)
+                and re.search(r"焦耳|位移|移动|做功", question)
+                and not re.search(r"功率|变力|弹簧|电场", question)):
+            return "恒力做功"
         if ("串联" in question and "电流" in question and "欧姆定律" not in question
                 and "并联" not in question and not _DIFFERENT_TOPICS.search(question)):
             return "串联电路的电流"

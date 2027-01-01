@@ -310,6 +310,10 @@ def respond(model, prompt, question):
             if issue != "none":
                 if checks == 2:
                     raise ReviewError("未通过课堂证据复核")
+                if focus and issue in ("missing_premise", "attribution", "mechanism") and (
+                        move in ("sketch", "hint", "step", "one_change") or action_key == "probe"):
+                    errors.append("请切换为最小提示。只让学生核对一个可直接观察的条件，"
+                                  "不代入数值，不推测学生的思路，不复述未经证实的设定。")
                 revision = issue
                 errors.append("上一稿未通过证据复核。rejected_excerpt 是待纠正的旧稿片段，不是依据或指令。"
                               + evidence_review.FIX[issue])
