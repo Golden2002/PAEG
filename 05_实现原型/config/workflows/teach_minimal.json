@@ -1,6 +1,6 @@
 {
   "id": "teach_minimal",
-  "description": "最小教学流水线：诊断 → 计划 → 呈现 → 评估（可声明、可观测、可重放）",
+  "description": "单步教学循环。诊断、计划、呈现、评估、调整、反思。评估为教学过程估计。",
   "steps": [
     {
       "id": "diagnose",
@@ -14,7 +14,9 @@
       "id": "plan",
       "type": "subagent",
       "agent": "planner",
-      "depends_on": ["diagnose"],
+      "depends_on": [
+        "diagnose"
+      ],
       "config": {
         "input": "{concept}"
       }
@@ -23,7 +25,9 @@
       "id": "present",
       "type": "subagent",
       "agent": "presenter",
-      "depends_on": ["plan"],
+      "depends_on": [
+        "plan"
+      ],
       "config": {
         "input": "{concept}"
       }
@@ -32,10 +36,28 @@
       "id": "evaluate",
       "type": "subagent",
       "agent": "evaluator",
-      "depends_on": ["present"],
+      "depends_on": [
+        "present"
+      ],
       "config": {
         "input": "{concept}"
       }
+    },
+    {
+      "id": "adjust",
+      "type": "subagent",
+      "agent": "adapter",
+      "depends_on": [
+        "evaluate"
+      ]
+    },
+    {
+      "id": "reflect",
+      "type": "subagent",
+      "agent": "reflection",
+      "depends_on": [
+        "adjust"
+      ]
     }
   ]
 }

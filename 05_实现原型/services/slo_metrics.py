@@ -16,7 +16,18 @@ from __future__ import annotations
 import json
 import os
 import time
-from collections import defaultdict
+from collections import defaultdict, deque
+from threading import RLock
+from functools import wraps
+
+_lock = RLock()
+
+def _locked(fn):
+    @wraps(fn)
+    def call(*a, **kw):
+        with _lock:
+            return fn(*a, **kw)
+    return call
 from typing import Any, Dict, List
 
 _SLO_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "data")
@@ -24,10 +35,11 @@ _SLO_FILE = os.path.join(_SLO_DIR, "slo.json")
 
 # mode → 累计
 _SLO: Dict[str, dict] = defaultdict(lambda: {
-    "count": 0, "durations_ms": [], "errors": 0, "tokens": 0,
+    "count": 0, "durations_ms": deque(maxlen=2000), "errors": 0, "tokens": 0,
 })
 
 
+@_locked
 def record_request(mode: str, duration_ms: float, ok: bool = True,
                    tokens: int = 0) -> None:
     """记录一次请求（防御式：异常不抛）。
@@ -42,7 +54,6 @@ def record_request(mode: str, duration_ms: float, ok: bool = True,
         _m = _SLO[str(mode or "other")]
         _m["count"] += 1
         _m["durations_ms"].append(max(0.0, float(duration_ms)))
-        _m["durations_ms"] = _m["durations_ms"][-2000:]  # 内存上限（滚动窗口）
         if not ok:
             _m["errors"] += 1
         _m["tokens"] += int(tokens or 0)
@@ -58,6 +69,7 @@ def _p95(vals: List[float]) -> float:
     return round(_s[_idx], 1)
 
 
+@_locked
 def slo_summary() -> Dict[str, Any]:
     """按模式聚合 SLO 摘要（/api/metrics 扩展数据源）。"""
     _out: Dict[str, Any] = {}
@@ -107,6 +119,7 @@ def persist() -> bool:
         return False
 
 
+@_locked
 def reset_for_test() -> None:
     """测试隔离：清空内存指标。"""
     _SLO.clear()

@@ -74,7 +74,9 @@ class TestPresetForMode:
 
 
 class TestRegistryIntegration:
-    def test_execute_tool_sandbox_blocks_write(self):
+    def test_execute_tool_sandbox_blocks_write(self, monkeypatch):
+        import tool_registry
+        monkeypatch.setattr(tool_registry, "_active_preset", "standard")
         from tool_registry import execute_tool
         r = execute_tool("generate_ppt", {"topic": "x"})
         assert "sandbox" in str(r).lower(), f"应被 sandbox 拒绝: {r}"

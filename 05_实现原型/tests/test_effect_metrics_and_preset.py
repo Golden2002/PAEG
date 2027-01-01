@@ -170,10 +170,19 @@ def test_preset_apply_exam_locks_write_tools():
     assert r.status_code == 200
     _b = r.get_json()
     assert _b["allow_write"] is False
-    assert tool_registry.is_tool_allowed_by_preset("generate_ppt") is False
+    # Only the selected learner is restricted. Also check actual tool dispatch.
+    from services.turn_runtime import current
+    for who, allowed in [("u_c1_test", False), ("u_other_test", True)]:
+        with app.test_request_context("/api/teach", method="POST", json={"learner_id": who}):
+            app.preprocess_request()
+            assert tool_registry.is_tool_allowed_by_preset("generate_ppt") is allowed
+            if not allowed:
+                assert "权限拒绝" in tool_registry.execute_tool("save_document", {})
+    assert current.get() is None
+    assert tool_registry.is_tool_allowed_by_preset("generate_ppt") is True
     assert tool_registry.is_tool_allowed_by_preset("web_search") is True
     # 恢复 standard（防污染后续测试）
-    client.post("/api/preset/apply", json={"preset": "standard"})
+    client.post("/api/preset/apply", json={"preset": "standard", "learner_id": "u_c1_test"})
     assert tool_registry.is_tool_allowed_by_preset("generate_ppt") is True
 
 

@@ -73,7 +73,7 @@ def get_library() -> Any:
         try:
             from library_loader import KnowledgeLibrary
 
-            _library = KnowledgeLibrary()
+            _library = KnowledgeLibrary._get_instance()
             added = _library.register(get_kb())
             if added:
                 print(f"[PAEG Server] Library 知识库扩展: 新增 {added} 个节点")

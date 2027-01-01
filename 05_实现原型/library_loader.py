@@ -21,6 +21,8 @@ PAEG 知识库扩展加载器（v0.11）
 
 from __future__ import annotations
 
+import threading
+import tempfile
 import glob
 import json
 import os
@@ -62,17 +64,22 @@ class KnowledgeLibrary:
     """
 
     _instance = None
+    _lock = threading.RLock()
+
+    @staticmethod
+    def _root(base):
+        return os.path.realpath(base or os.getenv("PAEG_LIBRARY_ROOT") or
+                                os.path.join(os.path.dirname(__file__), "..", "Library"))
 
     @classmethod
     def _get_instance(cls, base_dir=None):
-        if cls._instance is None:
-            cls._instance = cls(base_dir=base_dir)
-        return cls._instance
+        with cls._lock:
+            if cls._instance is None or cls._instance.base_dir != cls._root(base_dir):
+                cls._instance = cls(base_dir=base_dir)
+            return cls._instance
 
     def __init__(self, base_dir: Optional[str] = None):
-        # 默认 Library 目录
-        self.base_dir = base_dir or os.path.join(
-            r'D:\桌面\智能体架构与开发（含大模型）\14_教育者Agent项目', 'Library')
+        self.base_dir = self._root(base_dir)
         self.subjects: Dict[str, dict] = {}   # 从 subjects/*.json 加载
         self.facts: List[dict] = {}           # 从 facts/*.md 加载（文件名->内容）
         self.raw_files: List[dict] = []       # 其他可索引的源文件
@@ -120,75 +127,50 @@ class KnowledgeLibrary:
         except Exception:
             _cache = {}
         _need_save = False
-        _manifest = _cache.get('_manifest') or {}
+        if not isinstance(_cache, dict):
+            _cache = {}
+        _used = {}
 
         def _cached_entry(fp: str, f: str, root: str, kind: str, extractor) -> dict:
             """带 mtime 缓存的课件提取（命中缓存跳过 extractor）。"""
             nonlocal _need_save
             _entry = {'path': fp, 'name': f, 'category': os.path.basename(root)}
             try:
-                _mtime = os.path.getmtime(fp)
-            except Exception:
-                _mtime = 0
+                stat = os.stat(fp)
+            except OSError:
+                return _entry
+            _mtime = stat.st_mtime_ns
             _key = os.path.relpath(fp, self.base_dir)
             _cached = _cache.get(_key)
-            if _cached and abs(float(_cached.get('mtime', 0)) - _mtime) < 1:
-                if _cached.get('content'):
-                    _entry['content'] = _cached['content']
+            if isinstance(_cached, dict) and _cached.get('mtime') == _mtime and _cached.get('size') == stat.st_size:
+                _used[_key] = _cached
+                _entry['content'] = _cached.get('content', '')
                 return _entry
             try:
                 _content = extractor()
                 if _content:
                     _entry['content'] = _content
-                    _cache[_key] = {'mtime': _mtime, 'content': _content,
+                    _used[_key] = {'mtime': _mtime, 'size': stat.st_size, 'content': _content,
                                     'kind': kind}
                     _need_save = True
             except Exception as _ex_e:
                 print(f"[library] {kind} 提取跳过 {f}: {_ex_e}")
             return _entry
 
-        # ── 快速路径：缓存清单命中 → 直接按清单构建（零 walk/stat）──
-        if _manifest:
-            for _rel, _info in _manifest.items():
-                try:
-                    _fp = os.path.join(self.base_dir, _rel)
-                    if not os.path.isfile(_fp):
-                        continue
-                except Exception:
-                    continue
-                _f = os.path.basename(_fp)
-                _cat = os.path.basename(os.path.dirname(_fp))
-                _entry = {'path': _fp, 'name': _f, 'category': _cat}
-                _cached = _cache.get(_rel)
-                if _cached and _cached.get('content'):
-                    _entry['content'] = _cached['content']
-                # Gap B：轻量文本源（.md/.txt）直接读内容（小文件，不依赖课件缓存）；
-                # 旧清单若已含 .docx 也补提取内容。
-                if _f.endswith(('.md', '.txt')):
-                    _entry['content'] = _read_text_content(_fp)
-                elif _f.endswith('.docx'):
-                    _entry['content'] = _extract_docx(_fp)
-                self.raw_files.append(_entry)
-            # Gap B：补充 .docx 扫描——已存在的旧缓存清单不含 .docx，glob 补齐（惰性提取）。
-            _seen = {os.path.normcase(os.path.normpath(str(e.get('path') or '')))
-                     for e in self.raw_files}
-            for _fp in glob.glob(os.path.join(self.base_dir, '**', '*.docx'),
-                                 recursive=True):
-                if 'KnowledgeBase' in _fp:
-                    continue
-                if os.path.normcase(os.path.normpath(_fp)) in _seen:
-                    continue
-                self.raw_files.append({
-                    'path': _fp, 'name': os.path.basename(_fp),
-                    'category': os.path.basename(os.path.dirname(_fp)),
-                    'content': _extract_docx(_fp),
-                })
-            return  # 快速路径结束（无需 walk）
-
+        # Enumerate current public files on each cold start, never trust a stale manifest.
         for root, dirs, files in os.walk(self.base_dir):
-            if 'KnowledgeBase' in root:
-                continue
-            for f in files:
+            dirs[:] = sorted(d for d in dirs if d not in {"KnowledgeBase", "usr_knowledge", "users_data", "uploads"}
+                             and not d.startswith(".") and not os.path.islink(os.path.join(root,d)))
+            for f in sorted(files):
+                if f.startswith(".") or os.path.islink(os.path.join(root, f)):
+                    continue
+                # Large books outside the common courseware area are opt-in for full text.
+                if (f.lower().endswith(".pdf") and os.path.getsize(os.path.join(root,f)) > 8*1024**2
+                        and os.path.relpath(root, self.base_dir).split(os.sep)[0] != "common"
+                        and os.getenv("PAEG_INDEX_LARGE_PDF") != "1"):
+                    self.raw_files.append({"path": os.path.join(root,f), "name": f,
+                                           "category": os.path.basename(root), "indexed": False})
+                    continue
                 if f.endswith(('.md', '.txt')):
                     # Gap B：登记 .md/.txt 的同时读取内容（截断到 4000 字符），
                     # 使 search_facts 能命中 Library/Linguistics/*.md 等知识内容。
@@ -260,22 +242,17 @@ class KnowledgeLibrary:
 
                     self.raw_files.append(
                         _cached_entry(fp, f, root, "pdf", _extract_pdf))
-        if _need_save or not _manifest:
-            # 写回时记录文件清单（快速路径依赖）
-            for _entry in self.raw_files:
-                _rel = os.path.relpath(_entry['path'], self.base_dir)
-                if _rel not in _manifest:
-                    try:
-                        _manifest[_rel] = {'mtime': os.path.getmtime(_entry['path']),
-                                           'kind': 'file'}
-                    except Exception:
-                        pass
-            _cache['_manifest'] = _manifest
+        if _need_save or set(_used) != set(_cache):
+            temp = None
             try:
-                with open(_cache_path, 'w', encoding='utf-8') as _cf:
-                    json.dump(_cache, _cf, ensure_ascii=False)
-            except Exception as _cse:
-                print(f"[library] 课件缓存写入失败: {_cse}")
+                with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=self.base_dir,
+                                                 prefix=".index-", delete=False) as f:
+                    temp = f.name
+                    json.dump(_used, f, ensure_ascii=False)
+                os.replace(temp, _cache_path)
+            except OSError:
+                if temp and os.path.exists(temp):
+                    os.unlink(temp)
 
     def register(self, knowledge_base) -> int:
         """把加载的学科节点并入 PAEG 的 KnowledgeBase。返回新增节点数。"""

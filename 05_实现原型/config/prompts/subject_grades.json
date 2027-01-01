@@ -1,0 +1,152 @@
+{
+  "math": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "physics": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "chemistry": [
+    "middle_school",
+    "high_school",
+    "undergraduate"
+  ],
+  "biology": [
+    "middle_school",
+    "high_school",
+    "undergraduate"
+  ],
+  "chinese": [
+    "middle_school",
+    "high_school"
+  ],
+  "politics": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "history": [
+    "middle_school",
+    "high_school",
+    "undergraduate"
+  ],
+  "english": [
+    "middle_school",
+    "high_school",
+    "graduate_exam"
+  ],
+  "geography": [
+    "middle_school",
+    "high_school",
+    "undergraduate"
+  ],
+  "literature": [
+    "high_school",
+    "undergraduate"
+  ],
+  "economics": [
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "philosophy": [
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "ethics": [
+    "high_school",
+    "undergraduate"
+  ],
+  "law": [
+    "middle_school",
+    "high_school",
+    "undergraduate"
+  ],
+  "aesthetics": [
+    "high_school",
+    "undergraduate"
+  ],
+  "french": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "german": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "japanese": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "phenomenology": [
+    "undergraduate"
+  ],
+  "linguistics": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "atmospheric_science": [
+    "middle_school",
+    "high_school",
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "electronics": [
+    "undergraduate"
+  ],
+  "computer_science": [
+    "undergraduate"
+  ],
+  "artificial_intelligence": [
+    "undergraduate"
+  ],
+  "college_chinese": [
+    "undergraduate"
+  ],
+  "college_english": [
+    "undergraduate"
+  ],
+  "college_politics": [
+    "undergraduate"
+  ],
+  "college_physics": [
+    "undergraduate",
+    "graduate_exam"
+  ],
+  "coding": [
+    "all_grades"
+  ],
+  "thinking": [
+    "all_grades"
+  ],
+  "learning": [
+    "all_grades"
+  ],
+  "expression": [
+    "all_grades"
+  ],
+  "writing": [
+    "all_grades"
+  ],
+  "politics_exam": [
+    "graduate_exam"
+  ],
+  "math_exam": [
+    "graduate_exam"
+  ]
+}

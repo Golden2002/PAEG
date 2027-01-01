@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+from services.learning_evidence import report as evidence_report
 import json
 import os
 import time
@@ -348,23 +349,23 @@ def compute_self_update_acceptance() -> Dict[str, Any]:
     _precise = None
     try:
         from services.adoption_tracker import compute_acceptance
-        _precise = compute_acceptance()
+        _precise = compute_acceptance(path=_p("evolve_data", "adoption_events.jsonl"))
     except Exception:
         _precise = None
     if _precise and _precise.get("total", 0) > 0:
         _adopted = int(_precise.get("adopted", 0))
-        _proposals = max(_proposals, int(_precise.get("total", 0)))
+        _proposals = int(_precise["total"])
     # 采纳率 = 采纳事件 / 提议建议数（采纳事件存在才计算；否则 None 诚实标注）
     _rate = None
-    if _proposals > 0 and _adopted > 0:
+    if _proposals > 0 and _adopted <= _proposals and (_adopted or (_precise and _precise["total"])):
         _rate = round(_adopted / _proposals, 3)
     return {
         "value": _rate,
         "status": "adopted_events" if _rate is not None else "needs_adoption_event",
         "target": 0.5,
-        "note": ("采纳率 = adoption_events.jsonl 精确事件 / 提议建议数（§3.82 E1 埋点）"
+        "note": ("采纳率 = 记录为采纳的决策数 / 全部已记录决策数，未作决策的提议不参与计算"
                  if _precise and _precise.get("total", 0) > 0 else
-                 "暂无采纳事件（self_evolution 蒸馏入库后才发射），建议数 "
+                 "旧版事件与提议数量仅作参考。建议数 "
                  f"{_proposals}、采纳痕迹 {_traces}；数据积累后自动出现"),
         "proposals": _proposals,
         "adopted_events": _adopted,
@@ -379,6 +380,7 @@ def compute_self_update_acceptance() -> Dict[str, Any]:
 def compute_effect_metrics(window_days: int = 30) -> Dict[str, Any]:
     """四指标汇总（端点 /api/metrics/effects 数据源）。"""
     return {
+        "quiz_evidence": evidence_report(window_days),
         "metrics": {
             "persistence_rate": compute_persistence_rate(window_days),
             "retention_rate": compute_retention_rate(window_days),
@@ -427,7 +429,12 @@ def export_monthly_report(window_days: int = 30) -> Dict[str, Any]:
         _lines.append(
             f"| {_k} | ≥{_m.get('target', '?')} | {_v_s} | {_m.get('status', '')} | {_m.get('note', '')} |"
         )
-    _lines += ["", "> 达标判定：以本管道数据为准；无数据指标不计入达标。"]
+    quiz = _res["quiz_evidence"]
+    _lines += ["", "## 客观题证据", "", f"记录状态为 {quiz['status']}。"]
+    if quiz["status"] == "active":
+        _lines.extend(f"- {k}  {v if v is not None else '无数据'}" for k, v in quiz.items() if k != "status")
+    _lines.append("延迟正确率仅覆盖首次答对后第 30 至 36 天完成异题复测的学习者与主题组合。缺测单列。")
+    _lines.append("Brier 分数衡量答题信心与结果的差异，越低越好。过程估计不用于证明长期达标。")
     try:
         with open(_md_path, "w", encoding="utf-8") as _fh:
             _fh.write("\n".join(_lines) + "\n")

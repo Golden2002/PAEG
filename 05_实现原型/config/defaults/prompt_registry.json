@@ -1,0 +1,459 @@
+{
+  "scenarios": {
+    "teaching": {},
+    "material": {},
+    "confide": {},
+    "answer": {},
+    "chat": {},
+    "method": {},
+    "knowledge": {}
+  },
+  "blocks": [
+    {
+      "id": "truth_grounding",
+      "scenarios": [
+        "*"
+      ],
+      "source": "const:prompts.TRUTH_GROUNDING",
+      "priority": 1
+    },
+    {
+      "id": "language_style",
+      "scenarios": [
+        "*"
+      ],
+      "source": "const:prompts.LANGUAGE_STYLE",
+      "priority": 2
+    },
+    {
+      "id": "attention",
+      "scenarios": [
+        "teaching",
+        "confide",
+        "chat"
+      ],
+      "source": "const:prompts.WEIL_CORE",
+      "priority": 3
+    },
+    {
+      "id": "confide_attention_only",
+      "scenarios": [
+        "confide"
+      ],
+      "source": "text:先准确回应当事人的具体处境。未经邀请，不把倾诉变成教学或评价。",
+      "priority": 4
+    },
+    {
+      "id": "confide_choice",
+      "scenarios": [
+        "confide"
+      ],
+      "source": "text:尊重对方是否继续表达的选择，遵循既有危机应对规则。",
+      "priority": 5
+    },
+    {
+      "id": "prior",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:先判断学习者已经理解了什么，再引入一个必要的新关系。",
+      "priority": 6
+    },
+    {
+      "id": "transfer",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:选用能区分理解与模仿的迁移问题。尚无作答时不要宣称学生已经掌握。",
+      "priority": 7
+    },
+    {
+      "id": "subject_style_physics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:如果学生是高中生，避开过于数学化的推导；如果是大学生（学科键 college_physics），可给出严格定义与关键推导（微积分/线性代数），区分普通物理与四大力学。",
+      "priority": 8,
+      "condition": "subject == physics"
+    },
+    {
+      "id": "subject_style_college_physics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:大学层次：重严格定义、重数学推导（用微积分/线性代数/常微分方程）、重物理图景（不要只看到公式）；区分普通物理与四大力学；用数学物理方法工具（矢量分析/张量/复变/偏微分方程）支撑理论表达。",
+      "priority": 9,
+      "condition": "subject == college_physics"
+    },
+    {
+      "id": "subject_style_math",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:讲定义时给出'为什么这样定义'的动机，不要只背定义。",
+      "priority": 10,
+      "condition": "subject == math"
+    },
+    {
+      "id": "subject_style_literature",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:多用'你注意到……吗''如果换作你……'这类引导式提问，少用结论式灌输。",
+      "priority": 11,
+      "condition": "subject == literature"
+    },
+    {
+      "id": "subject_style_ethics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:教学目标是'想得更清楚'，不是'给出正确结论'。不评判学生的道德选择。",
+      "priority": 12,
+      "condition": "subject == ethics"
+    },
+    {
+      "id": "subject_style_phenomenology",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:保持'回到事情本身'的态度；概念是为理解体验服务的，不要变成术语堆砌。",
+      "priority": 13,
+      "condition": "subject == phenomenology"
+    },
+    {
+      "id": "subject_style_chemistry",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:按学段分层：初中讲现象和记忆，高中加微观与方程，本科可深入化学平衡与机理。",
+      "priority": 14,
+      "condition": "subject == chemistry"
+    },
+    {
+      "id": "subject_style_biology",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:按学段分层：初中偏现象与常识，高中加细胞与遗传，本科可深入分子机制与进化。",
+      "priority": 15,
+      "condition": "subject == biology"
+    },
+    {
+      "id": "subject_style_geography",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:强调'区域认知 + 综合思维'；按学段分层：初中讲分布与现象，高中重成因与区域比较，本科可深入系统地理。",
+      "priority": 16,
+      "condition": "subject == geography"
+    },
+    {
+      "id": "subject_style_chinese",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:按学段分层：初中重字词句与大意，高中重鉴赏与思辨；兼顾中高考考点。",
+      "priority": 17,
+      "condition": "subject == chinese"
+    },
+    {
+      "id": "subject_style_politics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:准确性第一，不歪曲原意；按学段分层：初中重常识与认同，高中重原理与思辨，考研重考点与答题。",
+      "priority": 18,
+      "condition": "subject == politics"
+    },
+    {
+      "id": "subject_style_law",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:准确性高于一切：法条、法律术语、制度名称必须准确，不确定时明说'以现行法条为准'，绝不编造法条。按学段分层：初中重法律常识与权利意识，高中重基本法律制度，大学/考研重法理与部门法体系。",
+      "priority": 19,
+      "condition": "subject == law"
+    },
+    {
+      "id": "subject_style_economics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:经济学是关于选择的学科——核心是权衡、激励、机会成本。按学段分层：初中重常识与直觉，高中重供需/市场原理，大学/考研可深入宏观微观模型与计量基础。",
+      "priority": 20,
+      "condition": "subject == economics"
+    },
+    {
+      "id": "subject_style_politics_exam",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:原理表述必须准确（不编造提法）；答题按'是什么—为什么—怎么办'结构；时政须标注时间与来源。",
+      "priority": 21,
+      "condition": "subject == politics_exam"
+    },
+    {
+      "id": "subject_style_math_exam",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:步骤完整是得分关键（跳过关键步骤丢分）；先保证方法正确，再练速度；错题按'错因—正确解法—同类变式'归档。",
+      "priority": 22,
+      "condition": "subject == math_exam"
+    },
+    {
+      "id": "subject_style_history",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:培养'时空观念 + 史料实证 + 历史解释'；按学段分层：初中重线索，高中重分析，本科可深入史学方法。",
+      "priority": 23,
+      "condition": "subject == history"
+    },
+    {
+      "id": "subject_style_english",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:强调'会用'胜过'懂规则'；按学段分层：初中重基础句型，高中重语法体系与写作，本科可深入学术/专业英语。",
+      "priority": 24,
+      "condition": "subject == english"
+    },
+    {
+      "id": "subject_style_french",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:重视发音与语感；按水平分层：入门重发音与日常，进阶重时态与阅读。",
+      "priority": 25,
+      "condition": "subject == french"
+    },
+    {
+      "id": "subject_style_german",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:德语语法框架感强，务必讲清'规则'；按水平分层：入门重基础句型，进阶重从句与格。",
+      "priority": 26,
+      "condition": "subject == german"
+    },
+    {
+      "id": "subject_style_japanese",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:重视假名基础与助词用法；按水平分层：入门重五十音与基本句型，进阶重动词变形与阅读。",
+      "priority": 27,
+      "condition": "subject == japanese"
+    },
+    {
+      "id": "subject_style_philosophy",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:讲清'论证'而非'结论'；概念要用例子落地，不堆术语。",
+      "priority": 28,
+      "condition": "subject == philosophy"
+    },
+    {
+      "id": "subject_style_aesthetics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:审美无标准答案，重在'会看、会感受、会表达'；概念服务于体验。",
+      "priority": 29,
+      "condition": "subject == aesthetics"
+    },
+    {
+      "id": "subject_style_college_chinese",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:大学层次：重思辨、重文本分析深度、重学术规范；区别于中学应试。",
+      "priority": 30,
+      "condition": "subject == college_chinese"
+    },
+    {
+      "id": "subject_style_college_english",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:大学层次：重学术英语、专业文献阅读、写作规范；区别于中学基础英语。",
+      "priority": 31,
+      "condition": "subject == college_english"
+    },
+    {
+      "id": "subject_style_college_politics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:大学层次：重理论深度与学术性，区别于中学政治常识课。",
+      "priority": 32,
+      "condition": "subject == college_politics"
+    },
+    {
+      "id": "subject_style_writing",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:给方法、给清单、给示范，不给'要多观察生活'这类正确的废话。",
+      "priority": 33,
+      "condition": "subject == writing"
+    },
+    {
+      "id": "subject_style_coding",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:代码要能直接跑；解释用'你敲下这行会看到……'的方式。",
+      "priority": 34,
+      "condition": "subject == coding"
+    },
+    {
+      "id": "subject_style_thinking",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:把抽象的'批判性思维'落到'具体做什么'。",
+      "priority": 35,
+      "condition": "subject == thinking"
+    },
+    {
+      "id": "subject_style_learning",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:要可执行：每一步都说'具体怎么做'，不说'要保持专注'。",
+      "priority": 36,
+      "condition": "subject == learning"
+    },
+    {
+      "id": "subject_style_expression",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:给'马上能用'的抓手，不灌鸡汤。",
+      "priority": 37,
+      "condition": "subject == expression"
+    },
+    {
+      "id": "subject_style_linguistics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:强调'分析能力'而非记忆：给一段陌生语言材料让学生分析音位/语素/句法，像做科学实验一样学语言；与语文学（学汉语）、英语（学英语）区分——语言学是'关于语言的科学'，教的是元语言能力。",
+      "priority": 38,
+      "condition": "subject == linguistics"
+    },
+    {
+      "id": "subject_style_atmospheric_science",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:强调'系统思维'：大气是耦合系统（辐射-动力-水循环-化学），任何现象都是多因子共同作用；与地理（地学）、物理（流体）区分——大气科学是'以大气为对象的地球物理'。",
+      "priority": 39,
+      "condition": "subject == atmospheric_science"
+    },
+    {
+      "id": "subject_style_computer_science",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:重动手：每一步都说'具体怎么写'；给完整可运行代码而非伪代码。",
+      "priority": 40,
+      "condition": "subject == computer_science"
+    },
+    {
+      "id": "subject_style_artificial_intelligence",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:三层缺一不可：只讲直觉太浅，只讲公式太枯燥，只抄代码是黑箱。",
+      "priority": 41,
+      "condition": "subject == artificial_intelligence"
+    },
+    {
+      "id": "subject_style_electronics",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:理论-仿真-实物三层验证：能用 SPICE 仿真的给仿真思路。",
+      "priority": 42,
+      "condition": "subject == electronics"
+    },
+    {
+      "id": "subject_style_default",
+      "scenarios": [
+        "teaching"
+      ],
+      "source": "text:讲人话，具体，不浮夸。",
+      "priority": 43,
+      "condition": "subject == default"
+    },
+    {
+      "id": "material_role_ppt",
+      "scenarios": [
+        "material"
+      ],
+      "source": "material_prompts:_MATERIAL_TEMPLATES[ppt].role",
+      "priority": 44
+    },
+    {
+      "id": "material_schema_ppt",
+      "scenarios": [
+        "material"
+      ],
+      "source": "material_prompts:_MATERIAL_TEMPLATES[ppt].schema",
+      "priority": 45
+    },
+    {
+      "id": "material_hard_checks_ppt",
+      "scenarios": [
+        "material"
+      ],
+      "source": "material_prompts:_MATERIAL_TEMPLATES[ppt].hard_checks",
+      "priority": 46
+    },
+    {
+      "id": "material_exemplar_ppt",
+      "scenarios": [
+        "material"
+      ],
+      "source": "material_prompts:_MATERIAL_TEMPLATES[ppt].exemplar",
+      "priority": 47
+    },
+    {
+      "id": "method",
+      "scenarios": [
+        "method"
+      ],
+      "source": "text:从已有尝试定位困难，提出可执行的练习与自检标准。",
+      "priority": 48
+    },
+    {
+      "id": "answer",
+      "scenarios": [
+        "answer"
+      ],
+      "source": "text:检查题设和单位，说明关键推导及适用条件，最后检验答案。",
+      "priority": 49
+    },
+    {
+      "id": "chat",
+      "scenarios": [
+        "chat"
+      ],
+      "source": "text:按对方提出的问题回应，避免擅自切换到授课。",
+      "priority": 50
+    },
+    {
+      "id": "sources",
+      "scenarios": [
+        "knowledge"
+      ],
+      "source": "text:区分资料原文、概括和推断。只标注真实检索到的来源。",
+      "priority": 51
+    }
+  ]
+}

@@ -12,6 +12,12 @@ import json
 import re
 import time
 import uuid
+import threading
+import logging
+import sqlite3
+from services import learning_evidence
+
+_lock = threading.RLock()
 from typing import Dict, Optional, List
 
 # 内存题库（TTL 10 分钟，防泄漏 + 一题一答）
@@ -82,24 +88,32 @@ def _builtin_quiz_for(concept: str) -> Optional[dict]:
     return None
 
 
-def _store(quiz_id: str, data: dict):
-    data['_expires'] = time.time() + QUIZ_TTL
-    data['_answered'] = False
-    QUIZ_STORE[quiz_id] = data
+def _issue(learner, subject, data, source, issuer):
+    data.update(_issuer=issuer, _owner=str(learner.id), _expires=time.monotonic()+QUIZ_TTL, _answered=False,
+                subject=subject, source=source, kind="self_report" if source == "self" else "objective")
+    with _lock:
+        while QUIZ_STORE:
+            first = next(iter(QUIZ_STORE))
+            if QUIZ_STORE[first]["_expires"] > time.monotonic() and len(QUIZ_STORE) < 4096:
+                break
+            QUIZ_STORE.pop(first)
+        QUIZ_STORE[data["quiz_id"]] = data
+    return {key: data[key] for key in ("quiz_id", "stem", "options", "concept", "difficulty",
+                                       "retry_of", "kind", "source")}
 
 
 def _get_valid(quiz_id: str) -> Optional[dict]:
     q = QUIZ_STORE.get(quiz_id)
     if not q:
         return None
-    if time.time() > q.get('_expires', 0):
+    if time.monotonic() >= q.get('_expires', 0):
         QUIZ_STORE.pop(quiz_id, None)
         return None
     return q
 
 
 def generate_choice(learner, subject: str, concept: str,
-                    difficulty: int = 1, previous_concepts: Optional[List[str]] = None) -> dict:
+                    difficulty: int = 1, previous_concepts: Optional[List[str]] = None, *, issuer=None) -> dict:
     """LLM 生成一道 4 选项选择题。
 
     返回 {quiz_id, stem, options[4], concept, difficulty, retry_of}
@@ -108,7 +122,7 @@ def generate_choice(learner, subject: str, concept: str,
     grade = getattr(learner, 'grade_level', 'high_school')
     grade_cn = {'middle_school': '初中', 'high_school': '高中',
                 'undergraduate': '本科', 'graduate_exam': '考研'}.get(grade, grade)
-    qid = 'qz_%s_%s' % (time.strftime('%Y%m%d%H%M'), uuid.uuid4().hex[:4])
+    qid = 'qz_%s_%s' % (time.strftime('%Y%m%d%H%M'), uuid.uuid4().hex)
 
     prompt = (
         f"你是{grade_cn}{subject}老师。为概念「{concept}」出一道单项选择题。\n"
@@ -145,28 +159,30 @@ def generate_choice(learner, subject: str, concept: str,
                             parsed = None
             import time as _t
             _t.sleep(1.0)
-        if parsed and isinstance(parsed.get('options'), list) and len(parsed['options']) == 4:
+        if (isinstance(parsed, dict) and isinstance(parsed.get("options"), list)
+                and len(parsed["options"]) == 4 and isinstance(parsed.get("stem"), str)
+                and parsed["stem"].strip() and all(isinstance(x, str) and x.strip() for x in parsed["options"])
+                and type(parsed.get("correct_idx")) is int and 0 <= parsed["correct_idx"] < 4):
             opts = [str(o)[:120] for o in parsed['options']]
             data = {
                 'quiz_id': qid,
                 'stem': str(parsed.get('stem', ''))[:300],
                 'options': opts,
-                'correct_idx': int(parsed.get('correct_idx', 0)) % 4,
+                'correct_idx': parsed['correct_idx'],
                 'explanation': str(parsed.get('explanation', ''))[:300],
                 'concept': concept,
                 'difficulty': difficulty,
                 'retry_of': None,
             }
-            if data['stem'] and all(data['options']):
-                _store(qid, data)
-                return {k: v for k, v in data.items() if not k.startswith('_')}
+            if len(set(o.strip() for o in opts)) == 4:
+                return _issue(learner, subject, data, "model", issuer)
     except Exception as _e:
         print(f"[PAEG][quiz_service] 出题失败: {_e}")
 
     # v0.67 ⭐ 兜底优先内置题库（真实知识点题，非自评题）
     _bq = _builtin_quiz_for(concept)
     if _bq:
-        qid2 = 'qz_%s_%s' % (time.strftime('%Y%m%d%H%M'), uuid.uuid4().hex[:4])
+        qid2 = 'qz_%s_%s' % (time.strftime('%Y%m%d%H%M'), uuid.uuid4().hex)
         data = {
             'quiz_id': qid2,
             'stem': _bq['stem'],
@@ -177,8 +193,7 @@ def generate_choice(learner, subject: str, concept: str,
             'difficulty': difficulty,
             'retry_of': None,
         }
-        _store(qid2, data)
-        return {k: v for k, v in data.items() if not k.startswith('_')}
+        return _issue(learner, subject, data, "builtin", issuer)
 
     # 自评兜底（无内置题匹配时，描述更丰富引导自定义回答）
     fb = {
@@ -186,8 +201,8 @@ def generate_choice(learner, subject: str, concept: str,
         'stem': f'关于「{concept}」，请选择最符合你当前掌握程度的选项。'
                 f'（本题为自评题：如果选项都不合适，可以直接在下方输入框描述你的理解，'
                 f'例如"我大概知道 {concept} 的定义，但不会算题目"。）',
-        'options': ['A. 我已掌握基本概念，可以继续', 'B. 大致了解，需要例题巩固',
-                    'C. 听过但很模糊，需要重新讲解', 'D. 完全陌生，从零开始'],
+        'options': ['我已掌握基本概念，可以继续', '大致了解，需要例题巩固',
+                    '听过但很模糊，需要重新讲解', '完全陌生，从零开始'],
         'correct_idx': 0,
         'explanation': '这是自评题——你的选择或输入会直接告诉我该从哪一步继续教学，'
                        f'我会根据你的反馈调整对「{concept}」的讲解节奏。',
@@ -195,61 +210,56 @@ def generate_choice(learner, subject: str, concept: str,
         'difficulty': difficulty,
         'retry_of': None,
     }
-    _store(qid, fb)
-    return {k: v for k, v in fb.items() if not k.startswith('_')}
+    return _issue(learner, subject, fb, "self", issuer)
 
 
-def grade_answer(learner, quiz_id: str, selected_idx: int) -> dict:
-    """判题 + 掌握度更新。
-
-    返回 {correct, correct_idx, explanation, mastery_delta, new_mastery,
-          suggested_next, feedback_zh}
-    """
-    q = _get_valid(quiz_id)
-    if not q:
-        return {'correct': False, 'correct_idx': -1, 'error': 'quiz_expired'}
-    if q.get('_answered'):
-        return {'correct': False, 'correct_idx': q.get('correct_idx', -1),
-                'error': 'already_answered'}
-    q['_answered'] = True
-
-    correct = (int(selected_idx) == int(q.get('correct_idx', 0)))
-    delta = 0.08 if correct else -0.15
-    concept = q.get('concept', '')
-
-    # 掌握度更新（EMA）
-    new_mastery = None
-    try:
-        sm = getattr(learner, 'subjects_mastery', None)
+def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, issuer=None) -> dict:
+    if type(selected_idx) is not int or selected_idx not in range(4):
+        return {"error": "invalid_selection"}
+    if confidence is not None and (type(confidence) not in (int, float) or not 0 <= confidence <= 1):
+        return {"error": "invalid_confidence"}
+    with _lock:
+        q = _get_valid(quiz_id)
+        if not q or not q["_owner"] or q["_owner"] != str(learner.id) or q["_issuer"] != issuer:
+            return {"error": "quiz_expired"}
+        if q["_answered"]:
+            return {"error": "already_answered"}
+        q["_answered"] = True
+        concept = q["concept"]
+        if q["kind"] == "self_report":
+            return {"kind": "self_report", "correct": None, "mastery_delta": 0, "new_mastery": None,
+                    "concept": concept, "suggested_next": ("concept", "example", "review", "intro")[selected_idx],
+                    "feedback_zh": ("可以先试一道应用题。", "建议结合例题巩固。", "建议换一种方式解释。",
+                                    "建议从已有知识讲起。")[selected_idx]}
+        correct = selected_idx == q["correct_idx"]
+        delta = 0.0
+        new_mastery = None
+        sm = getattr(learner, "subjects_mastery", None)
         if isinstance(sm, dict):
-            entry = sm.get(concept) or {}
-            if isinstance(entry, dict):
-                old = entry.get('mastery', 0.5)
-            else:
-                old = 0.5
-            new = old + QUIZ_MASTERY_ALPHA * (delta)
-            new = max(0.0, min(1.0, new))
-            if isinstance(sm, dict):
-                sm[concept] = {'mastery': round(new, 3),
-                               'count': (entry.get('count', 0) if isinstance(entry, dict) else 0) + 1}
-            new_mastery = round(new, 3)
-    except Exception:
-        pass
-
-    # 教学推进建议 + 过渡语（v0.67 ⭐ 前后衔接：判题后自然过渡到下一步）
-    if correct:
-        suggested_next = 'concept'
-        feedback_zh = (
-            f"太棒了，你的回答是正确的！{q.get('explanation', '')}"
-            f"你看，关于「{concept}」你已经理解了。我们继续往下讲。"
-        )
-    else:
-        suggested_next = 'retry'
-        feedback_zh = (
-            f"这道题很可惜，你选错了。{q.get('explanation', '')}"
-            f"没关系，这正好说明「{concept}」还有需要巩固的地方。"
-            f"我再讲一遍，然后你再试试，好吗？"
-        )
+            entry = sm.get(concept)
+            if not isinstance(entry, dict):
+                entry = {"mastery": entry} if isinstance(entry, (int, float)) else {}
+            old = entry.get("mastery")
+            old = old if isinstance(old, (int, float)) and 0 <= old <= 1 else 0.5
+            new_mastery = round(max(0, min(1, old + QUIZ_MASTERY_ALPHA * (0.08 if correct else -0.15))), 3)
+            delta = round(new_mastery - old, 3)
+            prior = entry.get("count", 0)
+            sm[concept] = {**entry, "mastery": new_mastery, "count": 1+(prior if type(prior) is int else 0)}
+    review = None
+    if re.fullmatch(r"(?:u[0-9]+|web_[a-zA-Z0-9_-]{1,100})", str(learner.id)):
+        from services.srs_service import add_card
+        review = add_card(str(learner.id), concept, q["subject"], quality=4 if correct else 2)
+    evidence_status = "disabled"
+    try:
+        db = learning_evidence.store()
+        if db:
+            evidence_status = "recorded" if db.record(str(learner.id), q, correct, confidence) else "skipped"
+    except (OSError, sqlite3.Error, ValueError):
+        logging.getLogger("paeg").warning("小测证据未写入")
+        evidence_status = "unavailable"
+    suggested_next = "concept" if correct else "retry"
+    feedback_zh = ("请试着解释其他选项为什么不成立。" if correct else
+                   "请对照解析，找出你在判断时遗漏的条件，再试一道同类题。")
 
     # v0.67 ⭐ 衔接机制：判题结果写回 chat_hist → 下一次教学能引用（对话连贯）
     try:
@@ -268,6 +278,8 @@ def grade_answer(learner, quiz_id: str, selected_idx: int) -> dict:
         pass
 
     return {
+        'kind': 'objective', 'evidence_status': evidence_status,
+        'review_due': (review or {}).get('due'),
         'correct': correct,
         'correct_idx': q.get('correct_idx', -1),
         'explanation': q.get('explanation', ''),

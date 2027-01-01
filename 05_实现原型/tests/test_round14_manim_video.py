@@ -53,7 +53,7 @@ def test_validate_blocks_no_construct():
     assert "construct" in err
 
 
-def test_render_uses_utf8_encoding(monkeypatch):
+def test_render_uses_utf8_encoding(monkeypatch, tmp_path):
     """render_manim 的 subprocess 调用必须显式 encoding='utf-8'（Round 4 运维修复）。"""
     import manim_service as ms
 
@@ -70,7 +70,7 @@ def test_render_uses_utf8_encoding(monkeypatch):
 
     # 同时 monkeypatch 输出目录存在性：直接伪造成功路径
     monkeypatch.setattr(ms.subprocess, "run", fake_run)
-    monkeypatch.setattr(os.path, "exists", lambda p: True)
+    monkeypatch.setattr(ms, "_MEDIA_DIR", str(tmp_path))
 
     path, err = ms.render_manim(SAFE_CODE, quality="-ql", timeout=30)
     kw = captured.get("kw", {})

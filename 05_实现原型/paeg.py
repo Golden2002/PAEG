@@ -241,6 +241,9 @@ class PAEG:
             self._self_update_agent_loaded = True
         return self.self_update_agent
 
+    from services.turn_runtime import isolated
+
+    @isolated
     def teach(self, learner: LearnerProfile, question: str, subject: str,
               subtopic: str = "") -> dict:
         """
@@ -568,7 +571,7 @@ class PAEG:
                   f"ready={evaluation['ready_to_advance']} / reason={evaluation.get('reason')}）")
             # §3.79 ⭐ 间隔重复接线（孤儿 srs_sm2 → 教学闭环）：评估达标 → 概念入 SRS 复习队列
             try:
-                if evaluation.get("ready_to_advance", True):
+                if evaluation.get("evidence_kind") == "objective" and evaluation.get("ready_to_advance"):
                     from services.srs_service import add_card
                     _uid_srs = str(getattr(learner, "id", "") or "")
                     if _uid_srs:
@@ -869,7 +872,8 @@ class PAEG:
             "concept": session.concept,
             "avg_score": avg_score,
             "success": avg_score >= 0.7,
-            "notes": f"学生 {session.learner.nickname} 在 '{session.concept}' 上的平均掌握度为 {avg_score:.2f}"
+            "evidence_kind": "process_estimate",
+            "notes": f"本轮教学过程估计为 {avg_score:.2f}。学生能否独立解答，还需通过作答验证。"
         }
 
     def _self_reflect(self, session: SessionContext) -> dict:
@@ -951,6 +955,7 @@ class PAEG:
             "subject": session.subject,
             "learner": session.learner.nickname,
             "avg_score": avg,
+            "evidence_kind": "process_estimate",
             "steps_completed": len(session.history),
             "duration_min": len(session.history) * 2,  # 估算
             "worldview_used": tone_info["tone"],

@@ -133,14 +133,22 @@ def set_permission_preset(preset: str) -> bool:
 
 
 def get_permission_preset() -> str:
+    from services.turn_runtime import current
+    turn = current.get()
+    if turn and turn.preset and _active_preset not in {"exam", "read_only"}:
+        return turn.preset
     return _active_preset
 
 
 def is_tool_allowed_by_preset(name: str) -> bool:
     """v0.68+ ⭐ 按当前权限档判定工具是否允许（exam 模式锁写工具）。"""
-    _cfg = PERMISSION_PRESETS.get(_active_preset, PERMISSION_PRESETS["standard"])
-    if not _cfg["allow_write"] and name in _WRITE_TOOLS:
-        return False
+    preset = get_permission_preset()
+    _cfg = PERMISSION_PRESETS.get("standard" if preset == "custom" else preset, PERMISSION_PRESETS["read_only"])
+    if not _cfg["allow_write"]:
+        from services.sandbox import _READ_TOOLS
+        return name not in _WRITE_TOOLS and name in (_READ_TOOLS | {
+            "solve_problem", "compose_dynamic_prompt", "constraint_compose",
+            "run_workflow__teach_minimal", "run_workflow__teach_concept"})
     return True
 
 
@@ -530,6 +538,7 @@ def _extended_tool_defs() -> list:
                     _wf_items = _wf_dict
             except Exception:
                 _wf_items = []
+            from workflows_hub import workflow_schema
             for _wfd in _wf_items:
                 _wn = _wfd.get("id") if isinstance(_wfd, dict) else str(_wfd)
                 if not _wn:
@@ -540,11 +549,8 @@ def _extended_tool_defs() -> list:
                         "type": "function",
                         "function": {
                             "name": _n,
-                            "description": f"执行教学工作流 {_wn}（DAG：诊断→计划→实施→评估）",
-                            "parameters": {"type": "object",
-                                           "properties": {"concept": {"type": "string"},
-                                                          "subject": {"type": "string"}},
-                                           "required": ["concept"]},
+                            "description": _wfd.get("description") or f"执行工作流 {_wn}",
+                            "parameters": workflow_schema(_wn),
                         },
                     })
                     _seen.add(_n)
@@ -956,6 +962,8 @@ def execute_tool(name: str, arguments: Dict[str, Any]) -> str:
     §3.42 W5 ⭐ 新增：工具声明的 timeoutMs 通过 watchdog 强制（不杀进程）。
     超时 → 返回 TOOL_TIMEOUT 错误（含 trace_id），工具表不变，其他工具可继续执行。
     """
+    if not is_tool_allowed_by_preset(name):
+        return "[权限拒绝] 当前教学预设不允许此工具"
     handler = _HANDLERS.get(name)
     if not handler:
         # v0.19.25：fallback 到外部 MCP 工具（mcp__server__tool 形式）

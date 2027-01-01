@@ -27,8 +27,8 @@ class BadLLM:
 
 
 def test_dims_defined():
-    """S1：4 维评分定义完整。"""
-    assert set(DIMS) == {"clarity", "pedagogy", "correctness", "focus"}
+    """S1：7 维评分定义完整。"""
+    assert set(DIMS) == {"clarity", "pedagogy", "correctness", "focus", "hook", "progressive", "recap"}
 
 
 def test_judge_no_llm():

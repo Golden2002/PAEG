@@ -28,7 +28,7 @@ def _fake_web_search(query, max_results=5):
         "[来源 1] Duolingo - 免费法语学习APP\n"
         "适合零基础到中级，游戏化设计，每日打卡。"
     )
-_wst.web_search = _fake_web_search
+
 
 # === Stub 2: subagents._safe_chat ===
 import subagents as _subs
@@ -47,7 +47,7 @@ def _fake_safe_chat(model, system, user=None, messages=None, max_tokens=512, **k
         return "熵是热力学描述系统无序度的状态函数。"
     # 默认通用回答
     return "嗯嗯，咱们继续聊。"
-_subs._safe_chat = _fake_safe_chat
+
 
 # === Stub 3: meta_router.route_intent → LLM 主路由，按 text 直接返回目标 intent ===
 import meta_router as _mr
@@ -71,7 +71,7 @@ def _fake_route_intent(text, llm=None, use_cache=True, mode=None):
             return {"intent": intent, "confidence": conf, "reason": f"stub:{intent}"}
     # 兜底：未匹配视为 chat 低置信度（让规则链兜底）
     return {"intent": "chat", "confidence": 0.3, "reason": "stub:default"}
-_mr.route_intent = _fake_route_intent
+
 
 # === Stub 4: paeg.diagnostor.run / paeg.planner.run / paeg.presenter.run（教学管线）===
 import paeg as _paeg
@@ -136,6 +136,18 @@ from server import app  # noqa: E402
 from prompts import SUBJECT_GRADES  # noqa: E402
 
 client = app.test_client()
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def recommendation_providers(monkeypatch):
+    monkeypatch.setattr(_subs, "_safe_chat", _fake_safe_chat)
+    monkeypatch.setattr(_wst, "web_search", _fake_web_search)
+    monkeypatch.setattr(_wst, "web_search_multi", lambda *a, **kw: [
+        {"title": "Duolingo", "url": "https://example.org", "content": _fake_web_search("French")}])
+    monkeypatch.setattr(_mr, "route_intent", _fake_route_intent)
+
 
 
 def _parse_sse(text: str):

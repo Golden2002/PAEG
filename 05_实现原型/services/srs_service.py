@@ -14,6 +14,8 @@
 """
 from __future__ import annotations
 
+from functools import wraps
+from threading import RLock
 import json
 import os
 from datetime import date, timedelta
@@ -63,6 +65,18 @@ def _next_due(state: Dict[str, Any], today: date) -> str:
     return (today + timedelta(days=_iv)).isoformat()
 
 
+_write_lock = RLock()
+
+
+def _serialized(fn):
+    @wraps(fn)
+    def write(*args, **kwargs):
+        with _write_lock:
+            return fn(*args, **kwargs)
+    return write
+
+
+@_serialized
 def add_card(uid: str, concept: str, subject: str = "",
              quality: int = _DEFAULT_QUALITY) -> Optional[Dict[str, Any]]:
     """教学评估达标后加入/更新复习卡（SM-2 调度）。
@@ -122,6 +136,7 @@ def due_cards(uid: str, today: Optional[str] = None) -> List[Dict[str, Any]]:
     return _out
 
 
+@_serialized
 def review_card(uid: str, concept: str, quality: int) -> Optional[Dict[str, Any]]:
     """学生复习反馈（SM-2 更新）。
 

@@ -3009,6 +3009,8 @@ window._finalizeGeneration = () => {
 
 // ─── 教学主流程（v0.19：流式输出） ───
 async function teach(question, subject, subtopic) {
+  const deepThink = Boolean(STATE.deepThinkNext);
+  const attempt = window.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   // v0.68 ⭐ 修复2（§3.65）：教学模式发送后同样重置深度思考（原只 generalChat 有）
   if (STATE && STATE.deepThinkNext) {
     STATE.deepThinkNext = false;
@@ -3034,6 +3036,7 @@ async function teach(question, subject, subtopic) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         learner_id: STATE.learnerId,
+        deep_think: deepThink, attempt_token: attempt,
         nickname: STATE.nickname,
         grade_level: document.getElementById('grade-select').value,
         // v0.41.6 ⭐ 确定性信号传递：前端已选模式随请求发送（后端据此
@@ -3808,6 +3811,13 @@ function showQuizCard(quiz) {
     <div style="background:var(--bg,#fff);border-radius:14px;padding:24px;max-width:440px;width:90%;box-shadow:0 10px 40px rgba(0,0,0,.3)">
       <h3 style="margin:0 0 10px;font-size:16px">小测一下（${escapeHtml(quiz.concept || '')}）</h3>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.6">${escapeHtml(quiz.stem || '')}</p>
+      <label id="quiz-confidence-label" style="display:block;margin:0 0 14px;font-size:13px">
+        作答前，你有多大把握答对？
+        <select id="quiz-confidence">
+          <option value="">暂不填写</option><option value="0.25">25%</option>
+          <option value="0.5">50%</option><option value="0.75">75%</option><option value="1">100%</option>
+        </select>
+      </label>
       <div id="quiz-options" style="display:flex;flex-direction:column;gap:8px">
         ${(quiz.options || []).map((o, i) => `<button class="quiz-opt" data-idx="${i}" style="padding:10px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft);cursor:pointer;text-align:left;font-size:13px">${String.fromCharCode(65+i)}. ${escapeHtml(o)}</button>`).join('')}
       </div>
@@ -3816,38 +3826,53 @@ function showQuizCard(quiz) {
         <button class="quiz-more" style="padding:8px 14px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px">再来一题</button>
         <button class="quiz-back" style="padding:8px 14px;border:1px solid var(--border);border-radius:8px;background:transparent;cursor:pointer;font-size:13px">回到教学</button>
       
+      </div>
       <!-- v0.67 ⭐ 自定义回答入口 -->
       <div id="quiz-custom" style="display:flex;gap:8px;margin-top:14px;align-items:center">
         <input id="quiz-custom-input" placeholder="或者直接输入你的想法/回答…" style="flex:1;padding:9px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-soft);font-size:13px;color:var(--text)" />
         <button class="quiz-custom-send" style="padding:8px 14px;border:1px solid var(--accent);border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;font-size:13px">发送</button>
-      </div></div>
+      </div>
     </div>`;
   document.body.appendChild(overlay);
+  const confidence = overlay.querySelector('#quiz-confidence');
+  if (quiz.kind === 'self_report') overlay.querySelector('#quiz-confidence-label').style.display = 'none';
+  const options = overlay.querySelectorAll('.quiz-opt');
+  const fb = overlay.querySelector('#quiz-feedback');
+  const act = overlay.querySelector('#quiz-actions');
 
   overlay.querySelectorAll('.quiz-opt').forEach(btn => {
     btn.addEventListener('click', async () => {
       const idx = btn.dataset.idx;
-      // 提交答案
+      options.forEach(b => b.disabled = true);
+      confidence.disabled = true;
       try {
         const resp = await fetch(API_BASE + '/api/teach/quiz/answer', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ learner_id: STATE.learnerId, quiz_id: quiz.quiz_id, selected_idx: idx }),
+          body: JSON.stringify({ learner_id: STATE.learnerId, quiz_id: quiz.quiz_id, selected_idx: Number(idx), confidence: confidence.value ? Number(confidence.value) : null }),
         });
         const res = await resp.json();
-        const fb = overlay.querySelector('#quiz-feedback');
-        const act = overlay.querySelector('#quiz-actions');
-        const color = res.correct ? 'var(--success,#5cd6a4)' : '#e5484d';
+        if (!resp.ok || res.error) {
+          if (resp.status === 409 || resp.status === 410) {
+            fb.style.display = 'block';
+            fb.textContent = '本题已经作答或已失效，请重新出题。';
+            act.style.display = 'flex';
+            return;
+          }
+          throw new Error('请检查网络连接后重试。');
+        }
+        const self = res.kind === 'self_report';
         fb.style.display = 'block';
-        fb.style.color = color;
-        fb.innerHTML = '<b>' + (res.correct ? '回答正确！' : '回答错误') + '</b> ' + escapeHtml(res.feedback_zh || '') +
-          '<br><span style="color:var(--text-dim)">' + escapeHtml(res.explanation || '') + '</span>' +
-          (res.new_mastery ? '<br><small>掌握度：' + res.new_mastery + '</small>' : '');
+        fb.style.color = self ? 'inherit' : res.correct ? 'var(--success,#197358)' : '#b44141';
+        const label = self ? '本题为自评，不计分。' : res.correct ? '回答正确。' : '请再想一想。';
+        fb.innerHTML = '<b>' + label + '</b> ' + escapeHtml(res.feedback_zh || '') +
+          (res.explanation ? '<br>' + escapeHtml(res.explanation) : '');
         act.style.display = 'flex';
-        overlay.querySelectorAll('.quiz-opt').forEach(b => { b.disabled = true; b.style.opacity = '.6'; });
       } catch (e) {
         fb.style.display = 'block';
-        fb.textContent = '判题失败：' + e.message;
+        fb.textContent = '未能取得判题结果，请重试。';
+        options.forEach(b => b.disabled = false);
+        confidence.disabled = false;
       }
     });
   });

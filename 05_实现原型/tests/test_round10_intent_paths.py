@@ -129,7 +129,7 @@ def test_presenter_no_notes_unchanged():
 def test_detour_note_flexible_guidance_strategy():
     """§3.79 Round 11/12 策略：不强制拉回、柔性引导；问句成分完整（去 AI 味）。"""
     _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                      "server.py")
+                      "services", "teaching_stream.py")
     src = open(_p, encoding="utf-8").read()
     # 柔性引导：提醒主线"随时告诉我" + 主动询问选择
     assert "柔性引导" in src

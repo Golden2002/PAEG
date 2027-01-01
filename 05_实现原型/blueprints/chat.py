@@ -403,12 +403,6 @@ def general_chat_stream():
     """
     data = request.get_json(force=True)
     text = (data.get("text") or "").strip()
-    # v0.62 ⭐ 深度思考（per-turn）：前端按钮 → 本条消息临时启用 reasoner，
-    # 生成器结束自动恢复默认（不污染后续对话）。
-    _dt_requested = bool(data.get("deep_think"))
-    _dt_prev_env = os.environ.get("PAEG_REASONING")
-    if _dt_requested:
-        os.environ["PAEG_REASONING"] = "on"
     if not text:
         # v0.40.5 ⭐ 修复：空输入返回 200 + 友好提示（此前 400，混沌测试要求 200）
         def gen_empty_chat():
@@ -614,6 +608,13 @@ def general_chat_stream():
     def generate():
         import time as _time
         from subagents import _safe_chat
+
+        # 观测用事件只携带通道和长度，不向监听器复制学生原文。
+        try:
+            from hooks_hub import get_hooks_hub
+            get_hooks_hub().run_hook("message.before_user", {"mode": "chat", "length": len(text)})
+        except Exception:
+            logger.warning("聊天事件未能记录")
 
         # v0.19.27：情绪与心理支持——闲聊模式下表达情绪/心理/人生困惑走 AffectionSupportor
         try:
@@ -893,17 +894,6 @@ def general_chat_stream():
                 pass
 
         yield f"event: done\ndata: {json.dumps({'ok': True}, ensure_ascii=False)}\n\n"
-        # v0.62 ⭐ 深度思考 per-turn：生成结束恢复 env（不污染后续对话）
-        if _dt_requested:
-            try:
-                if _dt_prev_env is None:
-                    os.environ.pop("PAEG_REASONING", None)
-                else:
-                    os.environ["PAEG_REASONING"] = _dt_prev_env
-            except Exception as _e:
-                print(f"[PAEG][server.py] 静默异常 {type(_e).__name__}: {_e}")
-                pass
-
     return Response(generate(), mimetype="text/event-stream",
                     headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 

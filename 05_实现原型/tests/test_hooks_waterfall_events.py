@@ -38,7 +38,7 @@ def test_hooks_hub_supports_llm_and_tools_events():
 def test_teach_stream_source_emits_llm_and_tools_events():
     """teach_stream 源码引用了 llm/stream 与 tools/* 事件发射（静态断言接线）。"""
     import inspect
-    import server as server_mod
+    from services import teaching_stream as server_mod
     src = inspect.getsource(server_mod)
     # teach_stream 是 SSE 教学流，其中应包含 hook 事件发射点
     assert "llm/stream" in src or "tools/pre-execute" in src or "run_hook" in src
@@ -47,9 +47,9 @@ def test_teach_stream_source_emits_llm_and_tools_events():
 def test_chat_stream_source_emits_hook_events():
     """chat_stream 源码也应有 hook 事件发射点（与 teach 对称）。"""
     import inspect
-    import server as server_mod
+    from blueprints import chat as server_mod
     src = inspect.getsource(server_mod)
-    assert "run_hook" in src
+    assert 'run_hook("message.before_user"' in src
 
 
 def test_hooks_llm_stream_registered_in_default_config():

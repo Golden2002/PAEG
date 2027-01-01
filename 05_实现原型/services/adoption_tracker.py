@@ -50,21 +50,22 @@ def record_adoption(source: str, adopted: bool, content: Optional[str] = None,
         return False
 
 
-def compute_acceptance(window_days: Optional[int] = None) -> Dict[str, Any]:
+def compute_acceptance(window_days: Optional[int] = None, *, path=None) -> Dict[str, Any]:
     """精确计算自我更新采纳率（读 adoption_events.jsonl）。
 
     Returns:
         {"total": N, "adopted": N, "rejected": N,
          "acceptance_rate": float|None, "by_source": {...}, "note": str}
     """
+    path = path or _EVENTS_LOG
     rows: List[Dict[str, Any]] = []
     try:
-        if os.path.isfile(_EVENTS_LOG):
+        if os.path.isfile(path):
             import datetime as _dt
             cutoff = None
             if window_days:
                 cutoff = (_dt.datetime.now() - _dt.timedelta(days=window_days)).isoformat()
-            with open(_EVENTS_LOG, encoding="utf-8") as f:
+            with open(path, encoding="utf-8") as f:
                 for line in f:
                     line = line.strip()
                     if not line:
@@ -75,7 +76,8 @@ def compute_acceptance(window_days: Optional[int] = None) -> Dict[str, Any]:
                         continue
                     if cutoff and str(r.get("ts", "")) < cutoff:
                         continue
-                    rows.append(r)
+                    if isinstance(r, dict) and type(r.get("adopted")) is bool:
+                        rows.append(r)
     except Exception:
         pass
 

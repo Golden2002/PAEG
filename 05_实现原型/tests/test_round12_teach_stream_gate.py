@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import pytest
 
-_SERVER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server.py")
+_SERVER = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "services", "teaching_stream.py")
 
 
 def _src() -> str:

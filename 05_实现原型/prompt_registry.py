@@ -28,31 +28,47 @@ class PromptRegistry:
 
     def __init__(self, registry_path: str = DEFAULT_REGISTRY_PATH):
         self._path = registry_path
+        self._fallback = os.path.join(os.path.dirname(__file__), "config", "defaults", "prompt_registry.json") if registry_path == DEFAULT_REGISTRY_PATH else None
+        self._loaded = None
         self._raw: Dict[str, Any] = {}
         self._mtime: float = -1.0
         self.load()
 
     # ── 装载 / 热更新 ──
-    def load(self) -> None:
-        """装载注册表（缺失/损坏 → 空，不抛异常）。"""
-        try:
-            with open(self._path, encoding="utf-8") as f:
-                d = json.load(f)
-            if isinstance(d, dict) and "blocks" in d:
-                self._raw = d
-                self._mtime = os.path.getmtime(self._path)
-        except Exception:
-            self._raw = {"blocks": [], "scenarios": {}}
-
-    def reload_if_changed(self) -> bool:
-        """热更新：文件变更时重新装载。返回是否重载。"""
-        try:
-            m = os.path.getmtime(self._path)
-            if m != self._mtime:
-                self.load()
+    def load(self):
+        """Prefer local configuration, preserve last good snapshot on partial writes."""
+        for path in (self._path, self._fallback):
+            if not path:
+                continue
+            try:
+                with open(path, encoding="utf-8-sig") as f:
+                    stamp = os.fstat(f.fileno()).st_mtime_ns
+                    data = json.load(f)
+                blocks = data["blocks"]
+                if not isinstance(data["scenarios"], dict) or not isinstance(blocks, list) or not blocks:
+                    raise ValueError("invalid registry")
+                if any(not isinstance(b, dict) or not isinstance(b.get("source"), str)
+                       or not isinstance(b.get("scenarios"), list) or not isinstance(b.get("id"), str)
+                       or not isinstance(b.get("priority", 50), int) for b in blocks):
+                    raise ValueError("invalid block")
+                if len({b["id"] for b in blocks}) != len(blocks):
+                    raise ValueError("duplicate block")
+                self._raw, self._loaded, self._mtime = data, path, stamp
                 return True
-        except Exception:
-            pass
+            except FileNotFoundError:
+                continue
+            except (OSError, ValueError, TypeError, KeyError):
+                if self._raw:
+                    return False
+        return False
+
+    def reload_if_changed(self):
+        path = self._path if os.path.exists(self._path) else self._fallback
+        try:
+            if path and (path != self._loaded or os.stat(path).st_mtime_ns != self._mtime):
+                return self.load()
+        except OSError:
+            return False
         return False
 
     # ── 查询 ──
@@ -85,6 +101,7 @@ class PromptRegistry:
 
         Returns: (system_prompt, trace)。trace 列出拼入块/来源/优先级/长度/user_input 标记。
         """
+        self.reload_if_changed()
         inputs = inputs or {}
         candidates = [
             b for b in self.blocks

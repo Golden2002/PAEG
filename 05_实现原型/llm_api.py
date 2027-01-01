@@ -14,6 +14,7 @@ PAEG v0.5 模型接口层（ModelAPI）。
 """
 
 import json
+from services.turn_runtime import reasoning_setting
 import os
 import sys
 from typing import Optional
@@ -398,7 +399,7 @@ def auto_detect_model_api(verbose: bool = True) -> ModelAPI:
 
     def _maybe_reasoner(key: str, base: str, model: str, **kw) -> ModelAPI:
         """PAEG_REASONING=on 或 PAEG_MODEL 含 reasoner/v4-pro → ReasonerModelAPI。"""
-        reasoning = os.environ.get("PAEG_REASONING", "off").lower() in ("on", "1", "true")
+        reasoning = reasoning_setting() in ("on", "1", "true")
         pro_reasoner = ("pro" in model.lower() or "reasoner" in model.lower())
         effort = os.environ.get("PAEG_REASONING_EFFORT", "high")
         if reasoning or pro_reasoner:

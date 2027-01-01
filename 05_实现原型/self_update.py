@@ -174,30 +174,26 @@ class SelfUpdater:
             except Exception as _re:
                 print(f"[PAEG] reflections SQLite 写入失败: {_re}")
 
-        # 2. 如果教学成功，提炼模式
-        if any(r.get('success', False) for r in session.reflections):
-            for evaluation in session.evaluations:
-                if evaluation.get('score', 0) > 0.85:
+        # The quality of the explanation is not a measurement of the learner.
+        if session.evaluations:
+            subject = session.subject
+            entry = session.learner.subjects_mastery.setdefault(subject, {"mastery": 0.5, "count": 0})
+            if not isinstance(entry, dict):
+                entry = {"mastery": entry, "count": 0}
+                session.learner.subjects_mastery[subject] = entry
+            entry.setdefault("mastery", 0.5)
+            entry["process_estimate"] = round(sum(e["score"] for e in session.evaluations)/len(session.evaluations), 3)
+            observed = [e["score"] for e in session.evaluations if e.get("evidence_kind") == "objective"]
+            if observed:
+                value = sum(observed) / len(observed)
+                entry["mastery"] = round(PROFILE_EMA_ALPHA * value + (1-PROFILE_EMA_ALPHA) * entry["mastery"], 3)
+                entry["count"] = entry.get("count", 0) + 1
+                if value > .85 and any(r.get("success") for r in session.reflections):
                     self.strategies_discovered.append({
                         "discovered_at": datetime.now().isoformat(),
-                        "learner_profile": {
-                            "grade_level": session.learner.grade_level,
-                            "cognitive_style": session.learner.cognitive_style
-                        },
-                        "concept": session.concept,
-                        "score": evaluation['score']
-                    })
-
-        # 3. 更新画像掌握度（EMA）
-        if session.evaluations:
-            avg_score = sum(e['score'] for e in session.evaluations) / len(session.evaluations)
-            subject = session.subject
-            if subject not in session.learner.subjects_mastery:
-                session.learner.subjects_mastery[subject] = {"mastery": 0.5, "count": 0}
-            old = session.learner.subjects_mastery[subject]["mastery"]
-            new = PROFILE_EMA_ALPHA * avg_score + (1 - PROFILE_EMA_ALPHA) * old
-            session.learner.subjects_mastery[subject]["mastery"] = round(new, 3)
-            session.learner.subjects_mastery[subject]["count"] += 1
+                        "learner_profile": {"grade_level": session.learner.grade_level,
+                                            "cognitive_style": session.learner.cognitive_style},
+                        "concept": session.concept, "score": value})
 
         # 4. 画像落盘
         self._save_profile(session.learner)

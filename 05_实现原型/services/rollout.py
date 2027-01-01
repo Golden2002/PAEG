@@ -179,3 +179,20 @@ def recent_runs(limit: int = 20) -> List[dict]:
 
 __all__ = ["begin_run", "record_event", "save_state", "get_state",
            "list_events", "recent_runs"]
+
+
+def finish_run(rid, learner_id, status, last_stage):
+    """Commit terminal event and snapshot together, even for early exits."""
+    from contextlib import closing
+    try:
+        now = time.time()
+        state = {"stage": "done", "status": status, "last_stage": last_stage}
+        payload = json.dumps(state)
+        with _LOCK, closing(_conn()) as conn, conn:
+            conn.execute("INSERT INTO rollouts(id,stage,event_type,payload_json,ts) VALUES(?,?,?,?,?)",
+                         (rid, "done", "done", payload, now))
+            conn.execute("INSERT OR REPLACE INTO run_state VALUES(?,?,?,?,?)",
+                         (rid, learner_id, "", payload, now))
+        return True
+    except sqlite3.Error:
+        return False

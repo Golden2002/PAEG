@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import pytest
 
 PROJ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SERVER = os.path.join(PROJ, "server.py")
+SERVER = os.path.join(PROJ, "services", "teaching_stream.py")
 GUI = os.path.join(os.path.dirname(PROJ), "09_GUI前端", "index.html")
 
 
@@ -67,7 +67,7 @@ def test_subagents_imports_sys():
     此前缺 import → LLM 动态规划 JSON 解析失败时，降级 print 抛 NameError
     中断教学流（test_teach_stream_always_completes 暴露，运维友好性 bug）。
     """
-    src = open(os.path.join(PROJ, "subagents.py"), encoding="utf-8").read()
+    src = open(os.path.join(PROJ, "agents", "planner.py"), encoding="utf-8").read()
     assert re.search(r"^import sys\b", src, re.M), "subagents.py 缺顶层 import sys"
     # file=sys.stderr 用法必须能被 sys import 支撑
     assert "file=sys.stderr" in src

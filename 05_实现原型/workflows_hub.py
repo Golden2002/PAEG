@@ -20,6 +20,7 @@ v0.68+ ⭐ MVP（借鉴 deepseek-harness plain-JS workflow 思想，声明式 JS
 """
 from __future__ import annotations
 
+from services.workflow_runtime import ordered, execute, run_teaching_stage, check_value
 import datetime
 import importlib
 import json
@@ -27,6 +28,12 @@ import os
 import threading
 import uuid
 from typing import Any, Callable, Dict, List, Optional
+
+
+def workflow_schema(name):
+    primary = {"teach_materials": "topic", "tool_dev": "requirement"}.get(name, "concept")
+    return {"type": "object", "properties": {k: {"type": "string"}
+            for k in (primary, "subject", "grade_level", "stage")}, "required": [primary]}
 
 
 class WorkflowStep:
@@ -69,30 +76,12 @@ class Workflow:
         self._by_id[_st.id] = _st
 
     def topo_order(self) -> List[WorkflowStep]:
-        """拓扑排序（依赖在前）。返回执行顺序。"""
-        _done: set = set()
-        _order: List[WorkflowStep] = []
-        _max_iter = len(self.steps) * len(self.steps) + 1
-
-        def _visit(st: WorkflowStep, depth: int = 0):
-            if st.id in _done or depth > _max_iter:
-                return
-            for _dep in st.depends_on:
-                _d = self._by_id.get(_dep)
-                if _d:
-                    _visit(_d, depth + 1)
-            if st.id not in _done:
-                _done.add(st.id)
-                _order.append(st)
-
-        for _st in self.steps:
-            _visit(_st)
-        return _order
+        return ordered(self.steps)
 
     def to_dict(self) -> dict:
         return {"id": self.id, "description": self.description,
                 "steps": [{"id": s.id, "type": s.type, "agent": s.agent,
-                           "tool": s.tool, "skill": s.skill, "depends_on": s.depends_on}
+                           "config": s.config, "tool": s.tool, "skill": s.skill, "depends_on": s.depends_on}
                           for s in self.steps]}
 
 
@@ -109,7 +98,8 @@ class WorkflowsHub:
     def reload(self):
         """扫描 config/workflows/*.json → 加载工作流。"""
         with self._lock:
-            self.workflows.clear()
+            candidate = {}
+            self.load_errors = {}
             if not os.path.isdir(self.dir_path):
                 return
             for _f in sorted(os.listdir(self.dir_path)):
@@ -124,9 +114,14 @@ class WorkflowsHub:
                         description=str(_data.get("description") or ""),
                         steps=_data.get("steps") or [],
                     )
-                    self.workflows[_wf.id] = _wf
+                    if not _wf.steps or _wf.id in candidate:
+                        raise ValueError("流程为空或 ID 重复")
+                    _wf.topo_order()
+                    candidate[_wf.id] = _wf
                 except Exception as e:
-                    print(f"[workflows_hub] 加载 {_f} 失败: {e}")
+                    self.load_errors[_f] = str(e)
+            if not self.load_errors or not self.workflows:
+                self.workflows = candidate
 
     # ─── 工具定义（LLM 可见：run_workflow__<id>） ───
     def tool_defs(self) -> List[dict]:
@@ -135,47 +130,47 @@ class WorkflowsHub:
             "function": {
                 "name": f"run_workflow__{wf.id}",
                 "description": f"运行工作流「{wf.id}」：{wf.description}",
-                "parameters": {"type": "object", "properties": {}, "required": []},
+                "parameters": workflow_schema(wf.id),
             },
         } for wf in self.workflows.values()]
 
     # ─── 执行 ───
-    def invoke(self, wf_id: str, args: dict = None) -> str:
-        """执行工作流（DAG 拓扑序）。返回结果摘要。"""
+    from services.turn_runtime import isolated
+
+    @isolated
+    def run(self, wf_id, args=None):
         with self._lock:
-            _wf = self.workflows.get(wf_id)
-        if _wf is None:
-            return f"工作流不存在: {wf_id}"
-        _args = args or {}
-        _order = _wf.topo_order()
-        _results: Dict[str, Any] = {}
-        _log = []
-        for _st in _order:
-            _r = self._run_step(_st, _args, _results)
-            _results[_st.id] = _r
-            _log.append(f"✓ {_st.id} ({_st.type}): {str(_r)[:60]}")
-        return "\n".join(_log) + f"\n[workflow {wf_id} 完成]"
+            wf = self.workflows.get(wf_id)
+        if wf is None:
+            raise KeyError(wf_id)
+        params = {"stage": "high", **(args or {})}
+        # Caller cannot supply private state. Each invocation has a new teaching session.
+        params["_session_state"] = {}
+        if wf_id in {"teach_minimal", "teach_concept", "teach_materials", "tool_dev"}:
+            key = workflow_schema(wf_id)["required"][0]
+            if not isinstance(params.get(key), str) or not params[key].strip():
+                raise ValueError(f"缺少参数 {key}")
+        return execute(wf.steps, lambda step, values: self._run_step(step, params, values))
 
-    def _run_step(self, st: WorkflowStep, args: dict, results: dict) -> str:
-        """执行单步（subagent/tool/skill/llm/programmatic）。
-
-        §3.44 PTC-1 ⭐（v1.1.5）：新增 programmatic 步骤——把连续多步操作
-        组织成 Python 程序一次执行（dsh PTC 模式移植）。
-        """
+    def invoke(self, wf_id: str, args: dict = None) -> str:
         try:
-            if st.type == "subagent":
-                return self._run_subagent(st, args, results)
-            if st.type == "tool":
-                return self._run_tool(st, args, results)
-            if st.type == "skill":
-                return self._run_skill(st, args, results)
-            if st.type == "llm":
-                return self._run_llm(st, args, results)
-            if st.type == "programmatic":
-                return self._run_programmatic(st, args, results)
-            return f"未知步骤类型: {st.type}"
-        except Exception as e:
-            return f"步骤 {st.id} 失败: {e}"
+            outcomes = self.run(wf_id, args)
+        except KeyError:
+            return f"工作流不存在: {wf_id}"
+        except ValueError as exc:
+            return f"工作流配置或参数错误: {exc}"
+        labels = {"success": "成功", "failed": "失败", "blocked": "跳过"}
+        lines = [f"{labels[r.status]} {r.step_id}: "
+                 + (str(r.value)[:120] if r.status == "success" else r.reason)
+                 for r in outcomes]
+        status = "完成" if all(r.status == "success" for r in outcomes) else "未完成"
+        return "\n".join(lines + [f"[workflow {wf_id} {status}]"])
+
+    def _run_step(self, st, args, results):
+        handlers = {"subagent": self._run_subagent, "tool": self._run_tool,
+                    "skill": self._run_skill, "llm": self._run_llm,
+                    "programmatic": self._run_programmatic}
+        return handlers[st.type](st, args, results)
 
     def _run_programmatic(self, st: WorkflowStep, args: dict, results: dict) -> str:
         """§3.44 PTC-1 ⭐ 程序化步骤：执行 Python 代码片段一次完成连续多步。
@@ -215,72 +210,34 @@ class WorkflowsHub:
             result = _ns.get("_result") or _ns.get("result") or ""
             return str(result) if result else "[programmatic 完成]"
         except Exception as e:
-            return f"programmatic 步骤 {st.id} 执行失败: {e}"
+            return f"programmatic 执行失败: {type(e).__name__}"
 
     def _run_subagent(self, st: WorkflowStep, args: dict, results: dict) -> str:
-        """调 9 个子代理（diagnostor/planner/presenter/evaluator/adapter/...）。
-
-        §3.38 A2 ⭐ H-4（v1.1.4）：tool-workflow/agent-start + agent-end 生命周期事件。
-        """
         from infra.runtime import get_llm, get_paeg
-        _llm = get_llm()
-        _paeg = get_paeg()
-        _agent_name = st.agent
-        # v0.70+ §3.27：占位符替换（config 里 {step_id}/{param}）
-        _cfg = self._resolve_placeholders(dict(st.config or {}), results, args)
-        _sub = getattr(_paeg, _agent_name, None)
-        if _sub is None:
-            # 尝试 subagents 模块
+        from observability import emit_event_typed
+        agent = st.agent
+        cfg = self._resolve_placeholders(st.config, results, args)
+        prompt = str(cfg.get("input") or args.get("concept") or args.get("topic") or "")
+        run_id = uuid.uuid4().hex
+        def emit(phase, **extra):
             try:
-                import subagents as _sa
-                _sub = getattr(_sa, _agent_name, None)
-            except Exception:
-                _sub = None
-        if _sub is None:
-            return f"子代理不存在: {_agent_name}"
-        # 调用子代理（presenter.run / diagnostor.run 等）
-        _cfg = dict(st.config or {})
-        _input = str(_cfg.get("input") or args.get("concept") or args.get("topic") or "")
-        # §3.38 A2：agent-start 事件（runId UUID 配对）
-        _run_id = f"wf-{id(self)}-{_agent_name}-{datetime.datetime.now().strftime('%H%M%S%f')}"
-        try:
-            from observability import emit_event_typed
-            emit_event_typed("tool-workflow/agent-start",
-                             agent=_agent_name, run_id=_run_id,
-                             learner_id=str(getattr(args.get("learner"), "id", "anon")),
-                             subject=args.get("subject") or "general")
-        except Exception:
-            pass
-        try:
-            # §3.79 Round 2 ⭐ 修复：planner 签名是 run(learner, diagnosis, subject, concept)——
-            # 通用 subagent 调用形状不匹配（Planner.run missing 2 required positional）
-            if _agent_name == "planner":
-                _r = _sub.run(
-                    learner=args.get("learner"), diagnosis={},
-                    subject=args.get("subject") or "general", concept=_input)
-            else:
-                _r = _sub.run(_llm, _input, learner=args.get("learner"),
-                              subject=args.get("subject") or "general")
-            if isinstance(_r, dict):
-                return str(_r.get("content") or _r.get("presentation")
-                           or json.dumps(_r, ensure_ascii=False)[:300])
-            return str(_r)[:300]
-        except TypeError:
-            # 子代理签名不同：尝试通用调用
-            try:
-                _r = _sub.run(_llm, _input)
-                return str(_r)[:300]
-            except Exception as e:
-                return f"子代理 {_agent_name} 调用失败: {e}"
-        finally:
-            # §3.38 A2：agent-end 事件
-            try:
-                from observability import emit_event_typed
-                emit_event_typed("tool-workflow/agent-end",
-                                 agent=_agent_name, run_id=_run_id,
-                                 stop_reason="completed")
+                emit_event_typed("tool-workflow/agent-" + phase, agent=agent, run_id=run_id, **extra)
             except Exception:
                 pass
+        emit("start")
+        reason = "failed"
+        try:
+            paeg = get_paeg()
+            if agent in {"diagnostor", "planner", "presenter", "evaluator", "adapter", "reflection"}:
+                result = run_teaching_stage(agent, paeg, args, prompt, args.get("_session_state", {}))
+            else:
+                result = getattr(paeg, agent).run(get_llm(), prompt, learner=args.get("learner"),
+                                                  subject=args.get("subject") or "general")
+            check_value(result)
+            reason = "completed"
+            return result
+        finally:
+            emit("end", stop_reason=reason)
 
     def _run_tool(self, st: WorkflowStep, args: dict, results: dict) -> str:
         _tool = st.tool
@@ -299,7 +256,7 @@ class WorkflowsHub:
         失败回退 LLM 生成 Markdown 缩进树。"""
         _topic = str(targs.get("topic") or targs.get("concept") or args.get("topic") or "")
         if not _topic:
-            return "knowledge_map 缺 topic"
+            raise ValueError("缺少主题")
         try:
             from knowledge_map import handle_knowledge_map
             from infra.runtime import get_llm
@@ -321,16 +278,16 @@ class WorkflowsHub:
                 "你是知识导图生成器。只输出 Markdown 缩进树（根→一级分支→二级要点），不要解释。",
                 f"主题：{_topic}\n学段：{targs.get('stage', 'high')}\n请生成知识导图。",
                 max_tokens=1200)
-            return str(_raw or "")[:2000] or "(知识导图生成失败)"
+            return str(_raw or "")[:2000] or None
         except Exception as _e:
-            return f"knowledge_map 失败: {_e}"
+            raise
 
     def _workflow_keyword_doc(self, targs: dict, args: dict) -> str:
         """讲义草稿生成（workflow 工具兜底）：基于大纲关键词生成结构化讲义。"""
         _topic = str(targs.get("topic") or args.get("topic") or "")
         _outline = str(targs.get("outline") or "")
         if not _topic:
-            return "keyword_doc 缺 topic"
+            raise ValueError("缺少主题")
         try:
             from subagents import _safe_chat
             from infra.runtime import get_llm
@@ -343,10 +300,10 @@ class WorkflowsHub:
                 max_tokens=2000)
             _txt = str(_raw or "").strip()
             if len(_txt) < 60:
-                return "(讲义生成过短)"
+                raise ValueError("讲义生成过短")
             return _txt
         except Exception as _e:
-            return f"keyword_doc 失败: {_e}"
+            raise
 
     # v0.70+ §3.27：统一占位符替换——{step_id} 从 results 取，{param} 从 args 取
     def _resolve_placeholders(self, cfg: dict, results: dict, args: dict = None) -> dict:
@@ -359,9 +316,11 @@ class WorkflowsHub:
                     _key = m.group(1)
                     if _key in results:
                         _rv = results[_key]
-                        return _rv if isinstance(_rv, str) else str(_rv)
+                        return _rv if isinstance(_rv, str) else json.dumps(_rv, ensure_ascii=False)
                     return str(_args.get(_key, m.group(0)))
                 _out[_k] = _re.sub(r"\{([a-zA-Z0-9_]+)\}", _sub, _v)
+            elif isinstance(_v, list):
+                _out[_k] = list(self._resolve_placeholders(dict(enumerate(_v)), results, _args).values())
             elif isinstance(_v, dict):
                 _out[_k] = self._resolve_placeholders(_v, results, _args)
             else:

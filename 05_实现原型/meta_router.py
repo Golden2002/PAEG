@@ -138,12 +138,10 @@ def is_study_plan_intent(text: str, learner=None) -> bool:
 # v0.19.15：知识库查询检测——用户问"你学过什么/你的知识库/你懂哪些"
 # 固定关键词"知识库"，查询 Library 汇报已收录知识 + 提示可上传资料
 KNOWLEDGE_QUERY_PATTERNS = [
-    r"知识库|你(的)?知识|资料库",
-    r"(你|我)?(学|学习|懂|掌握|知道|会|有)(过|了)?(什么|哪些|些).{0,4}(知识|内容)?",
-    r"(学|懂|会|知道|掌握)(了|过)?(什么|哪些)",
-    r"有哪些知识|有什么知识|会什么|懂什么|知道什么",
-    r"你学了|你学了什么|你懂哪些|你了解什么",
-    r"知识库里|库里",
+    r"知识库|资料库|库里|你的知识储备",
+    r"(?:你|我|我们)(?:已经|以前|之前|曾经|目前|都|还)*(?:学习?|懂|掌握|知道|会|了解|收藏|收录)(?:过|了)?(?:什么|哪些|些)",
+    r"(?:有|收录|收藏)(?:了)?(?:什么|哪些).{0,8}(?:资料|教材|藏书|课程资源|课件|笔记|文献)",
+    r"^(?:你|我)?(?:学习?|懂|会|知道|掌握)(?:了|过)?(?:什么|哪些)(?:知识|内容)?[？?。]*$",
 ]
 KNOWLEDGE_COMPILED = [re.compile(p, re.IGNORECASE) for p in KNOWLEDGE_QUERY_PATTERNS]
 
@@ -1268,18 +1266,17 @@ def is_intent_with_material(text: str) -> bool:
     t = (text or "").strip()
     if not t:
         return False
-    cache_key = t[:60]
-    if cache_key in _IS_INTENT_CACHE:
-        return _IS_INTENT_CACHE[cache_key]
-    result = False
-    # 信号 1：长文本 + 分隔符
+    # 同一段指令的末尾可能附有文本，也可能没有。不要按开头缓存跨请求结论。
     if len(t) > 60 and any(sep in t for sep in _SEP_MARKERS):
-        result = True
-    # 信号 2：复合指令关键词（长度 ≥ 20，避免"你好"类误判）
-    elif _COMPOSITE_CMD.search(t) and len(t) >= 20:
-        result = True
-    _IS_INTENT_CACHE[cache_key] = result
-    return result
+        return True
+    if not _COMPOSITE_CMD.search(t):
+        return False
+    # 长度和礼貌用语本身都不能证明学生提交了资料。
+    return bool(re.search(
+        r"这(?:段|篇|份|个代码|道题)|下(?:面|文)|以下|附件|上传的|"
+        r"(?:分析|翻译|点评|检查|润色|批改|总结|解读).{0,10}[:：]\s*\S|"
+        r"[:：]\s*\n\s*\S|```", t
+    ))
 
 
 def split_intent_and_material(text: str):

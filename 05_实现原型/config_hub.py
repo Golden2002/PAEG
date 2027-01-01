@@ -176,6 +176,9 @@ class ConfigHub:
         - run_workflow__* → Workflow 执行
         - 其他         → 内置 _HANDLERS
         """
+        from tool_registry import is_tool_allowed_by_preset
+        if not is_tool_allowed_by_preset(name):
+            return "[权限拒绝] 当前教学预设不允许此工具"
         # tool.before 钩子（阶段 2）
         if self.hooks is not None:
             try:

@@ -18,11 +18,11 @@ import threading
 
 import pytest
 
-import server as server_mod
+from services import teaching_stream as server_mod
 
 
-# ── 从 server.py 提取续讲判定与缓存消费逻辑（防止源码内联难测）────────
-# 测试策略：解析 server.py 源码，断言关键守卫的存在与顺序（静态守护），
+# ── 从 services/teaching_stream.py 提取续讲判定与缓存消费逻辑（防止源码内联难测）────────
+# 测试策略：解析 services/teaching_stream.py 源码，断言关键守卫的存在与顺序（静态守护），
 # 再通过运行时的 SESSIONS 状态模拟验证（动态守护）。
 
 SRV_SRC = open(server_mod.__file__, encoding="utf-8").read()
@@ -110,7 +110,7 @@ class TestPregenRuntime:
         pending = SESSIONS.get(f"teach_plan_{learner_id}") or []
         is_cont = bool(pending)
         assert is_cont, "续讲轮判定应为 True"
-        # 缓存读取逻辑（与 server.py 对齐）
+        # 缓存读取逻辑（与 services/teaching_stream.py 对齐）
         fresh_inst = ""
         inst_changes = bool(fresh_inst and "用户要继续" not in fresh_inst)
         assert not inst_changes, "空指令不应失效缓存"

@@ -63,7 +63,10 @@ def _get_config_from_file() -> Optional[dict]:
     """v1.1 §3.36 ⭐ 从独立数据文件加载约束配置（不依赖 prompts.py，可移植）。
     constraint_config.json 含 layers/l0_reserved_rules/group_rules/group_names/mask_to_layer。"""
     try:
-        with open(_CONSTRAINT_CONFIG_PATH, encoding="utf-8") as f:
+        path = _CONSTRAINT_CONFIG_PATH
+        if not os.path.isfile(path):
+            path = os.path.join(os.path.dirname(__file__), "config", "defaults", "constraint_config.json")
+        with open(path, encoding="utf-8-sig") as f:
             data = json.load(f)
         if not isinstance(data, dict) or "layers" not in data:
             return None
@@ -280,6 +283,7 @@ def constraint_layer_set(session: Optional[str] = None, layer: int = 4,
         names = dict(c["group_names"]) if c else {}
         parts = [f"## 输出效果约束（当前 L{layer} · {reason or '默认'}）",
                  "L0 保底规则全部保留（语言规范/公式/反AI腔/安全）——永不放开。"]
+        parts.extend(f"- {rule}" for rule in _merged_always_active())
         for g in sorted(opened):
             gname = names.get(g, g)
             g_data = groups.get(g, {})

@@ -1,5 +1,7 @@
 # PAEG — Pedagogical Agent with Evolving Growth
 
+> 本地架构试验分支以 4b4a16f 为基线。[功能地图与验证结果](docs/PAEG功能与架构.md) · [配置与接口迁移](docs/教学运行时决策.md)。本分支未发布。以下版本信息保留原公开版本的说明。
+
 基于**西蒙娜·薇依（Simone Weil）**教育哲学、由 Agent 架构驱动的 AI 教育智能体（**v1.2.0 · 35 学科 × 4 学段 + 10 subagent + 自我进化 + 双 LLM 约束引擎**）。
 
 ![Version](https://img.shields.io/badge/version-v1.2.0-blue.svg) ![Released](https://img.shields.io/badge/release-2026--08--15-green.svg) ![License](https://img.shields.io/badge/License-MIT-yellow.svg) ![Python](https://img.shields.io/badge/python-3.12-blue.svg) ![LLM](https://img.shields.io/badge/LLM-DeepSeek-FF6B35.svg) ![MCP](https://img.shields.io/badge/MCP-fastmcp-purple.svg) ![Subjects](https://img.shields.io/badge/subjects-35-orange.svg)

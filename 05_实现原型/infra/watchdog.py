@@ -122,7 +122,8 @@ def run_with_timeout(fn: Callable[..., Any],
 
     timeout_sec = int(timeout_ms) / 1000.0
     executor = _get_executor()
-    future = executor.submit(fn, *args, **kwargs)
+    from contextvars import copy_context
+    future = executor.submit(copy_context().run, fn, *args, **kwargs)
     try:
         return future.result(timeout=timeout_sec)
     except concurrent.futures.TimeoutError:

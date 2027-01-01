@@ -40,7 +40,7 @@ def test_concept_graph_missing_node_tolerant():
 def test_presenter_has_graph_injection_point():
     """Presenter 概念定位注入代码存在（subagents.py）。"""
     _p = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                      "subagents.py")
+                      "agents", "presenter.py")
     src = open(_p, encoding="utf-8").read()
     assert "概念定位（知识图谱）" in src
     assert "ConceptGraph" in src

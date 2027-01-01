@@ -33,7 +33,7 @@ def _fake_web_search(query: str, max_results: int = 5) -> str:
         "URL: https://www.rosettastone.com\n"
         "全部用法语学法语，沉浸式训练发音与听力。"
     )
-_wst.web_search = _fake_web_search
+
 
 # === Stub 2: subagents._safe_chat ===
 import subagents as _subs
@@ -46,12 +46,23 @@ def _fake_safe_chat(model, system, user=None, messages=None, max_tokens=512, **k
         "3. **Rosetta Stone**（追求沉浸）—— 全法语教学，训练发音和语感。\n\n"
         "你是零基础还是想考级？我可以更精准地推。"
     )
-_subs._safe_chat = _fake_safe_chat
+
 
 # === 现在才 import server（确保 monkey-patch 已生效）===
 from server import app  # noqa: E402
 
 client = app.test_client()
+
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def recommendation_providers(monkeypatch):
+    monkeypatch.setattr(_subs, "_safe_chat", _fake_safe_chat)
+    monkeypatch.setattr(_wst, "web_search", _fake_web_search)
+    monkeypatch.setattr(_wst, "web_search_multi", lambda *a, **kw: [
+        {"title": "Duolingo", "url": "https://example.org", "content": _fake_web_search("French")}])
+
 
 
 def _parse_sse(text: str):

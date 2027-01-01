@@ -81,7 +81,7 @@ class TestAffectionSupportor:
         """system prompt 必须含反占有约束（Oracle 方案 C 段落）。"""
         from subagents import AffectionSupportor
         src = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'subagents.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'agents', 'affection_supportor.py'),
             encoding='utf-8').read()
         # 提取 AffectionSupportor 类源码
         m = re.search(r'class AffectionSupportor:.*?(?=\nclass |\Z)', src, re.S)
@@ -95,7 +95,7 @@ class TestAffectionSupportor:
         """run() 必须注入 RiskClassifier 分级。"""
         from subagents import AffectionSupportor
         src = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'subagents.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'agents', 'affection_supportor.py'),
             encoding='utf-8').read()
         assert "RiskClassifier" in src
         assert "_risk_level" in src
@@ -138,14 +138,14 @@ class TestEarlyExitSave:
     def test_save_teach_turn_defined(self):
         """teach_stream 必须有统一保存函数 _save_teach_turn。"""
         srv = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'services', 'teaching_stream.py'),
             encoding='utf-8').read()
         assert "def _save_teach_turn" in srv, "缺 _save_teach_turn 统一保存函数"
 
     def test_early_exit_branches_call_save(self):
         """所有 gen_ 生成器都应调用保存（防早退分支跳过历史）。"""
         srv = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'services', 'teaching_stream.py'),
             encoding='utf-8').read()
         # 找出所有 def gen_ 生成器，检查其后 6 行内是否调用 _save_teach_turn 或内联 CONV_STORE
         gens = re.findall(r'def gen_(\w+)\(\):', srv)
@@ -193,7 +193,7 @@ class TestRiskFallback:
         """RiskClassifier 加载失败时应保守回退（>=3），不静默降级 0。"""
         from subagents import AffectionSupportor
         src = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'subagents.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'agents', 'affection_supportor.py'),
             encoding='utf-8').read()
         # 找 RiskClassifier except 分支
         assert "保守回退 3 级" in src or "保守" in src, "RiskClassifier fallback 未保守"
@@ -202,22 +202,22 @@ class TestRiskFallback:
 
 
 # ---------------------------------------------------------------------------
-# 7. Oracle P1-2：_FakeSession 共享（防 summary 恒 0 噪声自进化）
+# 7. Oracle P1-2：SessionContext 共享（防 summary 恒 0 噪声自进化）
 # ---------------------------------------------------------------------------
-class TestFakeSessionShared:
+class TestStreamSessionShared:
     def test_shared_fakesession(self):
-        """teach_stream 应共享 _FakeSession 而非构造 3 次。"""
+        """teach_stream 应共享 SessionContext 而非构造 3 次。"""
         srv = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'services', 'teaching_stream.py'),
             encoding='utf-8').read()
-        # 检查是否还有 3 次独立 _FakeSession 构造（应只有 1 处 + 顶部定义）
-        count = srv.count("_FakeSession(learner, concept, subject, plan, [])")
-        assert count <= 1, f"_FakeSession 构造 {count} 次（应共享 1 次）"
+        # 检查是否还有 3 次独立 SessionContext 构造（应只有 1 处 + 顶部定义）
+        count = srv.count("_fs_shared = SessionContext(")
+        assert count == 1, f"SessionContext 构造 {count} 次（应共享 1 次）"
 
     def test_summary_estimate_present(self):
         """teach_stream 应有 summary 估算（防 avg_score 恒 0）。"""
         srv = open(
-            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'server.py'),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'services', 'teaching_stream.py'),
             encoding='utf-8').read()
         assert "summary_estimate" in srv, "缺 summary 估算"
 
