@@ -181,3 +181,13 @@ def test_temporary_scenario_supplies_policy_and_answer_check(monkeypatch):
     assert scene.instruction in prompt.system and prompt.trace["learning_intent"] == intent
     answer = "我会这样复述这段故事。"
     assert respond(Replies("讲故事。", answer), prompt, request) == answer
+
+
+def test_daily_limit_sums_unambiguous_items_only():
+    q = "第二周每天只有10分钟。"
+    assert schedule_issue(q, "周一朗读六分钟，听写六分钟。")
+    assert schedule_issue(q, "周二背诵3分钟、默写4分钟、核对4分钟。")
+    for acceptable in ("周一朗读六分钟，听写四分钟。", "周一学习10分钟，其中听写6分钟。",
+                       "周一复习10分钟（朗读6分钟，听写4分钟）。",
+                       "周一朗读六分钟，或听写六分钟。", "周一朗读六分钟，周二听写六分钟。"):
+        assert not schedule_issue(q, acceptable)

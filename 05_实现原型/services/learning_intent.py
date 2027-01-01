@@ -49,9 +49,18 @@ def schedule_issue(question, answer):
                 return "删除已明确取消的时段，不要给休息日布置任务。"
             if len(limits) == 1 and not re.search(r"合计|总计|累计|一共|每周", part):
                 limit = next(iter(limits))
-                durations = (_number(n) for n in re.findall(_MINUTES, part))
-                if isinstance(limit, int) and any(isinstance(n, int) and n > limit for n in durations):
+                durations = [_number(n) for n in re.findall(_MINUTES, part)]
+                if not isinstance(limit, int) or not all(isinstance(n, int) for n in durations):
+                    continue
+                if any(n > limit for n in durations):
                     return "重新核对每天的可用时间，单日任务不得超过学生明确的分钟数。"
+                # Add only explicit, independent items on one day. Totals, nested
+                # subtasks, alternatives and ranges must not be double counted.
+                if len(durations) > 1 and not re.search(
+                        r"共|[()（）]|其中|包括|包含|分配|前|后|剩余|最后|内|或|任选|如|若|改为|替换|至|到|[-~～]", part):
+                    items = [p for p in re.split("[，,、+＋]", part) if re.search(_MINUTES, p)]
+                    if len(items) == len(durations) and sum(durations) > limit:
+                        return "各项任务所需的分钟数相加后超出当日时限，请删减任务并重新计算。"
     if not (scope or restricted):
         return ""
     explicitly_named = {_number(w) for w in _WEEK.findall(question)}
