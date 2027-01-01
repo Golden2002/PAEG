@@ -143,3 +143,53 @@ def test_reference_to_earlier_attempt_is_not_a_new_original():
     model = Replies(json.dumps({"原句":"我上次写的那句外语", "更正":"Elle est arrivée."}))
     note = study_note(model, text, "", "french", "language")
     assert note == "本人改写：Elle est arrivée."
+
+
+def test_natural_dialogue_recovers_from_bad_clarification_and_false_pause(edge, monkeypatch):
+    """One ordinary classroom. No subject override, special mode or stored notes."""
+    from services import live_classroom
+    client, headers, model = edge
+    monkeypatch.setattr(live_classroom, "_history", live_classroom.OrderedDict())
+    captured = []
+    first = "这周只有周二和周四能学，每次二十分钟。我想安排复习。"
+    question = "你想复习哪一部分内容？"
+    focus = "我想用导数判断单调区间。"
+
+    def emulate(req):
+        messages = json.loads(req.data)["messages"]
+        system = messages[0]["content"]
+        if "教学规划专家" in system:
+            text = json.dumps({"learning_intent": candidate, "steps":[{"step_id":1, "type":"guide",
+                               "topic":"本轮目标", "bloom":"apply", "duration_min":1}]})
+        elif "教学助手" in system:
+            captured.append(json.loads(messages[-1]["content"]))
+            text = next(drafts)
+        else:
+            text = "normal" if "教学模式识别" in system else "{}"
+        return io.BytesIO(json.dumps({"choices":[{"message":{"content":text}}],
+                           "model":"deepseek-flash","usage":{"total_tokens":20}}).encode())
+
+    model._send = emulate
+    turns = (
+        (first, "clarify", "clarify", ["周二看书，周四做题。请再补充学科。", question]),
+        (focus, "plan", "plan", ["周二用二十分钟练习求导，周四用二十分钟独立判断单调区间。"]),
+        ("周四临时没空了，不用补。", "pause", "plan", ["保留周二的二十分钟，周四不安排任务。"]),
+        ("先不排计划了，为什么导数等于零不一定有极值？", "explain", "explain",
+         ["立方函数在原点的导数为零，但它在原点两侧都递增。"]),
+    )
+    for i, (student, candidate, intent, options) in enumerate(turns):
+        drafts = iter(options)
+        captured.clear()
+        response = client.post("/api/teach", headers=headers, json={
+            "subject":"general", "concept":student, "mode":"teach", "_profile":{"remember":False}})
+        result = response.json
+        assert response.status_code == 200 and result["learning_intent"] == intent
+        assert not result["memory_used"] and "_study_note" not in result
+        assert result["presentations"][0]["content"] == options[-1]
+        assert captured[-1]["student_request"] == student
+        if i == 1:
+            assert "resume" in result["prompt_layers"]
+            assert first in captured[-1]["history_1"] and question in captured[-1]["history_0"]
+        if i == 2:
+            assert result["intent_source"] == "scene_rule" and focus in captured[-1]["history_1"]
+        assert len(captured) == len(options)
