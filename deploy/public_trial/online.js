@@ -1,0 +1,149 @@
+// Account login uses the original site's verifier. Teaching is never simulated.
+(() => {
+  'use strict';
+  window.PAEG_EDGE = true;
+  document.documentElement.dataset.classroom='live';
+  const net = window.fetch.bind(window);
+  let lesson=crypto.randomUUID();
+  const json = (body, status)=>Response.json(body,{status});
+  window.fetch = async (input,init={})=>{
+    const url=new URL(input instanceof Request?input.url:input, location.href);
+    if (url.origin!==location.origin) throw Error('只允许同源服务。');
+    const path=url.pathname;
+    if (path.startsWith('/api/')) {
+      if (path==='/api/register' || path==='/api/login') {
+        const data = JSON.parse(init.body || '{}');
+        const name = String(data.identifier || '').trim().normalize('NFKC').toLowerCase();
+        if (!/^[\p{L}\d_@.+-]{3,80}$/u.test(name)) return json({error:'化名应为 3 至 80 位，可用中英文、数字及 ._@+-'},400);
+        if (!data.password || data.password.length<8 || data.password.length>128)
+          return json({error:'请使用 8 至 128 位的专用测试密码。'},400);
+        // The derived value is password-equivalent. Never persist it or log it.
+        const encode = s => new TextEncoder().encode(s);
+        const key = await crypto.subtle.importKey('raw', encode(data.password), 'PBKDF2', false, ['deriveBits']);
+        const bits = await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256', iterations:600000,
+          salt:encode('paeg-accounts-v1\\0'+location.origin+'\\0'+name)},key,256);
+        const verifier = Array.from(new Uint8Array(bits), b => b.toString(16).padStart(2,'0')).join('');
+        init = {...init, body:JSON.stringify({identifier:name,nickname:data.nickname,verifier})};
+      }
+      if (path.startsWith('/api/teach') && typeof init.body==='string') {
+        init={...init,body:JSON.stringify({...JSON.parse(init.body),lesson})};
+      }
+      return net(input,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
+    }
+    return net(input,init);
+  };
+  let epoch=0, active='', seq=0, citations;
+  const layers={current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
+    preferences:'个人偏好',approved:'已审核的教学策略',response_check:'输出格式检查'};
+  async function excerpt(item,ref) {
+    if (!/^K[0-9a-f]{20}$/.test(item.id)) return;
+    try {
+      citations ||= await (await window.fetch('/references.json',{cache:'no-cache'})).json();
+      const text=citations[item.id];
+      if (typeof text==='string' && ref.isConnected) {
+        const quote=document.createElement('blockquote');
+        quote.textContent=text;
+        ref.after(quote);
+      }
+    } catch { /* The exact locator remains available if the release index is offline. */ }
+  }
+  const id = k=>document.getElementById(k);
+  function render(info) {
+    const enabled=!!info.enabled;
+    id('study-toggle').checked=enabled;
+    id('study-clear').hidden=!info.notes?.length;
+    const list=id('study-list');
+    list.replaceChildren();
+    if (!enabled || !info.notes?.length) {
+      list.textContent=enabled?'在教学对话后，你可以在此查看摘要。':'当前不保存跨会话摘要。';
+      return;
+    }
+    for(const record of info.notes) {
+      const item=document.createElement('p');
+      item.textContent=new Date(record.at*1000).toLocaleDateString('zh-CN')+' · '+record.note;
+      list.append(item);
+    }
+  }
+  async function study(method='GET',payload) {
+    const key=epoch, op=++seq;
+    if (!active) return;
+    const toggle=id('study-toggle');
+    toggle.disabled=true;
+    try {
+      const r=await window.fetch('/api/study',{method,headers:{'Content-Type':'application/json'},
+        body:payload?JSON.stringify({...payload,learner_id:active}):undefined});
+      if(!r.ok) throw Error();
+      const info=await r.json();
+      if (key===epoch && op===seq) render(info);
+    } catch {
+      if(key===epoch && op===seq) {
+        if(method==='PUT') toggle.checked=!payload.enabled;
+        id('study-list').textContent='未能确认记忆设置，请刷新后重试。';
+      }
+    } finally { if(key===epoch&&op===seq)toggle.disabled=false; }
+  }
+  window.PaegPractice={
+    clear(){epoch++;active='';render({});id('study-toggle').disabled=false;},
+    profile(uid,p) {
+      active=uid;epoch++;
+      if(p.grade_level && id('grade-select').querySelector('option[value="'+CSS.escape(p.grade_level)+'"]'))
+        id('grade-select').value=p.grade_level;
+      study();
+    },
+    update(){},
+    finish(result,bubble) {
+      if(!bubble || !result.model || !active) return;
+      const meta=document.createElement('details'),title=document.createElement('summary');
+      meta.className='study-sources';
+      title.textContent=result.model+' · 查看本轮依据';
+      meta.append(title);
+      const details=[result.profile_used?'参考了学习画像。':'本轮未使用画像偏好。',
+        result.memory_used?'已提供相关历史摘要。':'本轮未提供跨会话摘要。'];
+      if (result.memory_saved===false) details.push('本次摘要未保存。');
+      if (result.memory_saved) { details.push('已保存本次摘要。'); study(); }
+      const p=document.createElement('p');
+      p.textContent=details.join('');meta.append(p);
+      const activeLayers=(result.prompt_layers||[]).map(name=>layers[name]).filter(Boolean);
+      if (activeLayers.length) {
+        const span=document.createElement('p');
+        span.textContent='本轮采用了'+activeLayers.join('、')+'。';
+        meta.append(span);
+      }
+      if (result.inference_calls) {
+        const count=document.createElement('p');
+        count.textContent='本轮模型调用 '+result.inference_calls+' 次。过程记录不代表学习成绩。';
+        meta.append(count);
+      }
+      for(const r of result.sources||[]) {
+        const ref=document.createElement('p');
+        ref.textContent=r.title+' · '+r.locator;meta.append(ref);
+        meta.addEventListener('toggle',()=>{ if (meta.open) excerpt(r,ref); },{once:true});
+      }
+      if (!result.sources?.length) meta.append('本轮没有可定位的本地知识条目，请核实模型生成的结论。');
+      (bubble.querySelector('.msg-bubble')||bubble).append(meta);
+    }
+  };
+  addEventListener('DOMContentLoaded',()=>{
+    id('new-lesson').onclick=()=>{
+      if (window._genAbort) {alert('请等待本轮回答完成，或先停止生成。');return;}
+      if (!confirm('开始新会话后，将清空当前页面的对话。只会保留已保存的画像和你同意保存的学习摘要。')) return;
+      lesson=crypto.randomUUID();
+      ReadingRoom.resetChat();
+      id('question-input').value='';
+      id('question-input').dispatchEvent(new Event('input'));
+      id('question-input').focus();
+    };
+    id('study-toggle').onchange=()=>{
+      const enabled=id('study-toggle').checked;
+      if(!enabled && !confirm('关闭后将清除所有跨会话学习摘要。确认关闭吗？')) {
+        id('study-toggle').checked=true;return;
+      }
+      study('PUT',{enabled});
+    };
+    id('study-clear').onclick=()=>{
+      if(confirm('清空已有学习摘要？以后仍会保存新的摘要。')) study('DELETE',{confirm:true});
+    };
+    id('interactive').checked=false;
+    id('question-input').placeholder='输入任意学习问题，或写出你刚才的推理…';
+  });
+})();

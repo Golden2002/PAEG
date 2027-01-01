@@ -33,3 +33,21 @@ CREATE TABLE IF NOT EXISTS practice (
   at INTEGER NOT NULL,
   PRIMARY KEY (uid,course)
 );
+
+-- Explicit, separate consent for classroom summaries. Revoke by deleting
+-- the parent, including when a slow in-flight lesson finishes after opt-out.
+CREATE TABLE IF NOT EXISTS study_consent (
+  uid TEXT PRIMARY KEY REFERENCES accounts(uid) ON DELETE CASCADE,
+  generation TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS study_notes (
+  id INTEGER PRIMARY KEY,
+  uid TEXT NOT NULL REFERENCES study_consent(uid) ON DELETE CASCADE,
+  subject TEXT NOT NULL,
+  note TEXT NOT NULL,
+  at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS study_latest ON study_notes(uid, at DESC, id DESC);
+CREATE TABLE IF NOT EXISTS inference_usage (
+  bucket TEXT PRIMARY KEY, until_time INTEGER NOT NULL, hits INTEGER NOT NULL
+);

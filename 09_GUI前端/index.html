@@ -1777,6 +1777,14 @@ body {
         <div class="desc-hint">请勿填写姓名、联系方式或其他敏感资料。</div>
         <button id="delete-account" class="rr-text" type="button">删除体验账号</button>
       </div>
+      <section id="study-options" aria-label="跨会话学习摘要">
+        <label><input id="study-toggle" type="checkbox" disabled> 记住跨会话学习摘要</label>
+        <details><summary>查看与管理</summary>
+          <p>仅对学科教学生效。开启后模型会概括疑问、修正和待验证点。最近 30 天最多保留 12 条，每轮参考至多 3 条。摘要可能有误，不计为成绩。关闭开关即清空。</p>
+          <div id="study-list" aria-live="polite"></div>
+          <button type="button" class="rr-text" id="study-clear" hidden>清空学习摘要</button>
+        </details>
+      </section>
       <section id="practice-options" aria-label="跨课练习建议">
         <label><input id="practice-remember" type="checkbox"> 记住下次练习建议</label>
         <div id="practice-list" aria-live="polite"></div>
@@ -1851,6 +1859,7 @@ body {
       <label class="rr-switch" title="每讲一步，等待你的回答再继续"><input type="checkbox" id="interactive" role="switch">分步互动</label>
       <span class="title">与 PAEG 对话 <span class="mode-tag" id="current-mode-tag" style="margin-left:8px;margin-bottom:0;vertical-align:middle;">当前：学科教学</span></span>
     </div>
+    <div class="live-notice"><button type="button" class="rr-text" id="new-lesson">新会话</button><span>DeepSeek 课堂</span> 可自由提问。问题与所选画像将发送至模型服务，请勿填写敏感信息。</div>
     <div class="preview-only rr-public">公开体验 · 六个预设课题，无联网大模型。请勿输入真实学生资料。</div>
     <div class="chat-window" id="chat-window" tabindex="-1" aria-label="教学对话">
       <article id="opening">
@@ -2309,7 +2318,7 @@ async function loadSubjectTree() {
 document.getElementById('grade-select').addEventListener('change', () => {
   refreshSubjectOptions();   // 切学段→清空一级学科+二级学科
   // v0.32 ⭐ 学段切换同步到后端画像（防止 SESSIONS 缓存陈旧——此前后端只在首次请求读学段）
-  if (!window.PAEG_PREVIEW && STATE.learnerId) {
+  if (!window.PAEG_PREVIEW && STATE.learnerId && (!window.PAEG_EDGE || document.documentElement.dataset.account==="member")) {
     const _grade = document.getElementById('grade-select').value;
     fetch(API_BASE + '/api/profile/' + STATE.learnerId, {
       method: 'PUT',
@@ -2744,6 +2753,11 @@ async function checkHealth() {
     const first = document.documentElement.dataset.access === 'pending';
     window.PAEG_PREVIEW = h.preview === true;
     document.documentElement.dataset.access = window.PAEG_PREVIEW ? 'preview' : 'full';
+    if (window.PAEG_EDGE && h.live) {
+      document.getElementById('conn-status').textContent=h.connected?'DeepSeek 已连接':'课堂正在连接';
+      ReadingRoom.setSession(h);
+      return h;
+    }
     if (window.PAEG_PREVIEW) {
       if (first) ReadingRoom.setPreview();
       ReadingRoom.setSession(h);
@@ -2826,7 +2840,7 @@ async function loadProfile() {
     const p = await api(`/api/profile/${learner}`);
     if (learner !== STATE.learnerId) return;
     if (p.ok === false) throw new Error(p.error || '读取画像失败');
-    if (window.PAEG_PREVIEW) {
+    if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) {
       ReadingRoom.populateProfile(p);
       window.PaegPractice?.profile(learner,p);
     }
@@ -2843,7 +2857,7 @@ async function loadProfile() {
       // v0.41.1 ⭐ 修复：同步 STATE.nickname + localStorage——
       // 此前只更新显示，聊天请求仍用 STATE.nickname（默认"学习者"）→ 智能体称呼错误
       STATE.nickname = p.nickname;
-      if (!window.PAEG_PREVIEW) try {
+      if (!(window.PAEG_PREVIEW || window.PAEG_EDGE)) try {
         const _u = JSON.parse(localStorage.getItem('paeg-user') || '{}');
         _u.nickname = p.nickname;
         localStorage.setItem('paeg-user', JSON.stringify(_u));
@@ -2852,7 +2866,7 @@ async function loadProfile() {
       if (_badge) _badge.textContent = p.nickname;
     }
     // v0.27：服务器返回的 avatar_url 优先（注册用户跨设备生效）
-    if (!window.PAEG_PREVIEW && p.avatar_url) {
+    if (!(window.PAEG_PREVIEW || window.PAEG_EDGE) && p.avatar_url) {
       STATE.avatarUrl = p.avatar_url;
       try { localStorage.setItem('paeg-avatar', p.avatar_url); } catch (e) {}
       renderAvatar();
@@ -2866,7 +2880,7 @@ async function loadProfile() {
       renderQuestionnaireStatus(null);
     }
   } catch (e) {
-    if (window.PAEG_PREVIEW) ReadingRoom.profileMessage('暂时无法读取画像，请刷新后重试。', true);
+    if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) ReadingRoom.profileMessage('暂时无法读取画像，请刷新后重试。', true);
   }
 }
 
@@ -2877,7 +2891,7 @@ function renderAvatar() {
   if (!box) return;
   // 优先 STATE.avatarUrl，其次 localStorage（匿名用户持久化）
   let url = STATE.avatarUrl;
-  if (!url && !window.PAEG_PREVIEW) {
+  if (!url && !(window.PAEG_PREVIEW || window.PAEG_EDGE)) {
     try { url = localStorage.getItem('paeg-avatar') || ''; } catch (e) { url = ''; }
   }
   const initial = (STATE.nickname || '学习者').trim().charAt(0) || '学';
@@ -2900,7 +2914,7 @@ function renderAvatar() {
 
 // 点击头像 → 触发文件选择 → 上传到 /api/avatar
 document.getElementById('learner-avatar').addEventListener('click', () => {
-  if (!window.PAEG_PREVIEW) document.getElementById('avatar-input').click();
+  if (!(window.PAEG_PREVIEW || window.PAEG_EDGE)) document.getElementById('avatar-input').click();
 });
 
 document.getElementById('avatar-input').addEventListener('change', async (e) => {
@@ -2951,7 +2965,7 @@ document.getElementById('desc-save').addEventListener('click', async () => {
   const desc = document.getElementById('desc-textarea').value.trim();
   const btn = document.getElementById('desc-save');
   const fields = {self_description: desc};
-  if (window.PAEG_PREVIEW) {
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) {
     fields.nickname = document.getElementById('profile-nickname').value.trim();
     fields.grade_level = document.getElementById('profile-grade').value;
     if (!fields.nickname) return ReadingRoom.profileMessage('请先填写昵称，可使用化名。', true);
@@ -2964,7 +2978,7 @@ document.getElementById('desc-save').addEventListener('click', async () => {
     });
     if (learner !== STATE.learnerId) return;
     if (result.ok === false) throw new Error(result.error || '未能保存画像');
-    if (window.PAEG_PREVIEW) ReadingRoom.populateProfile(fields);
+    if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) ReadingRoom.populateProfile(fields);
     ReadingRoom.profileMessage('画像已保存');
   } catch (e) {
     if (learner === STATE.learnerId) ReadingRoom.profileMessage(e.message || '保存失败，请重试。', true);
@@ -2974,7 +2988,7 @@ document.getElementById('desc-save').addEventListener('click', async () => {
 });
 
 async function loadMetaLog() {
-  if (window.PAEG_PREVIEW) return;
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) return;
   try {
     const learner = STATE.learnerId;
     const m = await api(`/api/meta-log/${learner}`);
@@ -3314,6 +3328,8 @@ async function teach(question, subject, subtopic, followUp = false) {
             ReadingRoom.setCheckpoint(null);
             throw new Error(obj.error || '教学暂时中断，请重试。');
           }
+          if (window.PAEG_EDGE && STATE.learnerId===context.learner_id)
+            window.PaegPractice?.finish(obj,mainBubble);
           window.__e2eDone = (window.__e2eDone || 0) + 1;
           if (STATE.learnerId === context.learner_id) {
             ReadingRoom.setCheckpoint(obj.checkpoint_pending ? {
@@ -4074,7 +4090,7 @@ let authMode = 'login';  // login | register
 // 登录后固定 user_id，画像持久化（刷新不丢失）
 function applyLogin(result) {
   STATE.authEpoch = (STATE.authEpoch || 0) + 1;
-  if (window.PAEG_PREVIEW) {
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) {
     ReadingRoom.setSession({accounts:true, learner_session:result.user_id, nickname:result.nickname});
     return;
   }
@@ -4106,7 +4122,7 @@ function applyLogin(result) {
 // v0.36.2 ⭐ 修复：匿名用户（web_xxx）也可加载历史——后端 v0.32 已放宽允许落盘，
 // 前端此前拦截（只认 u 前缀）导致"数据存在但看不到"的断链。
 async function loadConversations() {
-  if (window.PAEG_PREVIEW) return;
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) return;
   const list = document.getElementById('conv-list');
   const lid = String(STATE.learnerId || '');
   const isRegistered = /^u\d+$/.test(lid);
@@ -4210,7 +4226,7 @@ document.getElementById('user-btn').addEventListener('click', async () => {
       if (!ended.ok) throw new Error();
     } catch { alert('暂时无法确认退出，请重试。'); return; }
     STATE.authEpoch = (STATE.authEpoch || 0) + 1;
-    if (window.PAEG_PREVIEW) {
+    if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) {
       ReadingRoom.setSession({accounts:true, learner_session:ended.learner_session});
       return;
     }
@@ -4284,7 +4300,7 @@ document.getElementById('auth-submit').addEventListener('click', async () => {
   const registering = authMode === 'register';
   msg.className = 'auth-msg err';
   if (!identifier || !password) { msg.textContent = '请输入账号和密码'; return; }
-  if (window.PAEG_PREVIEW && registering) {
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE) && registering) {
     if (!/^[\p{Script=Han}a-zA-Z0-9._@+-]{3,80}$/u.test(identifier)) {
       msg.textContent = '请使用 3 至 80 位中文、英文、数字或 . _ @ + - 作为化名账号。';
       return;
@@ -4464,7 +4480,7 @@ async function submitQuestionnaire() {
       try {
         STATE.questionnaireAnswers = answers;
         window.PaegPractice?.update(answers);
-        if (window.PAEG_PREVIEW && answers.grade_level) {
+        if ((window.PAEG_PREVIEW || window.PAEG_EDGE) && answers.grade_level) {
           const select = document.getElementById('profile-grade');
           const option = Array.from(select.options).find(o => o.text === answers.grade_level);
           if (option) {
@@ -4574,6 +4590,10 @@ askBtn.addEventListener('click', () => {
   }
   const q = questionInput.value.trim();
   if (!q || !ReadingRoom.validate(q)) return;
+  if (window.PAEG_EDGE && document.documentElement.dataset.account!=='member') {
+    document.getElementById('user-btn').click();
+    return;
+  }
   if (window._resourcesModeActive()) { fetchResources(); return; }
   addMsg('user', q);
   questionInput.value = '';
@@ -4608,7 +4628,7 @@ askBtn.addEventListener('click', () => {
     return;
   }
   // v0.66 ⭐ 需求7: 模糊指令 → 弹选择题细化（像 opencode question）
-  if (!window.PAEG_PREVIEW && !STATE.checkpoint && q.length <= 8 && !ReadingRoom.isCommand(q)) {
+  if (!(window.PAEG_PREVIEW || window.PAEG_EDGE) && !STATE.checkpoint && q.length <= 8 && !ReadingRoom.isCommand(q)) {
     try {
       fetch(API_BASE + '/api/intent/infer', {
         method: 'POST',
@@ -4625,11 +4645,11 @@ askBtn.addEventListener('click', () => {
     } catch (e) { /* 走正常发送 */ }
   }
   // v6.1 ⭐ 数学动画/授课视频：启用且命中关键词 → 走独立生成（不进普通教学流）
-  if (!window.PAEG_PREVIEW && !STATE.checkpoint && (q.startsWith('生成数学动画：') || (window._manimModeActive() && window._shouldTriggerManim(q)))) {
+  if (!(window.PAEG_PREVIEW || window.PAEG_EDGE) && !STATE.checkpoint && (q.startsWith('生成数学动画：') || (window._manimModeActive() && window._shouldTriggerManim(q)))) {
     fetchManimVideo(q);
     return;
   }
-  if (!window.PAEG_PREVIEW && !STATE.checkpoint && (q.startsWith('生成教学视频：') || (window._videoModeActive() && window._shouldTriggerVideo(q)))) {
+  if (!(window.PAEG_PREVIEW || window.PAEG_EDGE) && !STATE.checkpoint && (q.startsWith('生成教学视频：') || (window._videoModeActive() && window._shouldTriggerVideo(q)))) {
     fetchTeachVideoByTopic(q);
     return;
   }
@@ -4717,7 +4737,7 @@ function showIntentChoices(originalText, options, sendNow) {
   }
 
   function triggerProactive() {
-  if (window.PAEG_PREVIEW) return;
+  if ((window.PAEG_PREVIEW || window.PAEG_EDGE)) return;
     if (sessionStorage.getItem(SESSION_FLAG)) return;
     if (dailyCount() >= 3) return;
     sessionStorage.setItem(SESSION_FLAG, '1');
@@ -5105,7 +5125,7 @@ function showIntentChoices(originalText, options, sendNow) {
       try { inputEl.classList.remove('voice-press'); } catch (e) {}
     }
     function startPress() {
-      if (window.PAEG_PREVIEW || recognizing || !SR || !secureCtx) return;
+      if ((window.PAEG_PREVIEW || window.PAEG_EDGE) || recognizing || !SR || !secureCtx) return;
       _showPressFeedback();
       _showPopover(true);  // 浮动气泡：按压准备态
       pressTimer = setTimeout(() => {

@@ -90,6 +90,9 @@ function Publish-Studio {
 }
 
 function Publish-Pages {
+    if ($ProjectName -eq 'paeg-teaching-lab') {
+        throw '生产课堂需使用 --live 构建。请按 memo/024 发布操作，避免静态包覆盖真实课堂。'
+    }
     $script:step = '核对 Wrangler、ZIP 和 Cloudflare 配置'
     $node = (Get-Command node -CommandType Application | Select-Object -First 1).Source
     $cli = (Get-Item -LiteralPath $WranglerCli).FullName

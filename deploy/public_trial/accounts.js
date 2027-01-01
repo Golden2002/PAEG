@@ -33,7 +33,7 @@ async function account(req, env) {
     if (req.headers.get('Origin') !== url.origin || req.headers.get('Sec-Fetch-Site') === 'cross-site')
       return fail('请从当前站点提交。',403);
     if (!/^application\/json(?:;|$)/i.test(req.headers.get('Content-Type')||'')) return fail('需要 JSON。',415);
-    if (Number(req.headers.get('Content-Length') || Infinity) > 16384) return fail('请缩短内容。',413);
+    if (Number(req.headers.get('Content-Length') || Infinity) > (path.startsWith('/api/lesson_prep/') ? 192*1024 : 16384)) return fail('请缩短内容。',413);
     try { data = await req.json(); } catch { return fail('格式有误。'); }
     if (!object(data)) return fail('格式有误。');
   }
@@ -66,6 +66,8 @@ async function account(req, env) {
       stmt('DELETE FROM attempts WHERE until_time<=?',now),
       stmt('DELETE FROM sessions WHERE expires<=?',now),
       stmt('DELETE FROM practice WHERE at<?',now-30*day),
+      stmt('DELETE FROM study_notes WHERE at<?',now-30*day),
+      stmt('DELETE FROM inference_usage WHERE until_time<=?',now),
       stmt('DELETE FROM accounts WHERE touched<?',now-90*day)
     ]);
     const password = await tag('password',id+'\0'+data.verifier);
@@ -89,6 +91,10 @@ async function account(req, env) {
   }
   const user = session && await stmt('SELECT a.uid,a.nickname,a.grade,a.description,a.answers FROM accounts a '+
     'JOIN sessions s ON s.uid=a.uid WHERE s.tag=? AND s.expires>?',session,now).first();
+  if (typeof liveRequest==='function') {
+    const live=await liveRequest({req,env,db,stmt,user,session,method,path,data,now,tag});
+    if (live) return live;
+  }
   if (path === '/api/health' && method === 'GET') return response({
     status:'ok',version:'1.4.0',preview:true,accounts:true,learner_session:user?.uid || 'web_guest'});
   const match = path.match(/^\/api\/profile\/(u[a-f0-9]{32})(\/(?:questionnaire|practice|memory))?$/);

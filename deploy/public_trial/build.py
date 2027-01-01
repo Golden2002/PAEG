@@ -12,10 +12,17 @@ sys.path.insert(0, str(APP))
 from services.course_policy import CATALOG  # noqa: E402
 
 
-def build(target, accounts=False):
+def build(target, accounts=False, live=False):
+    accounts = accounts or live
+    here = Path(__file__).parent
     target.mkdir(parents=True, exist_ok=False)
     if accounts:
-        shutil.copyfile(Path(__file__).with_name("accounts.js"), target / "_worker.js")
+        source = (here / "accounts.js").read_text(encoding="utf8")
+        if live:
+            from services.learner_memory import _IGNORE_HISTORY
+            source += "\nconst isolateHistory = new RegExp(" + json.dumps(_IGNORE_HISTORY.pattern) + ", 'iu');"
+            source += "\n" + (here / "gateway.js").read_text(encoding="utf8")
+        (target / "_worker.js").write_text(source, encoding="utf8")
         (target / "_routes.json").write_text(json.dumps(
             {"version":1, "include":["/api/*"], "exclude":[]}), encoding="utf8")
     for folder in ["assets/icons", "assets/vendor/katex"]:
@@ -24,9 +31,18 @@ def build(target, accounts=False):
         shutil.copyfile(UI / "assets" / name, target / "assets" / name)
     shutil.copytree(APP / "studio_web", target / "studio")
     shutil.copyfile(ROOT / "LICENSE", target / "LICENSE.txt")
-    records = [dict(row, approved=False) for row in CATALOG.values()]
-    (target / "courses.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf8")
-    shutil.copyfile(Path(__file__).with_name("trial.js"), target / "trial.js")
+    if live:
+        # Only the literal, published definitions. The UI matches an exact
+        # fingerprint supplied by the server, never a question or guessed topic.
+        from services.grounded_context import _public_index, _record
+        references = {_record("K", locator, "", locator, excerpt)["id"]: excerpt
+                      for _, _, locator, excerpt in _public_index()}
+        (target / "references.json").write_text(json.dumps(references, ensure_ascii=False), encoding="utf8")
+        shutil.copyfile(here / "online.js", target / "online.js")
+    else:
+        records = [dict(row, approved=False) for row in CATALOG.values()]
+        (target / "courses.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf8")
+        shutil.copyfile(here / "trial.js", target / "trial.js")
     # Restrict all views, including the separate React workbench. External API
     # configuration belongs to trusted installations, never this public trial.
     csp = ("default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; "
@@ -39,7 +55,11 @@ def build(target, accounts=False):
         meta = f'<meta name="paeg-trial" content="1"><meta http-equiv="Content-Security-Policy" content="{csp}"><meta name="referrer" content="no-referrer">'
         if accounts and rel == "":
             meta += '<meta name="paeg-accounts" content="1">'
-        if rel in ("", "review"):
+        if live and rel == "":
+            meta += '<script src="/online.js"></script>'
+        if live and rel == "materials":
+            raw = raw.replace('data-server="off"', 'data-server="on"', 1)
+        if not live and rel in ("", "review"):
             meta += '<script src="/trial.js"></script>'
         if rel=="materials":
             raw = raw.replace('<meta charset=', '<head><meta charset=', 1)
@@ -55,5 +75,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("target", type=Path)
     parser.add_argument("--accounts", action="store_true", help="Cloudflare Pages with D1 and PAEG_AUTH")
+    parser.add_argument("--live", action="store_true", help="Authenticated PAEG classroom, no preset course engine")
     args = parser.parse_args()
-    build(args.target, args.accounts)
+    build(args.target, args.accounts, args.live)

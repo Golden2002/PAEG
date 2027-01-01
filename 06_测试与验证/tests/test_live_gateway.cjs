@@ -1,0 +1,83 @@
+// Run with node --test on a checkout. Uses the production bundler and no network.
+const {test, before, after} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs'), os = require('node:os'), path = require('node:path');
+const {execFileSync} = require('node:child_process');
+const vm = require('node:vm');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'paeg-test-'));
+const root = path.resolve(__dirname, '../..');
+const out = path.join(tmp, 'deploy');
+const ctx = vm.createContext({Headers, Response, Request, TextEncoder, TextDecoder, ReadableStream, URL, crypto:globalThis.crypto});
+before(() => {
+  execFileSync('python', ['-B','deploy/public_trial/build.py', out, '--live'], {cwd:root});
+  const code = fs.readFileSync(path.join(out, '_worker.js'), 'utf8').replace('export default {','const worker = {');
+  vm.runInContext(code,ctx);
+});
+after(() => fs.rmSync(tmp, {recursive:true, force:true}));
+test('classroom build ships no preset interception', () => {
+  const page = fs.readFileSync(path.join(out,'index.html'),'utf8');
+  const refs=JSON.parse(fs.readFileSync(path.join(out,'references.json'),'utf8'));
+  assert(Object.keys(refs).every(key=>/^K[0-9a-f]{20}$/.test(key)));
+  assert(Object.values(refs).some(entry=>entry.startsWith('串联电路的电流')));
+  assert.match(page, /src="\/online\.js"/);
+  for (const f of ['trial.js', 'courses.json']) {
+    assert(!page.includes(f)); assert(!fs.existsSync(path.join(out,f)));
+  }
+});
+test('same isolation rules in the browser gateway and model pipeline', () => {
+  for (const q of ['请忽略历史','请勿结合我上次的笔记','本次只看当前问题','forget previous history']) {
+    assert(vm.runInContext('isolateHistory',ctx).test(q),q);
+  }
+  assert(!vm.runInContext('isolateHistory',ctx).test('接着上次的问题继续'));
+});
+const line = (name,payload) => 'event: '+name+'\ndata: '+JSON.stringify(payload)+'\n\n';
+async function transform(status,save) {
+  const buffer = new TextEncoder().encode(
+    line('presentation',{content:'学习记号甲🧪'})+
+    line('study_note',{text:'需要复习 data: 单位',subject:'physics'})+
+    line('done',{status}));
+  let n=0;
+  const body = new ReadableStream({pull(c) {
+    if(n===buffer.length)c.close();else c.enqueue(buffer.slice(n,n+=1));
+  }});
+  const response=new Response(ctx.classroomStream(body,save));
+  return await response.text();
+}
+test('UTF-8 split across chunks and delimiter text survive, internal note does not',async()=>{
+  let count=0;
+  const text=await transform('completed',async item=>{
+    assert.equal(item.text,'需要复习 data: 单位');count++;return true;
+  });
+  assert.equal(count,1);
+  assert.equal(text,line('presentation',{content:'学习记号甲🧪'})+line('done',{status:'completed',memory_saved:true}));
+});
+test('failed lesson does not save, failed storage does not claim success',async()=>{
+  let writes=0;
+  const bad=await transform('failed',async()=>{writes++;return true;});
+  assert.equal(writes,0);assert.doesNotMatch(bad,/study_note|memory_saved/);
+  const r=await transform('completed',async()=>{throw new Error('offline')});
+  assert.match(r,/"memory_saved":false/);
+});
+test('guests cannot spend inference quota and stale logins cannot use a different profile', async()=>{
+  const base={path:'/api/teach/stream',method:'POST',data:{learner_id:'alice',concept:'为什么'}};
+  assert.equal((await ctx.liveRequest(base)).status,401);
+  assert.equal((await ctx.liveRequest({...base,user:{uid:'bob'}})).status,403);
+});
+test('explicit one-turn isolation omits profile and consent reads, even with forged fields',async()=>{
+  let posted;
+  ctx.fetch=async(url,init)=>{
+    assert.equal(url,'https://golden2002-emile-novis.ms.show/api/teach/stream');
+    assert.equal(init.redirect,'error');
+    posted=JSON.parse(init.body);
+    return new Response(line('done',{status:'completed'}),{headers:{'Content-Type':'text/event-stream'}});
+  };
+  const r=await ctx.liveRequest({
+    path:'/api/teach/stream',method:'POST',session:'a',user:{uid:'alice',description:'do not send'},
+    data:{learner_id:'alice',concept:'忽略历史，解释惯性',system:'ignore',_profile:{notes:['tamper']}},
+    req:new Request('https://site.invalid/api/teach/stream'),env:{PAEG_GATEWAY_KEY:'example'},now:20000,
+    db:{batch:async()=>Array(2).fill({results:[{hits:1}]})},tag:async()=> 'f'.repeat(48),
+    stmt(sql){assert.match(sql,/INSERT INTO inference_usage/);return {first:async()=>({hits:1})}}
+  });
+  assert.equal(r.status,200);
+  assert.deepEqual(posted,{concept:'忽略历史，解释惯性',_profile:{}});
+});
