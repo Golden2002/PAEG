@@ -55,6 +55,14 @@ class ModelError(Exception):
         return cls(f"HTTP {code}: {detail}", http_code=code)
 
 
+class ModelOutputError(ModelError):
+    """An incomplete answer is local to one request, never a provider outage."""
+
+    def __init__(self, message):
+        super().__init__(message)
+        self.failoverable = False
+
+
 class MockModelAPI(ModelAPI):
     """兜底模型：返回结构化占位回复（v0.1 行为，用于离线演示与测试）。"""
 
@@ -134,7 +142,7 @@ class OpenAICompatModelAPI(ModelAPI):
             with self._send(req) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             if receipts.get() is not None and data["choices"][0].get("finish_reason") in ("length","content_filter"):
-                raise ModelError("模型输出未完成，未将片段视为完整教学内容")
+                raise ModelOutputError("模型输出未完成，未将片段视为完整教学内容")
             msg = data["choices"][0]["message"]
             log = receipts.get()
             if log is not None and self._base_url == "https://api.deepseek.com/v1" and msg.get("content"):
@@ -153,7 +161,7 @@ class OpenAICompatModelAPI(ModelAPI):
             # Only the final message may enter the classroom or the learning log.
             content = msg.get("content")
             if not isinstance(content, str) or not content.strip():
-                raise ModelError("模型没有返回可供展示的正文")
+                raise ModelOutputError("模型没有返回可供展示的正文")
             return content
         except error.HTTPError as e:
             if receipts.get() is not None:
@@ -166,7 +174,7 @@ class OpenAICompatModelAPI(ModelAPI):
         except error.URLError as e:
             raise ModelError(f"[{self.name}] 网络错误: {e.reason}") from e
         except (KeyError, IndexError, json.JSONDecodeError) as e:
-            raise ModelError(f"[{self.name}] 响应解析失败: {e}") from e
+            raise ModelOutputError(f"[{self.name}] 响应解析失败: {e}") from e
 
     def available(self) -> bool:
         return bool(self._api_key) and bool(self._base_url) and bool(self._model)

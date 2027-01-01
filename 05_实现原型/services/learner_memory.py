@@ -94,6 +94,9 @@ def turn_preferences(student):
             picked["depth"] = "basic"
         elif re.search(r"深入(?:讲|解释|分析|推导)|严格推导", part):
             picked["depth"] = "derive"
+    if re.search(r"[一二三四五六1-6]句.*?(?:然后|接着|随后|再推导|再解释|再分析|再回答|第二问)", student, re.S):
+        # Do not impose a local brevity request on the entire lesson.
+        picked.pop("length", None)
     return picked
 
 

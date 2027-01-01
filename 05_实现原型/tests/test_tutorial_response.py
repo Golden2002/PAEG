@@ -61,3 +61,28 @@ def test_summary_cannot_copy_the_teachers_answer_as_student_testimony():
     model = Replies("学生问平均速度，没有独立作答。")
     result = study_note(model, "平均速度怎么算？", "教师的私有示范答案", "physics")
     assert result and "教师的私有示范答案" not in str(model.calls)
+
+
+def test_first_clause_limit_does_not_silence_the_second_task():
+    q="先用一句话说明假设，然后推导结论。"
+    assert 'length' not in turn_preferences(q)
+    assert answer(q, '只有第一句话。', '假设。推导。') == '假设。推导。'
+
+
+def test_truncated_response_does_not_block_other_learners(monkeypatch):
+    import io
+    from llm_api import OpenAICompatModelAPI, ModelOutputError
+    from llm_adapter import AdapterLLM
+    from services.turn_runtime import receipts
+    api=OpenAICompatModelAPI('fixture','https://api.deepseek.com/v1','deepseek-flash')
+    adapter=AdapterLLM(api)
+    parts=iter([b'{"choices":[{"finish_reason":"length","message":{"content":"partial"}}]}',
+                b'{"choices":[{"finish_reason":"stop","message":{"content":"ok"}}]}'])
+    monkeypatch.setattr(api,'_send',lambda req:io.BytesIO(next(parts)))
+    token=receipts.set([])
+    try:
+        with pytest.raises(ModelOutputError):
+            adapter.chat('classroom', [{'role':'user','content':'one'}])
+        assert adapter.chat('classroom',[{'role':'user','content':'two'}])=='ok'
+    finally:
+        receipts.reset(token)

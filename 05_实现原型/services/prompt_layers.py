@@ -133,6 +133,8 @@ def _turn_policy(student, prior):
         "format": ("draw", "plain", "read", "try"),
         "interaction": ("ask", "tell", "basic", "derive", "draw", "read", "try", "contrast", "transfer", "calibrate"),
     }
+    if selected.get("interaction")=="tell":
+        conflicts["interaction"] = ("ask", "tell", "try", "read", "transfer", "calibrate", "contrast")
     suppressed = {INSTRUCTIONS[key] for k in selected for key in conflicts[k]}
     current = "\n".join(INSTRUCTIONS[k] for k in selected.values())
     remaining = "\n".join(line for line in prior.splitlines() if line not in suppressed)
@@ -235,6 +237,10 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if not isolated:
         evidence("topic", ctx.topic or concept, 240)
     evidence("subject", subject, 60)
+    if live and not isolated:
+        # A format instruction should not erase a compatible academic target.
+        answers = getattr(learner, "questionnaire_answers", {}) or {}
+        evidence("learning_goal", answers.get("study_goal"), 100)
     evidence("feedback_question", feedback.get("question"), 180)
     if notes:
         # Reserve space before lower-priority history. Only the source label goes to trace.
