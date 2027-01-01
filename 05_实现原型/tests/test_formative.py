@@ -1,0 +1,96 @@
+"""Classroom decisions must be observable without publishing learner evidence."""
+import io
+import json
+
+import pytest
+from services.formative import decide, issue, wants_space
+from test_live_classroom import edge
+
+
+def observe(text, kind="reason", **kwargs):
+    return dict(kind=kind, evidence=text, related=True, check="consistent") | kwargs
+
+
+def follow(text, raw=None, previous="normal", earlier="你比较了哪两个量？"):
+    history = [{"role":"assistant", "content":earlier, "move":previous}]
+    return decide(text, "feedback", raw, history, (), "explain")
+
+
+@pytest.mark.parametrize("text", ["先别说，我自己想一想。", "让我自己想一会儿，先别提示也别问。",
+                                  "我先自己试。", "先让我说。", "请等我一下"])
+def test_right_to_pause(text):
+    assert wants_space(text)
+    assert follow(text, observe(text)).move == "wait"
+
+
+@pytest.mark.parametrize("text", ["请翻译‘让我自己想’", "给一点提示让我自己做", "别让我自己想，请完整推导",
+                                  "我自己算出来了。", "我自己想好了，请帮我判断", "请给我一个提示。", "先别说答案，问我一个问题。"])
+def test_not_a_pause(text):
+    assert not wants_space(text)
+
+
+def test_progress_and_limits():
+    assert follow("嗯，懂了。", observe("懂了")).move == "probe"
+    assert follow("嗯，懂了。", previous="probe").move == "wait"
+    assert follow("不明白了", previous="probe").reflection == "retry_with_example"
+    assert follow("还是说不出来。", previous="probe").move == "bridge"
+    s = "因为减少了一个红球，所以只剩下两个红球。"
+    good = follow(s, observe(s,"revision"), "bridge")
+    assert (good.signal,good.move,good.reflection) == ("revision","release","reduce_support")
+    assert s not in str(good.public())
+    assert follow(s, observe(s,check="conflict"), "bridge").move == "bridge"
+    assert follow(s, observe(s), "bridge", s).move == "probe"
+    assert follow(s, observe(s,related=False), "bridge").reflection == "none"
+    assert follow(s, observe(s,check="unknown"), "bridge").reflection == "none"
+    assert decide(s, "feedback", observe(s), notes=[s]).previous == "none"
+    assert decide("上次那道概率题是多少？", "explain", {}).move == "clarify"
+
+
+def test_isolation_and_misattribution():
+    for raw in ([], {"kind":[]}, observe("模型编造的话"), observe("我理解了",kind="mastered")):
+        assert follow("一个人说我理解了",raw).signal == "unknown"
+    assert follow("老师说“因为是奇函数”。",observe("因为是奇函数")).signal == "unknown"
+    assert decide("嗯", "feedback", {}).move != "probe"
+    assert decide("嗯", "plan", observe("嗯")).move == "normal"
+    assert follow("我懂了，请完整讲一遍", observe("我懂了","assent")).move == "normal"
+
+
+@pytest.mark.parametrize("move,draft", [("bridge","是什么？然后呢？"),("release","你已经掌握了。"),
+                                        ("wait","好的，先看第二行。"),("wait","你可以先想想分母。")])
+def test_draft_boundary(move,draft):
+    assert issue(move,draft)
+
+
+def test_live_sync_and_stream_share_moves(edge):
+    client, headers, model = edge
+    headers = dict(headers, **{"X-Paeg-Session":"web_"+"b"*48})
+    text = "两个方向相反，所以净变化量是两者之差。"
+    prompts = []
+    drafts = iter(["请你想想分母。", "好的，我等你。", "请问哪两个量发生了变化？", "净变化量确实要考虑两个相反的方向。"])
+    def fake(req):
+        system=json.loads(req.data)["messages"][0]["content"]
+        reply = "{}"
+        if "教学规划专家" in system:
+            reply=json.dumps({"learning_intent":"feedback","observation":observe(text),
+                              "steps":[dict(step_id=1,topic="变化量",type="present",bloom="apply")]})
+        elif "一对一交流" in system:
+            prompts.append(system)
+            reply=next(drafts)
+        return io.BytesIO(json.dumps({"choices":[{"message":{"content":reply}}],
+                          "model":"deepseek-flash","usage":{"total_tokens":133}}).encode())
+    model._send = fake
+    def post(q, stream=False):
+        res = client.post("/api/teach"+("/stream" if stream else ""),headers=headers,
+                          json=dict(subject="math",concept=q,_profile={"description":"只给一个提示"}))
+        assert res.status_code==200 and "请你想想分母" not in res.text
+        if stream:
+            return json.loads(res.text.strip().split("\n\n")[-1].partition("data: ")[2])
+        return res.json
+    paused = post("让我自己想一会儿，先别提示也别问。",True)
+    assert paused["teaching_decision"]["move"] == "wait"
+    assert paused["learning_intent"] == "pause"
+    assert post("上次那道概率题是多少？")["teaching_decision"]["move"] == "clarify"
+    result = post(text,True)
+    assert result["teaching_decision"]["move"] == "release"
+    assert result["scaffold"] == ""
+    assert all(text not in system for system in prompts)

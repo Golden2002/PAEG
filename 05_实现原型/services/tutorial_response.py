@@ -101,6 +101,10 @@ def respond(model, prompt, question):
     if stem:
         ask = False
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
+    from services import formative
+    action_key = prompt.trace.get("teaching_decision", {}).get("move", "normal")
+    if action_key in formative.GUIDES:
+        ask = action_key == "probe"
     rules = []
     single = intent == "explain" and not ask and not stem and _one_example(question)
     if single:
@@ -122,7 +126,7 @@ def respond(model, prompt, question):
         rules.append("以本轮是否请求建议为准。请勿追加练习、提问、评价或转入授课。")
     if french:
         rules.append("本轮只用法语回答，保留自然的法语标点，不附中文、拼音或翻译。")
-    if prefs.get("interaction") == "ask" and not ask and intent not in ("pause", "support"):
+    if action_key == "normal" and prefs.get("interaction") == "ask" and not ask and intent not in ("pause", "support"):
         rules.append("按要求给练习或提示，保留学生独立作答的机会，暂不显示答案。")
     if sentences and not partial:
         rules.append(f"只写{sentences}句完整的话，每句使用相应语言的句末标点，不加标题或收尾。")
@@ -170,6 +174,8 @@ def respond(model, prompt, question):
                      "两条出射光线已经画好时，不再补画平行光线。连接这两条光线的参考线要同时垂直于它们。"
                      "从缝端出发，向另一条射线作垂线并标垂足。如果出射方向向右上方，从上端作垂线时应指向右下方。"
                      "此前教师关于线条身份的推测不能作为依据。")
+    if action_key in formative.GUIDES:
+        rules.append(formative.GUIDES[action_key])
     system = prompt.system + '\n' + '\n'.join(rules)
     # A student requesting a probe should not have to defeat a full-lesson prompt.
     # Omit demonstrations and any numeric solution from retry instructions.
@@ -190,6 +196,9 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
+        issue = formative.issue(action_key, answer)
+        if issue:
+            errors.append(issue)
         from services.learning_intent import SCENARIOS
         scene = SCENARIOS.get(intent)
         if scene and scene.check:

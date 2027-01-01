@@ -109,8 +109,13 @@ def choose_strategy(learner, diagnosis: dict, subject: str) -> dict:
 
     # 3. 策略选择规则（按优先级）
     strategy_key = "default"
-    if has_gaps and not prereq_status:
-        strategy_key = "scaffolded"      # 有缺口且无前置 → 支架式
+    # 依赖图只描述内容关系。没有作答证据本身不触发补讲。
+    unverified = not prereq_status or any(
+        not isinstance(state, dict) or state.get("mastery") is None or state.get("status") == "unknown"
+        for state in prereq_status.values()
+    )
+    if has_gaps and unverified:
+        strategy_key = "scaffolded"
     elif depth == "basic":
         strategy_key = "scaffolded"      # 基础差 → 支架式
     elif base_bloom in ("analyze", "evaluate", "create"):
@@ -144,7 +149,13 @@ def choose_strategy(learner, diagnosis: dict, subject: str) -> dict:
     except Exception:
         pass
 
-    return {**STRATEGIES[strategy_key], "key": strategy_key, "base_bloom": base_bloom}
+    strategy = {**STRATEGIES[strategy_key], "key": strategy_key, "base_bloom": base_bloom}
+    if has_gaps and unverified:
+        strategy["presenter_hint"] = (
+            "疑点尚待核实。请从学生已说清的部分接续，只给出一个必要的铺垫，"
+            "随后让学生自己尝试。若学生已经解释清楚，请停止补讲。"
+        )
+    return strategy
 
 
 def build_plan_steps(strategy: dict, concept: str, tone: str, bloom_level: str = None) -> list:

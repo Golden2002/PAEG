@@ -6,6 +6,7 @@ import re
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Callable, Literal
+from services import formative
 
 
 _WEEK = re.compile(r"第\s*([一二三四五六七八九十\d]+)\s*(?:周|星期)")
@@ -240,9 +241,9 @@ INTENT_GUIDE = (
 PLANNING_SCHEMA = (
     "你是教学规划专家。本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
     "历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题。"
-    + INTENT_GUIDE +
+    + INTENT_GUIDE + formative.SCHEMA +
     "仅输出 JSON。steps 恰好含一个元素。topic 不超过 50 字，duration_min 是本轮教学时间，取 1 到 10 之间的整数。"
-    '{"learning_intent":"' + "|".join(SCENARIOS) + '","steps":[{"step_id":1,"topic":"本轮具体目标",'
+    '{"learning_intent":"' + "|".join(SCENARIOS) + '",' + formative.FIELD + '"steps":[{"step_id":1,"topic":"本轮具体目标",'
     '"type":"present|question|guide|practice|feedback","bloom":"remember|understand|apply|analyze|evaluate|create","duration_min":1}]}'
 )
 

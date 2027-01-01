@@ -304,6 +304,18 @@ class TeachingKernel:
             plan = _invoke(self.paeg.planner.run, params, ("learner","diagnosis","subject","concept","tone_info"))
         _validate("planner", plan)
         self._select_intent(plan.get("learning_intent"))
+        if getattr(self.learner, "_live_classroom", False):
+            from services.formative import decide
+            decision = decide(self.student_input, self.intent, plan.pop("observation", None),
+                              self.history, () if self.ignore_history else learner_memory.study_notes(self.learner),
+                              getattr(self.learner, "_prior_intent", ""))
+            self.learner._decision = decision
+            if decision.move != "normal":
+                self.intent = {"wait":"pause", "clarify":"clarify"}.get(decision.move, "feedback")
+                self.intent_source = "scene_rule"
+                if self.prompt_context:
+                    self.prompt_context.intent = self.intent
+                    self.prompt_context.intent_source = self.intent_source
         steps = [dict(step) for step in plan["steps"]]
         if not self.free_form and not resume and SCENARIOS[self.intent].single_step:
             steps = steps[:1]

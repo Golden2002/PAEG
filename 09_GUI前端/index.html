@@ -3280,9 +3280,8 @@ async function teach(question, subject, subtopic, followUp = false) {
           }
           mainBubble._rawText = allText;
         } else if (event === 'checkpoint') {
+          // 最终教学动作随 done 到达。先缓存在本轮，避免提前插入第二个问题。
           checkpoint = obj;
-          if (mainBubble && obj.question) ReadingRoom.showCheckpoint(mainBubble, obj.question);
-          chatWin.scrollTop = chatWin.scrollHeight;
         } else if (event === 'evaluation') {
           updateTeachingStage('评估教学过程');
         } else if (event === 'adjustment') {
@@ -3313,13 +3312,18 @@ async function teach(question, subject, subtopic, followUp = false) {
             ReadingRoom.setCheckpoint(null);
             throw new Error(obj.error || '教学暂时中断，请重试。');
           }
+          const leaveSpace = ['wait','probe','release','bridge','clarify'].includes(obj.teaching_decision?.move);
           if (STATE.learnerId===context.learner_id && mainBubble && allText) {
+            if (!leaveSpace && checkpoint?.question) {
+              ReadingRoom.showCheckpoint(mainBubble, checkpoint.question);
+              chatWin.scrollTop = chatWin.scrollHeight;
+            }
             ReadingRoom.enableTransfer(mainBubble, context, obj);
             if (window.PAEG_EDGE) window.PaegPractice?.finish(obj,mainBubble);
           }
           window.__e2eDone = (window.__e2eDone || 0) + 1;
           if (STATE.learnerId === context.learner_id) {
-            ReadingRoom.setCheckpoint(obj.checkpoint_pending ? {
+            ReadingRoom.setCheckpoint(!leaveSpace && obj.checkpoint_pending ? {
               ...context, interactive: true, subject: obj.subject_detected || context.subject,
               checkpoint_id: obj.checkpoint_id || checkpoint?.checkpoint_id
             } : null);
@@ -3342,7 +3346,7 @@ async function teach(question, subject, subtopic, followUp = false) {
             }
             // v0.32 ⭐ grade_blocked 提示但不强制覆盖用户选择（Oracle 方案 A：LLM 是主体，规则只兜底）
             // 此前强制 gradeSel.value = required_grade 会静默替用户切换学段，且后端缓存未同步导致死循环
-            if (obj.grade_blocked && obj.required_grade) {
+            if (!leaveSpace && obj.grade_blocked && obj.required_grade) {
               const gradeLabel = { middle_school: '初中', high_school: '高中', undergraduate: '大学本科', graduate_exam: '考研' }[obj.required_grade] || obj.required_grade;
               addMsg('paeg', `<small>提示：「${obj.subject_requested || '该学科'}」更适合<b>${gradeLabel}</b>学段。若想正式学习，可在底部输入栏左侧切换学段；当前对话仍会尽量按你的选择继续。</small>`);
             }

@@ -37,6 +37,43 @@
     feedback:'作答反馈',clarify:'澄清条件',support:'倾听支持',pause:'暂停'};
   const layers={dialogue:'对话衔接',intent:'学习意图',teaching_language:'教学语言规范',current_request:'本轮要求',continuity:'跨会话摘要',feedback:'根据上一轮回答调整',
     preferences:'个人偏好',approved:'已审核的教学策略',response_check:'输出格式检查'};
+  // 只显示本地表述，不展示模型的判断原文、历史对话或复盘数据。
+  const signals={
+    unknown:'仅凭这次发言，还看不出你的思路',
+    assent:'你表示听懂了，还没有说明理由',
+    attempt:'你已经给出了自己的尝试',
+    reason:'你说明了自己的理由',
+    revision:'你调整了原来的想法',
+    transfer:'你尝试把先前的思路用于新情境',
+    stuck:'你提到还有一处不清楚',
+    pause:'你希望先停一下'
+  };
+  const actions={
+    normal:'按你当前的需求回应',
+    probe:'只问一个问题，听听你的想法',
+    bridge:'先补充理解这一步所需的知识',
+    release:'减少提示，把下一步留给你',
+    wait:'暂停讲解，等你准备好再继续',
+    clarify:'先确认你想解决的问题'
+  };
+  function explainDecision(meta, decision) {
+    const {signal,move,previous,reflection}=decision||{};
+    if (typeof signal!=='string' || !Object.hasOwn(signals,signal) ||
+        typeof move!=='string' || !Object.hasOwn(actions,move)) return;
+    if (move==='normal' && signal==='unknown') return;
+    const paragraph=document.createElement('p');
+    let basis=signals[signal], action=actions[move];
+    if (['bridge','probe'].includes(previous)) {
+      if (signal==='stuck' && move==='bridge' && reflection==='retry_with_example') {
+        basis='上一次提示后，你仍有疑问';
+        action='换一个例子，先解释关键的一步';
+      } else if (move==='release' && signal==='reason' && reflection==='reduce_support') {
+        basis='经过上一次提示，你说明了自己的理由';
+      }
+    }
+    paragraph.textContent=basis+'。这一次，我会'+action+'。这些线索只用于调整讲法，不能据此判断你是否已经掌握。';
+    meta.append(paragraph);
+  }
   async function excerpt(item,ref) {
     if (!/^K[0-9a-f]{20}$/.test(item.id)) return;
     try {
@@ -183,6 +220,7 @@
         task.textContent='本轮任务为'+intent+'。';
         meta.append(task);
       }
+      explainDecision(meta,result.teaching_decision);
       const control=result.language_control;
       if (control?.checked===true) {
         const language=document.createElement('p');
@@ -192,7 +230,8 @@
       }
       const moves={hint:'只给一条提示，留出独立推导的机会',one_change:'一次只修改一处，留给你自己重说',
         sketch:'结合图上的位置和方向，分步说明',step:'每次先解决一个问题'};
-      if(Object.hasOwn(moves,result.scaffold)) {
+      if((!result.teaching_decision || result.teaching_decision.move==='normal') &&
+         Object.hasOwn(moves,result.scaffold)) {
         const strategy=document.createElement('p');
         strategy.textContent='本轮按画像选择的讲法是'+moves[result.scaffold]+'。你可以直接说“这次请完整讲解”。';
         meta.append(strategy);

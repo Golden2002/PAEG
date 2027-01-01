@@ -109,11 +109,11 @@ def history_for(uid):
         return _history.get(uid, (0, "", [], ""))[1:]
 
 
-def remember_turn(uid, subject, history, question, answer, intent):
+def remember_turn(uid, subject, history, question, answer, intent, move="normal"):
     with _lock:
         _history[uid] = (time.monotonic(), subject, [
             *history[-6:], {"role":"user","content":question[:1200]},
-            {"role":"assistant","content":answer[:1500]}], intent)
+            {"role":"assistant","content":answer[:1500], "move":move}], intent)
         _history.move_to_end(uid)
         while len(_history) > 256:
             _history.popitem(last=False)
@@ -202,7 +202,8 @@ def _lesson(kernel, data):
     yield "plan", {"status":"processing"}
     plan = kernel.advance("planner")
     intent = kernel.intent
-    if kernel.history and SCENARIOS[intent].use_feedback:
+    decision = student._decision
+    if kernel.history and decision.move == "normal" and SCENARIOS[intent].use_feedback:
         def prior_feedback():
             return core.evaluator._reply_feedback(
                 {"topic":question[:100],"subject":subject},question,kernel.history[-1]["content"])
@@ -248,16 +249,22 @@ def _lesson(kernel, data):
                 for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = not kernel.ignore_history and can_store(intent, question)
-    requested = learnable and (data.get("_profile") or {}).get("remember")
+    requested = (learnable and decision.signal not in ("pause","assent") and decision.move != "clarify"
+                 and (data.get("_profile") or {}).get("remember"))
     if requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
         kernel.journal.note("proposed" if note else "empty")
         if note:
+            label = {"revision":"本人订正", "reason":"本人推理", "transfer":"迁移尝试",
+                     "attempt":"本人尝试", "stuck":"仍有疑问"}.get(decision.signal)
+            if label and len(note) <= 162:
+                note = f"{label}（待核实）· {note}"
             yield "study_note", {"subject":subject, "text":note}
     if learnable:
         kernel._optional("history", lambda: remember_turn(
-            student.id,subject,kernel.history,question,content,intent))
+            student.id,subject,kernel.history,question,content,intent,decision.move))
     return {"status":"completed", "subject_detected":subject,
+        "teaching_decision":decision.public(),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
         "planner_mode":plan.get("planner_mode"),"sources":sources,
