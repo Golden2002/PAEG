@@ -1521,6 +1521,10 @@ body {
 <link rel="icon" href="assets/icons/paeg-logo.svg">
 <link rel="stylesheet" href="assets/reading-room.css">
 <script src="assets/reading-room.js" defer></script>
+<link rel="stylesheet" href="assets/composer-history.css">
+<script src="assets/composer-history.js" defer></script>
+<link rel="stylesheet" href="assets/composer-image.css">
+<script src="assets/composer-image.js" defer></script>
 </head>
 <body>
 
@@ -1862,7 +1866,7 @@ body {
       <label class="rr-switch" title="每讲一步，等待你的回答再继续"><input type="checkbox" id="interactive" role="switch">分步互动</label>
       <span class="title">与 PAEG 对话 <span class="mode-tag" id="current-mode-tag" style="margin-left:8px;margin-bottom:0;vertical-align:middle;">当前：学科教学</span></span>
     </div>
-    <div class="live-notice"><button type="button" class="rr-text" id="new-lesson">＋ 新会话</button><span>DeepSeek 课堂</span> 问题与相关学习资料将发送至模型服务，请勿填写敏感信息。</div>
+    <div class="live-notice"><button type="button" class="rr-text" id="new-lesson">＋ 新会话</button><span>DeepSeek 课堂</span> <small id="image-default-notice">问题与相关学习资料将发送至模型服务，请勿填写敏感信息。</small><small id="image-policy" hidden>带图提问会把图片与问题交给 DeepSeek，使用一次教学额度。图片不会进入历史记录。请勿提供个人信息。</small></div>
     <div class="preview-only rr-public">公开体验 · 六个预设课题，无联网大模型。请勿输入真实学生资料。</div>
     <div class="chat-window" id="chat-window" tabindex="-1" aria-label="教学对话">
       <article id="opening">
@@ -1917,6 +1921,25 @@ body {
       <span id="rr-toolbar-note" role="status"></span>
       </div><!-- /input-toolbar（v0.67.1 工具行结束，输入行开始）-->
       <div class="input-composer">
+      <section id="image-review" aria-label="核对图片文字" hidden>
+        <button id="image-zoom" type="button" aria-label="放大图片"><img id="image-thumb" alt="待核对的图片"></button>
+        <div id="image-details">
+          <div id="image-status" role="status" aria-live="polite"></div>
+          <div id="image-options" hidden>
+            <select id="image-action" aria-label="图片处理方式" aria-describedby="image-consent"></select>
+            <span id="image-consent" aria-live="polite"></span>
+          </div>
+          <textarea id="image-text" rows="3" autocomplete="off" aria-label="识别出的文字，可修改" hidden></textarea>
+        </div>
+        <button id="image-remove" type="button" aria-label="移除图片和识别文字" title="移除图片和识别文字">×</button>
+      </section>
+      <dialog id="image-view" aria-label="查看图片">
+        <button id="image-close" type="button">关闭</button><img alt="选中的图片">
+      </dialog>
+      <input type="file" id="image-input" accept="image/jpeg,image/png,image/webp" hidden>
+      <button type="button" id="image-pick" hidden title="选择图片，也可粘贴或拖入图片" aria-label="选择图片" aria-describedby="image-policy">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9" r="1.5"/><path d="M3 17l5-4 3 2 5-6 5 7"/></svg>图片
+      </button>
       <!-- v0.41.9 ⭐ 修复：input→textarea（input 无法换行，长文字只能横向滚动；
             现支持自动换行 + 自适应高度，用户输入长问题也能看到全部内容） -->
       <!-- v0.44 ⭐ 指令标签栏：ChatGPT 式悬浮选项——点"查资料"激活为指令标签，输入后发送走检索 -->
@@ -1954,8 +1977,8 @@ body {
       <!-- v0.40 ⭐ 录音波形指示器（豆包式：录音时显示音波动画） -->
       <div class="voice-waves" id="voice-waves" role="status" aria-label="正在录音"><span></span><span></span><span></span><span></span><span></span></div>
       <!-- v0.19 P2-10：图片/文件上传 -->
-      <label class="upload-btn" id="upload-btn" title="上传图片/文件" aria-label="上传图片或文件">
-        <input type="file" id="file-input" accept=".png,.jpg,.jpeg,.gif,.webp,.pdf,.md,.txt" style="display:none" />
+      <label class="upload-btn" id="upload-btn" title="上传文档" aria-label="上传文档">
+        <input type="file" id="file-input" accept=".pdf,.md,.txt" style="display:none" />
         <img class="upload-btn-icon" src="assets/icons/upload.svg" alt="上传" />
       </label>
       <!-- v0.19.11：资料上传（存入个人资料库，Agent 回答时参考） -->
@@ -1968,6 +1991,11 @@ body {
         <img class="upload-btn-icon" src="assets/icons/mic.svg" alt="语音" />
       </button>
       <span id="rr-keys">Shift + Enter 换行</span>
+      <div id="history-nav" role="group" aria-label="回看本次会话的提问" hidden>
+        <button id="history-older" type="button" title="上一条提问（↑）" aria-label="上一条提问" aria-controls="question-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11l7-7 7 7M12 4v16"/></svg></button>
+        <button id="history-newer" type="button" title="下一条提问（↓）" aria-label="下一条提问" aria-controls="question-input"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l7 7 7-7M12 20V4"/></svg></button>
+      </div>
+      <span id="history-status" role="status"></span>
       <button class="ask-btn" id="ask-btn">发送</button>
       </div><!-- /input-composer（v0.67.1 输入行结束）-->
     </div>
@@ -2122,19 +2150,15 @@ const askBtn = document.getElementById('ask-btn');
   };
   qi.addEventListener('input', resize);
   qi.addEventListener('keydown', (e) => {
-    if (e.isComposing || e.keyCode === 229) return;
+    if (e.defaultPrevented || e.isComposing || e.keyCode === 229 || window.ComposerHistory?.composing()) return;
     // Enter 发送（Shift+Enter 换行）——textarea 默认 Enter 换行，需拦截
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       if (e.repeat) return;
-      // v0.44 ⭐ 查资料指令标签激活时：Enter 走资料检索（ChatGPT 式指令）
-      if (window._resourcesModeActive && window._resourcesModeActive()) {
-        fetchResources();
-        return;
-      }
-      // v0.x ⭐ 修复：生成中按 Enter 不再静默吞掉——明确提示先停止再发
+      // 统一经过发送按钮校验。生成中仅允许显式点击停止，避免误取消。
       const btn = document.getElementById('ask-btn');
       if (btn && btn.dataset && btn.dataset.generating === '1') {
+        if (window.ComposerHistory) return window.ComposerHistory.busy();
         qi.setCustomValidity('上一条回复仍在生成。你可以先停止生成，再发送新内容。');
         qi.reportValidity();
         qi.setCustomValidity('');
@@ -3133,6 +3157,7 @@ window._hideStopBtn = () => {
   } catch(e){}
 };
 window._finalizeGeneration = () => {
+  window.ComposerHistory?.finish();
   try { if (askBtn) askBtn.disabled = false; } catch (e) {}
   try { window._hideStopBtn && window._hideStopBtn(); } catch (e) {}
   window._genAbort = null;
@@ -3140,7 +3165,8 @@ window._finalizeGeneration = () => {
 };
 
 // ─── 教学主流程（v0.19：流式输出） ───
-async function teach(question, subject, subtopic, followUp = false) {
+async function teach(question, subject, subtopic, followUp = false, image = null) {
+  const hasImage = Boolean(image);
   const pending = STATE.checkpoint;
   const context = pending || {
     learner_id: STATE.learnerId,
@@ -3174,13 +3200,16 @@ async function teach(question, subject, subtopic, followUp = false) {
   // （定义于 updateStats 后），此处仅调用，不再重复定义——保证任何模式都可用。
   window._showStopBtn();
   try {
-    const resp = await fetch(API_BASE + '/api/teach/stream', {
+    const request = fetch(API_BASE + '/api/teach/stream', {
       method: 'POST',
+      cache: 'no-store',
+      redirect: 'error',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...context, deep_think: deepThink, attempt_token: attempt,
         mode: currentMode, nickname: STATE.nickname,
         concept: question,
+        ...(hasImage ? {image} : {}),
         // v6.1 ⭐ 数学动画/授课视频：仅启用且命中关键词才触发（不默认生成）
         enable_manim: (window._manimModeActive && window._manimModeActive() && window._shouldTriggerManim(question)) || false,
         enable_video: (window._videoModeActive && window._videoModeActive() && window._shouldTriggerVideo(question)) || false,
@@ -3191,6 +3220,8 @@ async function teach(question, subject, subtopic, followUp = false) {
       }),
       signal: controller.signal,
     });
+    image = null;
+    const resp = await request;
     if (!resp.ok) {
       if (resp.status === 409 && pending) ReadingRoom.setCheckpoint(null);
       throw await friendlyHttpError(resp);
@@ -3381,6 +3412,7 @@ async function teach(question, subject, subtopic, followUp = false) {
   } catch (e) {
     removeThinking(thinking);
     if (STATE.learnerId !== context.learner_id) return;
+    window.ComposerHistory?.failed(controller);
     // v0.27 ⭐ 打断（AbortError）→ 友好提示，不显示"出错了"
     if (e && (e.name === 'AbortError' || (e.message || '').includes('abort'))) {
       addMsg('paeg', '<small>已停止生成。你可以继续提问，我会接着聊。</small>');
@@ -3389,7 +3421,8 @@ async function teach(question, subject, subtopic, followUp = false) {
         if (contentDiv && !contentDiv.textContent.trim()) contentDiv.remove();
       }
     } else {
-      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
+      addMsg('paeg', escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。') +
+        (hasImage ? ' 本轮图片没有保留，请重新选择图片后再发送。' : ''));
     }
   } finally {
     // v0.x ⭐ 统一收尾（替代原 4 行手写）
@@ -3459,6 +3492,7 @@ async function generalChat(text) {
   const bubbleBody = bubble.querySelector('.msg-bubble');
   let accText = '';
   let toolCards = [];
+  let timeoutTimer;
 
   try {
     const resp = await fetch(API_BASE + '/api/chat/stream', {
@@ -3490,7 +3524,7 @@ async function generalChat(text) {
     let buffer = '';
     // v0.19.14：SSE 读流超时保护——120s 无数据则停止（防止连接挂起导致"不回复"）
     let lastData = Date.now();
-    const timeoutTimer = setInterval(() => {
+    timeoutTimer = setInterval(() => {
       if (Date.now() - lastData > 120000) {
         try { reader.cancel(); } catch (e) {}
       }
@@ -3588,12 +3622,14 @@ async function generalChat(text) {
       }
     } else {
       // v0.19.18：空结果兜底——流正常结束但没内容时，显示占位而不是静默无回复
+      window.ComposerHistory?.failed(controller);
       if (!bubble.isConnected) chatWin.appendChild(bubble);
       bubbleBody.innerHTML = '<div class="md-content">（没有收到回复，可能是服务端暂时没生成内容。请再试一次。）</div>';
     }
     if (!bubble.isConnected) chatWin.appendChild(bubble);
   } catch (e) {
     clearInterval(timeoutTimer);
+    window.ComposerHistory?.failed(controller);
     removeThinking(thinking);
     // v0.27 ⭐ 打断（AbortError）→ 友好提示
     if (e && (e.name === 'AbortError' || (e.message || '').includes('abort'))) {
@@ -3634,12 +3670,14 @@ async function answerChat(question, subject) {
     if (result.answer) {
       addMsg('paeg', result.answer);
     } else if (result.error) {
+      window.ComposerHistory?.failed(controller);
       addMsg('paeg', `出错了：${result.error}`);
     } else {
       addMsg('paeg', '（没有返回答案）');
     }
   } catch (e) {
     removeThinking(thinking);
+    window.ComposerHistory?.failed(controller);
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
@@ -3687,12 +3725,14 @@ async function methodChat(question, subject) {
     if (content) {
       addMsg('paeg', `<div class="mode-tag">学习方法 · ${escapeHtml(result.learner && result.learner.nickname ? '' : '')}${escapeHtml(subjectLabel(subject))}</div>` + content);
     } else if (result.error) {
+      window.ComposerHistory?.failed(controller);
       addMsg('paeg', `出错了：${result.error}`);
     } else {
       addMsg('paeg', '（没有返回建议）');
     }
   } catch (e) {
     removeThinking(thinking);
+    window.ComposerHistory?.failed(controller);
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
@@ -3805,12 +3845,14 @@ async function knowledgeChat(question) {
     if (content) {
       addMsg('paeg', `<div class="mode-tag">知识库</div>` + content);
     } else if (result.error) {
+      window.ComposerHistory?.failed(controller);
       addMsg('paeg', `出错了：${result.error}`);
     } else {
       addMsg('paeg', '（知识库为空）');
     }
   } catch (e) {
     removeThinking(thinking);
+    window.ComposerHistory?.failed(controller);
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
@@ -3854,12 +3896,14 @@ async function affectionChat(text) {
     if (content) {
       addMsg('paeg', `<div class="mode-tag">倾诉 · 我在听</div>` + content);
     } else if (result.error) {
+      window.ComposerHistory?.failed(controller);
       addMsg('paeg', `出错了：${result.error}`);
     } else {
       addMsg('paeg', '（没有回应）');
     }
   } catch (e) {
     removeThinking(thinking);
+    window.ComposerHistory?.failed(controller);
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
@@ -4573,6 +4617,11 @@ document.getElementById('lib-input').addEventListener('change', async (e) => {
 document.getElementById('file-input').addEventListener('change', async (e) => {
   const file = e.target.files[0];
   if (!file) return;
+  if (!/\.(pdf|md|txt)$/i.test(file.name) || file.type.startsWith('image/')) {
+    e.target.value = '';
+    alert('这里仅接受 PDF、Markdown 或纯文本文档。请通过图片入口选择图片。');
+    return;
+  }
   const fd = new FormData();
   fd.append('file', file);
   fd.append('learner_id', STATE.learnerId);
@@ -4580,15 +4629,11 @@ document.getElementById('file-input').addEventListener('change', async (e) => {
     const r = await fetch(API_BASE + '/api/upload', { method: 'POST', body: fd });
     const j = await r.json();
     if (!r.ok) { alert('上传失败: ' + (j.error || '')); return; }
-    // 显示图片预览消息
-    const isImg = /\.(png|jpg|jpeg|gif|webp)$/i.test(file.name);
-    const msgHtml = isImg
-      ? `<div class="upload-preview"><img src="${escapeHtml(safeResourceUrl(j.url))}" alt="上传图片"/></div>`
-      : `<span class="file-chip"><img class="file-chip-icon" src="assets/icons/file-text.svg" alt=""/> ${escapeHtml(file.name)}</span>`;
+    const msgHtml = `<span class="file-chip"><img class="file-chip-icon" src="assets/icons/file-text.svg" alt=""/> ${escapeHtml(file.name)}</span>`;
     addMsg('user', msgHtml, null, null, null, true);
     // 发送附带文件说明的对话
-    const note = `（我上传了一个${isImg ? '图片' : '文件'}：${file.name}，URL: ${j.url}。请结合它回答）`;
-    const q = questionInput.value.trim() || `请看看我上传的${isImg ? '图片' : '文件'}`;
+    const note = `（我上传了一个文件：${file.name}，URL: ${j.url}。请结合它回答）`;
+    const q = questionInput.value.trim() || '请看看我上传的文件';
     addMsg('user', q);
     questionInput.value = '';
     if (currentMode === 'chat') generalChat(note + ' ' + q);
@@ -4607,16 +4652,24 @@ askBtn.addEventListener('click', () => {
     try { if (window._hideStopBtn) window._hideStopBtn(); } catch (e) {}
     return;
   }
-  const q = questionInput.value.trim();
+  const withImage = window.ComposerImage?.direct();
+  const q = questionInput.value.trim() || (withImage ? '请说明图中的问题。' : '');
   if (!ReadingRoom.validate(q)) return;
   if (window.PAEG_EDGE && document.documentElement.dataset.account!=='member') {
     document.getElementById('user-btn').click();
     return;
   }
-  if (window._resourcesModeActive()) { fetchResources(); return; }
+  if (!withImage && window._resourcesModeActive()) { fetchResources(); return; }
+  const originalDraft = questionInput.value;
   addMsg('user', q);
   questionInput.value = '';
   questionInput.dispatchEvent(new Event('input'));
+  if (withImage) {
+    window._kmapNext = false;
+    teach(q, subjectSelect.value, subfieldSelect.value, false, window.ComposerImage.take());
+    window.ComposerHistory?.sent(originalDraft, window._genAbort);
+    return;
+  }
   // v0.62 ⭐ 快速开始：关键词绑定 → 直接输出详细使用指南（欢迎语引导）
   if (!window.PAEG_EDGE && !window.PAEG_PREVIEW && !STATE.checkpoint && /^(快速开始|使用指南|怎么用|如何使用|help|帮助)$/i.test(q.trim())) {
     addMsg('paeg', '<b>Émile 使用指南</b><br><br>' +
@@ -4672,6 +4725,7 @@ askBtn.addEventListener('click', () => {
     }
   }
   sendNow(q);
+  window.ComposerHistory?.sent(originalDraft, window._genAbort);
 });
 
 // ─── v0.36 ⭐ 语音模块：Web Speech API 录音转文本 → 复用现有发送管线 ───

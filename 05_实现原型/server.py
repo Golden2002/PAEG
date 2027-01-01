@@ -133,7 +133,7 @@ _LOGIN_FAILS: dict = {}
 # Flask 应用初始化
 # ─────────────────────────────────────
 
-RELEASE_VERSION = "1.5.0"
+RELEASE_VERSION = "1.5.1"
 
 
 def create_app(config: Optional[dict] = None):
@@ -154,6 +154,9 @@ def create_app(config: Optional[dict] = None):
     _app.config.setdefault("PAEG_BIND_LEARNER", _app.config.get("PAEG_ENV", PAEG_ENV) == "production")
     from services.live_classroom import gateway
     _app.before_request(gateway)
+    from services.image_capabilities import authorize as authorize_image, bp as self_hosted_images
+    _app.before_request(authorize_image)
+    _app.register_blueprint(self_hosted_images)
     _app.before_request(authorize_learner)
     from services.turn_runtime import install
     install(_app, SESSIONS, lambda path: _slo_mode(path))
@@ -233,7 +236,7 @@ def _rate_limit_allow(req) -> bool:
     _path = req.path or ""
     _is_llm = any(p in _path for p in ("/api/teach", "/api/chat", "/api/answer",
                                        "/api/method", "/api/knowledge", "/api/affection",
-                                       "/api/resources", "/api/generate"))
+                                       "/api/resources", "/api/generate", "/api/diagram", "/api/ocr"))
     _now = _rt.time()
     _win, _cap = (_LIMIT_LLM if _is_llm else _LIMIT_GENERAL)
     with _LIMIT_LOCK:

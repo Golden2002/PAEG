@@ -1,0 +1,66 @@
+/* The picture is a temporary source beside the question, never a sent chat bubble. */
+:is(#image-pick,#image-review,#image-text,#image-zoom,#image-input,#image-action,#image-policy)[hidden] {display:none!important}
+#image-pick,#image-remove,#image-zoom,#image-close {
+  display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;
+  color:var(--ink);background:transparent;border:0;border-radius:3px;padding:0 9px;
+  font:inherit;font-size:14px;cursor:pointer
+}
+#image-pick:hover,#image-remove:hover,#image-close:hover,#image-action:hover {background:var(--accent-soft)}
+#image-pick:disabled {cursor:default;color:var(--text-dim)}
+:is(#image-pick,#image-zoom,#image-remove,#image-close,#image-text,#image-action):focus-visible {
+  outline:2px solid var(--accent);outline-offset:1px
+}
+#image-review {
+  display:flex;flex:1 0 100%;order:-2;align-items:start;gap:10px;max-width:100%;
+  padding:5px 0 10px;border-bottom:var(--rule);margin:0 0 4px
+}
+#image-zoom {padding:0;cursor:zoom-in;overflow:hidden;border:var(--rule);background:var(--surface-2)}
+#image-thumb {display:block;width:68px;height:68px;object-fit:contain}
+#image-details {flex:1;min-width:0;align-self:center}
+#image-status {font-size:13px;line-height:1.6;color:var(--text);overflow-wrap:anywhere}
+#image-status:empty {display:none}
+#image-status[data-error] {color:var(--clay)}
+#image-options:not([hidden]) {display:flex;align-items:center;gap:10px;margin-top:5px}
+#image-consent {font-size:12px;line-height:1.6;color:var(--text-dim)}
+#image-action {
+  flex:none;min-height:40px;min-width:98px;padding:0 5px;border:0;border-bottom:1px solid var(--accent);
+  border-radius:0;color:var(--accent);font:inherit;font-size:14px;background-color:var(--surface);cursor:pointer
+}
+#image-policy {font:inherit}
+.live-notice:has(#image-policy:not([hidden])) #image-default-notice {display:none}
+.chat-area:has(#image-review:not([hidden])) .live-notice #image-policy {display:none}
+.chat-area:has(#image-review:not([hidden])) .live-notice #image-default-notice {display:inline}
+#image-default-notice {font:inherit}
+#image-remove {min-width:42px;padding:0;font-size:23px;line-height:1}
+#image-text {
+  display:block;width:100%;box-sizing:border-box;resize:vertical;margin-top:5px;
+  min-height:50px;max-height:min(22dvh,180px);font:inherit;font-size:16px;line-height:1.5;
+  border:var(--rule);border-radius:3px;background:var(--bg);color:var(--text);padding:6px 9px
+}
+#image-view {margin:auto;padding:0 12px 12px;max-width:94vw;max-height:94dvh;
+  border:var(--rule);background:var(--surface);text-align:right;overflow:auto}
+#image-view::backdrop {background:rgba(12,16,20,.62)}
+#image-view img {display:block;max-width:88vw;max-height:78dvh;object-fit:contain}
+#image-view #image-close {margin-bottom:4px}
+.input-bar[data-drag-image] {outline:2px dashed var(--accent);background:var(--accent-soft)}
+@media(max-width:540px) {
+  #image-review {gap:6px;margin-bottom:2px;padding:4px 0 7px}
+  #image-thumb {width:48px;height:54px}
+  #image-pick {padding-inline:5px}
+  #image-status {font-size:12px}
+  #image-review:has(:is(#image-text,#image-options):not([hidden])) {display:grid;grid-template-columns:auto 1fr auto}
+  #image-details:has(:is(#image-text,#image-options):not([hidden])) {display:contents}
+  #image-status {align-self:center}
+  #image-text {grid-column:1/-1;grid-row:2;margin-top:0}
+  #image-options:not([hidden]) {display:contents}
+  #image-action {grid-column:2;grid-row:1;justify-self:start;align-self:center}
+  #image-consent {grid-column:1/-1;grid-row:2}
+  #image-review:has(#image-options:not([hidden])) #image-status {grid-column:1/-1;grid-row:3}
+  #image-review:has(#image-options:not([hidden])) #image-remove {grid-column:3;grid-row:1}
+  #image-review:has(#image-options:not([hidden]) #image-action[hidden]) #image-consent {grid-column:2;grid-row:1}
+}
+@media(max-height:480px) {
+  .chat-area:has(#image-review:not([hidden])) :is(.live-notice,.input-toolbar,.action-bar) {display:none}
+  #image-review #image-thumb {height:42px}
+  #image-review #image-text {max-height:54px}
+}

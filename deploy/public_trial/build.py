@@ -33,7 +33,8 @@ def build(target, accounts=False, live=False):
             {"version":1, "include":["/api/*"], "exclude":[]}), encoding="utf8")
     for folder in ["assets/icons", "assets/vendor/katex"]:
         shutil.copytree(UI / folder, target / folder)
-    for name in ["vendor/marked.min.js", "reading-room.js", "reading-room.css"]:
+    for name in ["vendor/marked.min.js", "reading-room.js", "reading-room.css",
+                 "composer-history.js", "composer-history.css", "composer-image.js", "composer-image.css"]:
         shutil.copyfile(UI / "assets" / name, target / "assets" / name)
     shutil.copytree(APP / "studio_web", target / "studio")
     shutil.copyfile(ROOT / "LICENSE", target / "LICENSE.txt")

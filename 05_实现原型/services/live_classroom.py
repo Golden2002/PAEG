@@ -6,14 +6,16 @@ import json
 import os
 import re
 import threading
+import uuid
 import time
 from flask import Response, g, has_request_context, jsonify, request, session, stream_with_context
 
 from services.teaching_kernel import TeachingKernel, request_error
 from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
+from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.2"
+CLASSROOM_BUILD = "novis-20270102.3"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -21,7 +23,8 @@ _history = OrderedDict()
 _busy = set()
 PUBLIC = {"/api/health", "/api/subject-tree", "/api/courses", "/api/quote"}
 CLASSROOM = {"/api/teach/stream", "/api/teach"}
-TOOLS = {"/api/teach/quiz/next", "/api/teach/quiz/answer", "/api/chat", "/api/chat/stream",
+IMAGES = {"/api/ocr", "/api/diagram"}
+TOOLS = IMAGES | {"/api/teach/quiz/next", "/api/teach/quiz/answer", "/api/chat", "/api/chat/stream",
          "/api/method", "/api/knowledge", "/api/affection", "/api/answer",
          "/api/lesson_prep/generate", "/api/lesson_prep/draft", "/api/lesson_prep/export"}
 
@@ -40,7 +43,8 @@ def gateway():
     if (len(key) < 32 or request.method != "POST" or request.path not in CLASSROOM | TOOLS
             or not hmac.compare_digest(request.headers.get("X-Paeg-Service", "").encode(), key.encode())):
         return jsonify(error="请从教学站登录后访问。"), 403
-    if not request.is_json or not 0 < (request.content_length or 0) <= 192*1024:
+    limit = 1280*1024 if request.path in IMAGES | CLASSROOM else 192*1024
+    if not request.is_json or not 0 < (request.content_length or 0) <= limit:
         return jsonify(error="请求格式或长度不符。"), 400
     uid = request.headers.get("X-Paeg-Session", "")
     if not re.fullmatch(r"web_[0-9a-f]{48}", uid):
@@ -48,9 +52,21 @@ def gateway():
     data = request.get_json(silent=True)
     if not isinstance(data, dict):
         return jsonify(error="请求格式不符。"), 400
+    if request.path in CLASSROOM:
+        if len(json.dumps({k:v for k,v in data.items() if k != "image"},ensure_ascii=False).encode()) > 192*1024:
+            return jsonify(error="请求过长。"), 413
+        if "image" in data:
+            from services.classroom_ocr import _decode, sanitized_url
+            try:
+                data["image"] = sanitized_url(_decode({"image":data["image"]}))
+            except Exception:
+                return jsonify(error="图片无法读取，请裁剪后重试。"), 400
     session.clear()
     session.update(paeg_learner=uid, quiz_issuer=uid)
     g.live_class = True
+    if request.path in IMAGES:
+        from services.classroom_ocr import recognize
+        return recognize(data, vision=request.path == "/api/diagram")
     if not request.path.startswith("/api/lesson_prep/"):
         data["learner_id"] = uid
 
@@ -112,21 +128,17 @@ def study_note(model, question, lesson, subject, intent="explain"):
 
 
 def history_for(uid):
-    now = time.monotonic()
+    """Compatibility accessor for the most recently delivered topic."""
     with _lock:
-        while _history and next(iter(_history.values()))[0] < now - 7200:
-            _history.popitem(last=False)
-        return _history.get(uid, (0, "", [], ""))[1:]
+        items = topic_memory.topics_for(_history, uid, None, time.monotonic())
+    return (items[-1].subject, list(items[-1].messages), items[-1].intent) if items else ("", [], "")
 
 
-def remember_turn(uid, subject, history, question, answer, intent, move="normal"):
+def remember_turn(uid, subject, history, question, answer, intent, move="normal", *, choice=None, scope=""):
+    if choice is None:
+        choice = topic_memory.Route("fresh", uuid.uuid4().hex, subject, tuple(history))
     with _lock:
-        _history[uid] = (time.monotonic(), subject, [
-            *history[-6:], {"role":"user","content":question[:1200]},
-            {"role":"assistant","content":answer[:1500], "move":move}], intent)
-        _history.move_to_end(uid)
-        while len(_history) > 256:
-            _history.popitem(last=False)
+        topic_memory.remember(_history, uid, scope, choice, question, answer, intent, move, time.monotonic())
 
 
 def clarification_context(prior_subject, prior_intent, history, question):
@@ -149,24 +161,34 @@ def events(core, data):
     question = data["concept"].strip()
     isolated = ignore_history(question)
     student = profile_for({**data, "_profile":{}} if isolated else data)
-    prior_subject, history, prior_intent = history_for(uid)
-    subject = data.get("subject") or "general"
-    if isolated or data.get("new_lesson"):
-        prior_subject, history = "", []
-    topics = (data.get("_profile") or {}).get("note_subjects", [])
-    if subject == "general":
-        previous = prior_subject
-        if (not previous and student._study_notes and len(topics) == len(student._study_notes)
-                and re.search(r"上次|上回|上节|之前|原句|刚才|继续|调整|改为|改成|原计划|重新安排|我的计划|我说过|还记得", question)):
-            # Several subjects + an unqualified 'last time' is ambiguous.
-            candidates = set(topics) - {"general"}
-            if len(candidates) == 1:
-                previous = candidates.pop()
-        subject = resolve_subject(question, previous)
-    if subject != prior_subject:
-        # Naming the subject in response to a planning question completes the
-        # exchange. Never bridge two identified subjects or an unrelated lesson.
-        history = clarification_context(prior_subject, prior_intent, history, question)
+    profile = {} if isolated else data.get("_profile") or {}
+    # Only the edge supplies this opaque generation. Changing consent, editing
+    # or deleting a note invalidates answers that may quote the older version.
+    scoped = profile.get("topic_memory") is True
+    scope = profile.get("memory_scope", "") if scoped else ""
+    with _lock:
+        threads = () if isolated else topic_memory.topics_for(
+            _history, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
+    topics = profile.get("note_subjects", [])
+    aligned = len(topics) == len(student._study_notes)
+    candidates = set(topics) - {"general"} if aligned else set()
+    hint = next(iter(candidates)) if len(candidates) == 1 else ""
+    if not scoped and not re.search(r"上次|上回|上节|之前|原句|刚才|继续|调整|改为|改成|原计划|重新安排|我的计划|我说过|还记得", question):
+        hint = ""
+    keyed = profile.get("topic_key", "") if scoped and aligned and student._study_notes else ""
+    mode = profile.get("topic_match", "") if scoped else ""
+    choice = topic_memory.route(question, data.get("subject") or "general", threads,
+                               recalled=keyed, edge_mode=mode, note_subject=hint)
+    subject = choice.subject
+    if threads and choice.mode == "fresh" and subject != threads[-1].subject:
+        last = threads[-1]
+        bridge = clarification_context(last.subject, last.intent, last.messages, question)
+        if bridge:
+            choice = topic_memory.Route("clarification", choice.key, subject, tuple(bridge), last.intent)
+    history, prior_intent = list(choice.history), choice.intent
+    student._topic_route = "isolated" if isolated else choice.mode
+    if choice.mode == "clarify" or (keyed and keyed != choice.key) or (scoped and not aligned):
+        student._study_notes = []
     # Scope recall to the resolved subject even when the browser passes "general".
     if student._study_notes and topics:
         if len(topics) != len(student._study_notes):
@@ -192,7 +214,7 @@ def events(core, data):
                             channel="live_stream" if streaming else "live_sync")
     outcome = "cancelled"
     try:
-        done = yield from _lesson(kernel, data)
+        done = yield from _lesson(kernel, data, choice, scope)
         outcome = "degraded" if done.get("warnings") else "completed"
     except Exception as exc:
         outcome = "failed"
@@ -200,7 +222,7 @@ def events(core, data):
         # outcomes. Only the authenticated edge can commit the latter.
         from services.tutorial_response import FormatError
         from services.learner_memory import submission_evidence
-        if (isinstance(exc, FormatError) and not isolated
+        if (isinstance(exc, FormatError) and not isolated and choice.mode != "clarify"
                 and (data.get("_profile") or {}).get("remember") is True
                 and kernel.events and kernel.events[-1].get("stage") == "presenter"
                 and kernel.events[-1].get("status") == "failed"):
@@ -208,6 +230,8 @@ def events(core, data):
                 core.model, question, subject, kernel.intent), None)
             kernel.journal.note("proposed" if proposal else "empty")
             if proposal:
+                if scoped:
+                    proposal["topic_key"] = choice.key
                 yield "study_note", proposal
         raise
     finally:
@@ -215,9 +239,11 @@ def events(core, data):
     yield "done", done
 
 
-def _lesson(kernel, data):
+def _lesson(kernel, data, choice, scope):
     """Translate kernel events into the restricted public protocol."""
     from services import grounded_context
+    from services.classroom_ocr import current_image
+    visual = bool(current_image.get())
     student, core = kernel.learner, kernel.paeg
     question, subject = kernel.student_input, kernel.session.subject
     yield "diagnosis", {"status":"processing"}
@@ -271,9 +297,9 @@ def _lesson(kernel, data):
         return [{"title":ref["title"],"locator":ref["locator"],"id":ref["id"]}
                 for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
     sources = kernel._optional("sources", get_sources, []) if ids else []
-    learnable = not kernel.ignore_history and can_store(intent, question)
+    learnable = choice.mode != "clarify" and not kernel.ignore_history and can_store(intent, question)
     from services.formative import context_only
-    requested = (learnable and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
+    requested = (learnable and not visual and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
                  and (data.get("_profile") or {}).get("remember"))
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
@@ -289,12 +315,15 @@ def _lesson(kernel, data):
                      "attempt":"本人尝试", "stuck":"仍有疑问"}.get(decision.signal)
             if label and len(note) <= 162:
                 note = f"{label}（待核实）· {note}"
-            yield "study_note", {"subject":subject, "text":note}
+            proposal = {"subject":subject, "text":note}
+            if (data.get("_profile") or {}).get("topic_memory") is True:
+                proposal["topic_key"] = choice.key
+            yield "study_note", proposal
     if learnable:
         kernel._optional("history", lambda: remember_turn(
-            student.id,subject,kernel.history,question,content,intent,decision.move))
+            student.id, subject, kernel.history, question, content, intent, decision.move, choice=choice, scope=scope))
     return {"status":"completed", "subject_detected":subject, "build":CLASSROOM_BUILD,
-        "educator":trace.get("educator", {}),
+        "image_used":visual, "educator":trace.get("educator", {}), "topic_route":student._topic_route,
         "teaching_decision":decision.public(),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
@@ -319,6 +348,8 @@ def event_text(name, obj):
 
 def stream(data, _rid=""):
     from infra.runtime import get_paeg
+    from services.classroom_ocr import current_image
+    image = data.pop("image", None)
     uid = data["learner_id"]
     with _lock:
         occupied = uid in _busy
@@ -333,9 +364,11 @@ def stream(data, _rid=""):
         source = events(get_paeg(),data)
         while True:
             token = receipts.set(calls)
+            attached = current_image.set(image)
             try:
                 entry = next(source, None)
             finally:
+                current_image.reset(attached)
                 receipts.reset(token)
             if entry is None:
                 break

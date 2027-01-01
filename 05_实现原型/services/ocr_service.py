@@ -35,11 +35,15 @@ class OCRService:
         if is_ocr_available():
             self._init_engine()
 
+    @property
+    def ready(self):
+        return self._engine is not None
+
     def _init_engine(self) -> bool:
         """初始化 RapidOCR 引擎（失败保持 None）。"""
         try:
             from rapidocr_onnxruntime import RapidOCR
-            self._engine = RapidOCR()
+            self._engine = RapidOCR(intra_op_num_threads=2, inter_op_num_threads=1)
             return True
         except Exception:
             self._engine = None
@@ -61,7 +65,7 @@ class OCRService:
             import io as _io
 
             img = Image.open(_io.BytesIO(image_bytes))
-            arr = np.asarray(img)
+            arr = np.asarray(img.convert("RGB"))[:, :, ::-1].copy()
             result, _elapse = self._engine(arr)
             if not result:
                 return ""

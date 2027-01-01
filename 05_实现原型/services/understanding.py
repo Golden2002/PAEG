@@ -84,6 +84,8 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
                for h in history[-6:] if isinstance(h, dict) and h.get("role") in ("assistant","user")
                and isinstance(h.get("content"), str)]
     initial = formative.decide(text, intent, raw, history, notes, prior)
+    if re.match(r"^(?:请问|老师|你好|，|、|\s)*(?:你是(?:谁|真人|人吗|薇依)|你叫什么|请介绍你自己)", text) and not _CLAIM.search(text):
+        return formative.Decision(), Finding()
     if initial.signal == "assent" and not _CLAIM.search(text) and len(text) < 16:
         return initial, Finding("assent", "self_report", "observed")
     if formative.context_only(text):

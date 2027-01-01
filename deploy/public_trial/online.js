@@ -66,7 +66,7 @@
     if (['bridge','probe'].includes(previous)) {
       if (signal==='stuck' && move==='bridge' && reflection==='retry_with_example') {
         basis='上一次提示后，你仍有疑问';
-        action='换一个例子，先解释关键的一步';
+        action='换一种方式解释关键的一步';
       } else if (move==='release' && signal==='reason' && reflection==='reduce_support') {
         basis='经过上一次提示，你说明了自己的理由';
       }
@@ -255,6 +255,10 @@
       const countNotes=Number.isInteger(result.memory_count)&&result.memory_count>=1&&result.memory_count<=3;
       const details=[result.profile_used?'模型收到了画像信息或据此选用的教学要求。':'本轮未提供画像偏好。',
         result.memory_used?(countNotes?'已向模型提供 '+result.memory_count+' 条学习摘要。':'已向模型提供学习摘要。'):'本轮未提供跨会话摘要。'];
+      const topic={resume:'已回到本次课堂中先前的问题。',recall:'本轮根据学习摘要续接先前的话题。',
+        clarify:'有多个可能的话题，尚未选用旧记录。',isolated:'本轮只参考了你这次提供的信息。'};
+      if (Object.hasOwn(topic,result.topic_route)) details.unshift(topic[result.topic_route]);
+      if (result.image_used===true) details.push('本轮回答与复核参考了图片。继续讨论具体标注时，请重新附图或写出相关条件。');
       if (result.memory_saved===false) details.push('本次摘要未保存。');
       if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
       else if (result.memory_saved!==false) details.push('本轮没有保存摘要的回执。');

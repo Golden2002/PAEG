@@ -1,7 +1,7 @@
 // Bundled into the account worker only for --live. Do not accept an origin,
 // service identity, policy or classroom history from a browser.
 const classroomOrigin = 'https://golden2002-emile-novis.ms.show';
-const methods = new Set(['/api/teach','/api/teach/stream','/api/teach/quiz/next','/api/teach/quiz/answer',
+const methods = new Set(['/api/diagram','/api/ocr','/api/teach','/api/teach/stream','/api/teach/quiz/next','/api/teach/quiz/answer',
   '/api/chat','/api/chat/stream','/api/answer','/api/method','/api/knowledge','/api/affection',
   '/api/lesson_prep/generate','/api/lesson_prep/draft','/api/lesson_prep/export']);
 const basic = new Set(['/api/quote','/api/subject-tree','/api/courses']);
@@ -17,34 +17,82 @@ async function classroomStatus() {
   } catch { return {connected:false}; }
 }
 
-// Search only the signed-in student's unexpired records on the edge. The
-// model still receives at most three notes in chronological order. Keep the
-// newest correction alongside an older matching problem, never as a policy.
-function recallNotes(rows, selected, question) {
-  const terms = text => {
-    const set = new Set();
-    for (const word of text.toLowerCase().match(/[a-zà-ɏ]{3,}|[\u3400-\u9fff]{2,}/gu) || []) {
-      if (/^[a-zà-ɏ]/u.test(word)) set.add(word);
-      else for (let i=1;i<word.length;i++) set.add(word.slice(i-1,i+1));
-    }
-    return set;
-  };
-  const words = terms(question.slice(0,600));
-  for (const w of ['上次','之前','这次','这道','那个','上回','刚才','还是','继续','什么','怎么','是不是','我的','自己','学生','判断']) words.delete(w);
-  const scored = rows.slice(0,12).map((row,index)=>{
-    const shared=[...terms(row.note)].filter(w=>words.has(w));
-    return {row,index,score:shared.length};
-  });
-  let subject=selected;
-  if (selected==='general') {
-    const highest=Math.max(0,...scored.map(x=>x.score));
-    const best=new Set(scored.filter(x=>x.score===highest).map(x=>x.row.subject));
-    if (highest>0 && best.size===1 && !best.has('general')) subject=[...best][0];
+// A private random thread identifier follows the subject in storage. Older
+// rows have no suffix. Never expose the suffix to the page or the model.
+function splitTopic(row) {
+  const [subject,token]=row.subject.split(':');
+  return {subject,key:/^[a-f0-9]{32}$/.test(token||'')?token:''};
+}
+function topicWords(value) {
+  const result=new Set();
+  const text=value.toLowerCase().replace(/学生|题设|本人|上次|这次|之前|这道|那个|上回|刚才|还是|继续|什么|怎么|是不是|我的|自己|判断|数学|生物|法语|英语|物理|化学|原来|那道|一个|请问|题目|问题|回到|一下|帮我|应该|可以|需要|多少|我们|这样|因为|所以|不变|同学|发现|没有|学习|核实|解释|求出|等于|如何|比例/gu,' ');
+  for(const word of text.match(/[a-zà-ɏ]{3,}|[\u3400-\u9fff]{2,}/gu)||[]) {
+    if(/^[a-zà-ɏ]/u.test(word)) {
+      if(!/^(?:the|are|and|how|what|this|that|from|les|des|une|est)$/.test(word)) result.add(word);
+    } else for(let i=1;i<word.length;i++) result.add(word.slice(i-1,i+1));
   }
-  const pool=scored.filter(x=>subject==='general'||x.row.subject===subject||x.row.subject==='general');
-  const recent=pool.slice(0,2);
-  const older=pool.slice(2).sort((a,b)=>b.score-a.score||a.index-b.index);
-  return recent.concat(older.slice(0,1)).reverse().map(x=>x.row);
+  return result;
+}
+function selectTopic(rows,selected,question) {
+  const empty=(mode='none')=>({mode,key:'',notes:[]});
+  if(!rows.length||isolateHistory.test(question)) return empty();
+  // Negative references before a return instruction are not search terms.
+  const focus=question.split(/回到|说回|接回|接着谈|继续谈|继续说|重新看|回头看|重提/u).pop();
+  const recall=focus!==question||/上次|上节|上回|之前|那道|那句|那段|那个问题|原句|原题|原计划|还记得|不变|刚才|最后补充|先前|原来那|继续|上一个|最初|刚刚/u.test(focus);
+  if(!recall&&/换(?:一|个|道|一道|一个)?(?:话题|问题|题|科目)|另(?:一|个|道|一道|一个)?(?:话题|问题|题)|新(?:的|一道)?(?:题|话题|问题)|重新开始|从头开始/u.test(focus)) return empty();
+  if(selected==='general'){
+    const subjects={数学:'math',物理:'physics',生物:'biology',化学:'chemistry',地理:'geography',法语:'french',
+      英语:'english',日语:'japanese',德语:'german',语文:'chinese',高数:'math',历史课:'history'};
+    const named=focus.match(/数学|物理|生物|化学|地理|法语|英语|日语|德语|语文|高数|历史课/u);
+    if(named) selected=subjects[named[0]];
+  }
+  const words=topicWords(focus.slice(0,600));
+  const topics=new Map();
+  for(const row of rows.slice(0,12)) {
+    const {subject,key}=splitTopic(row);
+    if(selected!=='general' && subject!==selected && subject!=='general') continue;
+    // Each persisted legacy summary has a row ID but no topic metadata.
+    // Keep these rows separate, even when their subjects match.
+    const bucket=key||('legacy:'+subject+':'+(row.id??''));
+    if(!topics.has(bucket))topics.set(bucket,{key,subject,score:0,rows:[]});
+    const item=topics.get(bucket);
+    if(subject!==item.subject) continue;
+    const score=[...topicWords(row.note)].filter(t=>words.has(t)).length;
+    item.rows.push({row,score});
+    item.score=Math.max(item.score,score);
+  }
+  const groups=[...topics.values()].sort((a,b)=>b.score-a.score);
+  if(!groups.length) return empty();
+  const best=groups[0];
+  const follow=/^(?:那|这|所以|因此|因为|如果|还有|接着|我算|我写|我改|补充|更正|改成|刚才|还是|然后呢|下一步)|调整|安排|重新|现在呢/u.test(focus);
+  // A blocked turn produces no teacher history. The newest authenticated
+  // submission is eligible for a direct follow-up, subject to the model
+  // host's same-thread check. Never use this for an ambiguous old reference.
+  const pending=!best.score && follow && !recall && best.key && best.rows[0].row===rows[0] &&
+    best.rows[0].row.note.startsWith('学生提交（答复未送达，待核实）：');
+  if(groups.length>1 && groups[1].score===best.score && !pending) {
+    return empty(recall||follow?'ambiguous':'none');
+  }
+  if(!best.score&&!recall&&!follow&&best.key) return empty();
+  if(!best.score&&!best.key&&best.rows[0].row.id!=null&&!recall&&!follow) return empty();
+  if(!best.score && focus!==question) {
+    const target=focus.replace(/数学|物理|生物|化学|法语|英语|地理|历史|高数|那道|一下|继续|刚才|之前|上次|上回|那个|第一|一道|那一|[的那道题了呢吧，。？、\s]/gu,'');
+    if(target.length>=2 && topicWords(target).size) return empty('miss');
+  }
+  // Select evidence before serializing it. Reserve room for the latest
+  // explicit correction and an anchor, even after several intervening turns.
+  // Preserve chronological order and never promote a guess to a fact.
+  const group=best.rows;
+  const update=group.find(v=>/更正|本人订正|修正[：:]|改为|改成|读错|抄错/u.test(v.row.note));
+  const pendingFact=group.find(v=>v.row.note.startsWith('学生提交（答复未送达，待核实）：'));
+  const anchor=[...group].reverse().sort((a,b)=>b.score-a.score)[0];
+  const reserved=new Set([group[0],update,pendingFact,anchor,...group].filter(Boolean));
+  const chosen=new Set([...reserved].slice(0,3));
+  const notes=group.filter(v=>chosen.has(v)).reverse().map(x=>x.row);
+  return {mode:best.score||recall?'match':'latest',key:best.key,notes};
+}
+function recallNotes(rows,selected,question) {
+  return selectTopic(rows,selected,question).notes;
 }
 
 // Last check before storage, shared by synchronous and streamed replies.
@@ -87,7 +135,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
     return response({status:status.connected?'ok':'degraded',...status,accounts:true,
-      live:true,acceptance_quota:1,version:'1.5.0',preview:false,learner_session:user?.uid || 'web_guest'});
+      live:true,acceptance_quota:1,version:'1.5.1',preview:false,learner_session:user?.uid || 'web_guest'});
   }
   if (basic.has(path) && method==='GET') {
     try {
@@ -130,16 +178,39 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
         stmt('DELETE FROM study_notes WHERE uid=?',user.uid)]);
     } else if (method!=='GET') return fail('请确认是否清除。',400);
     const active=!!(await consent());
-    return response({ok:true,enabled:active,notes:active ? await recent():[]});
+    return response({ok:true,enabled:active,notes:active ?
+      (await recent()).map(row=>({...row,subject:splitTopic(row).subject})):[]});
   }
   if (method!=='POST' || !env.PAEG_GATEWAY_KEY) return fail('课堂服务暂不可用。',503);
   const teaching=path==='/api/teach/stream'||path==='/api/teach';
   const material=path.startsWith('/api/lesson_prep/');
   // This header requests a separate budget, never authorization. Only a D1
   // administrator can issue a grant, bound to the signed-in UID and this turn.
+  const vision=path==='/api/diagram';
   const budget=req.headers.get('X-PAEG-Quota');
-  if (budget!==null && (budget!=='acceptance' || !teaching || !data.attempt_token))
+  if (budget!==null && (budget!=='acceptance' || (!teaching && !vision) || !data.attempt_token))
     return fail('该请求不能使用验收额度。',403);
+  // A dedicated vision request consumes an inference grant. CPU OCR does not.
+  // Neither image is part of a teaching turn, profile, D1 row or chat history.
+  const ocr=path==='/api/ocr';
+  if (teaching && Object.hasOwn(data,'image') && (typeof data.image!=='string' ||
+      !data.image.startsWith('data:image/jpeg;base64,/9j/') || data.image.length>23+1200*1024))
+    return fail('请重新选择清晰的图片。',400);
+  if (ocr || vision) {
+    if (Object.keys(data).some(k=>k!=='image'&&k!=='learner_id'&&!(vision && k==='attempt_token')) ||
+        typeof data.image!=='string' || !data.image.startsWith('data:image/jpeg;base64,'))
+      return fail('请选择一张图片。',400);
+    if (data.image.length > 23+1200*1024) return fail('图片过大，请裁剪后重试。',413);
+  }
+  if (ocr) {
+    const bucket=Math.floor((now+8*3600)/day);
+    const count=k=>stmt('INSERT INTO inference_usage VALUES(?,?,1) ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits',
+      bucket+':ocr:'+k,now+day);
+    const ip=await tag('ocr',req.headers.get('cf-connecting-ip')||'unknown');
+    const usage=await db.batch([count(user.uid),count(ip)]);
+    if (usage[0].results[0].hits>30 || usage[1].results[0].hits>90 || (await count('all').first()).hits>300)
+      return fail('今天的图片识别次数已用完。',429);
+  }
   if (teaching && (typeof data.concept!=='string' || !data.concept.trim() || data.concept.length>4000))
     return fail('请将本轮问题控制在 1 至 4000 字。',400);
   // A fresh classroom can discard short-term history without changing D1 consent.
@@ -148,23 +219,27 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   const key='web_'+(await tag('class',session+'|'+lesson)).slice(0,48);
   const input={...data};
   delete input.lesson;
-  for (const k of ['learner_id','user_id','_profile','nickname','self_description','questionnaire_answers','system','messages'])
+  for (const k of ['learner_id','user_id','_profile','topic_key','topic_match','topic_memory','memory_scope','nickname','self_description','questionnaire_answers','system','messages'])
     delete input[k];
   const isolated=teaching && isolateHistory.test(data.concept);
   const active=teaching && !isolated && await consent();
   if (teaching) {
     const selected=String(input.subject||'general');
-    const notes=active?recallNotes(await recent(),selected,data.concept):[];
+    const match=selectTopic(active?await recent():[],selected,data.concept);
+    // Only this worker supplies identity, profile, generation and topic
+    // metadata. Never accept a client-selected key or history.
     input._profile=isolated ? {} : {grade:user.grade,description:user.description,answers:JSON.parse(user.answers),
-                    remember:!!active,notes:notes.map(v=>v.note),note_subjects:notes.map(v=>v.subject)};
+                    remember:!!active,topic_memory:true,topic_key:match.key,topic_match:match.mode,
+                    memory_scope:active?await tag('memory',session+'|'+active.generation):'off',
+                    notes:match.notes.map(v=>v.note),note_subjects:match.notes.map(v=>splitTopic(v).subject)};
   }
-  if ((!material || path==='/api/lesson_prep/generate') && path!=='/api/teach/quiz/answer') {
+  if (!ocr && (!material || path==='/api/lesson_prep/generate') && path!=='/api/teach/quiz/answer') {
     // Account, source and site-wide limits also apply to throwaway accounts.
     // A single account-scoped claim covers sync, stream, multiple workers and
     // a restarted model host. Neither the token nor the question enters D1.
     let claim=null;
     const duplicate=()=>fail('本轮问题已提交。请查看原会话，若需重新生成，请再次发送。',409);
-    if (teaching && data.attempt_token) {
+    if ((teaching || vision) && data.attempt_token) {
       if (typeof data.attempt_token!=='string' || !/^[a-zA-Z0-9._:-]{1,128}$/.test(data.attempt_token))
         return fail('本轮请求标识无效。',400);
       claim='turn:'+await tag('attempt',user.uid+'|'+data.attempt_token);
@@ -199,7 +274,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     upstream=await fetch(classroomOrigin+path,{...originOptions,method:'POST',
       headers:{...originOptions.headers,'Content-Type':'application/json','X-Paeg-Service':env.PAEG_GATEWAY_KEY,
         'X-Paeg-Session':key, 'Accept':path.endsWith('/stream')?'text/event-stream':'application/json'},
-      body:JSON.stringify(input)});
+      body:JSON.stringify(ocr||vision?{image:data.image}:input)});
   } catch {return fail('魔搭课堂服务暂时无法连接，请稍后重试。',503);}
   const type=upstream.headers.get('content-type')||'';
   const rejected=path==='/api/teach' && upstream.status===502 && type.includes('application/json');
@@ -224,10 +299,12 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     const guard=' FROM study_consent WHERE uid=? AND generation=? AND EXISTS (SELECT 1 FROM sessions WHERE tag=? AND uid=? AND expires>?)';
     const holds='EXISTS (SELECT 1 FROM study_notes WHERE uid=? AND subject=? AND note=? AND at>=?)';
     const scope=[user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)];
-    const key=[user.uid,note.subject,reviewed,now-30*day];
+    const storedSubject=typeof note.topic_key==='string'&&/^[a-f0-9]{32}$/.test(note.topic_key) ?
+      note.subject+':'+note.topic_key : note.subject;
+    const key=[user.uid,storedSubject,reviewed,now-30*day];
     const writes=await db.batch([
       stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,?'+guard+' AND NOT '+holds,
-        note.subject,reviewed,now,...scope,...key),
+        storedSubject,reviewed,now,...scope,...key),
       stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid),
       stmt('SELECT 1'+guard+' AND '+holds,...scope,...key)
     ]);

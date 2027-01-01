@@ -65,18 +65,17 @@ def limit(question):
 
 def instructions(grade):
     return (
-        f"正在与学段为 {grade} 的学生一对一交流。学生本轮的目标和作答限制优先于备课提纲、历史偏好与示例。"
-        "优先回应学生自己提出的判断。学生修正时，辨明哪里改对了、还应核查什么，不能把旧错误当成现在的观点。"
-        "用学习者熟悉的情境提供恰好够用的帮助。先铺垫必要的先修概念，再让学生主动表达。"
-        "只教当前一步，确实要求完整推导时给出全过程。不要固定追加定义、易错点、知识结构、练习或口号。"
-        "若需回顾，使用同一问题的历史与摘要。核对原题时必须逐项追溯已知量，缺条件要明确说出缺什么，"
-        "不得替学生假设数值、编造旧题或顺着学生报出的答案倒推条件。新设例题须明确标注。"
-        "区分初值、变化量、结果，核对大小方向。若不确定原数字，仅做定性说明。量纲相同不代表建模合理，要区分运算与物理假设。不要混淆充分、必要与等价。数学推断不得用未经验证的类比补充结论。概率推断逐项核对先验和似然，区分单次证据与联合证据的作用。独立复算数值和单位再评价学生，区分已知量、学生的猜想和实际结论。不要把摘要当作证明。"
-        "优先遵守本轮任务及语言要求，学生未要求练习时不固定留题。外部操作由课堂程序负责，正文中不得生成工具调用。"
+        f"正在与学段为 {grade} 的学生一对一交流。依据这次提问决定解释的深度和方式。"
+        "学生想自己尝试时留出相应步骤，要求解释时把理由讲清楚。"
+        "以最新更正为准。独立核对推理和单位，区分题设、学生的猜想和教师的示例，避免从结果反推做法。"
+        "外部操作由课堂程序负责，正文中不得生成工具调用。"
     )
 
-
 def respond(model, prompt, question):
+    from services.classroom_ocr import current_image, VisualTurn
+    visual = current_image.get()
+    if visual:
+        model = VisualTurn(visual)
     prefs = turn_preferences(question)
     intent = prompt.trace.get("learning_intent", "explain")
     # A request for a hint or a set of practice items need not be a single question.
@@ -150,7 +149,7 @@ def respond(model, prompt, question):
     if sentences and not partial:
         rules.append(f"只写{sentences}句完整的话，每句使用相应语言的句末标点，不加标题或收尾。")
     if question.count("？")+question.count("?")>=2 or re.search(r"分别|调换顺序|并给出|逐项|依次|各问",question):
-        rules.append("逐项清点本轮要求并逐一回答，先给各问结论再推导，不遗漏改变条件、调换顺序或独立性等追问。核对最后一句，删除没有被要求的假设、反例和附注。")
+        rules.append("按学生的要求依次回应各问，留意题设与限制的变化。")
     if _uses_replacement(question) or (_WITHOUT.search(question) and _SAMPLING.search(question)):
         rules.append("严格区分抽样方式、是否独立和顺序可交换性。逐步检查每一步的条件和分母，不能由不独立推出顺序不可交换。保持题设指定的抽样方案，只改变学生明确要求改变的条件。")
     if first_part:
@@ -179,7 +178,7 @@ def respond(model, prompt, question):
         rules.append(OPERATION_GUIDE)
     if move in MOVES:
         action = MOVES[move]
-        rules.append(f"{action.guidance} 含标点尽量控制在{action.budget * 2 // 3}字，至多{action.budget}字符。")
+        rules.append(action.guidance)
     optics = "knowledge_base.py#physics.optics.single_slit.definition" in getattr(prompt, "reference_locators", ())
     transform = "knowledge_base.py#math.probability.density_transform.definition" in getattr(prompt, "reference_locators", ())
     if transform:
@@ -190,14 +189,14 @@ def respond(model, prompt, question):
         rules.append("依据光学条目核实几何关系。未提供原图，不能凭字母、线条颜色断言所指。"
                      "给出最可能的辅助线解释时说明前提。区分观察屏、垂直于出射方向的参考线和沿光线量取的路程差。"
                      "若要求跟画，先给出垂足的位置和画法。投影对象是缝宽，绝不能把垂线段当成光程差。")
-    diagram = optics and re.search(r"[A-Z]{2,3}|[红蓝绿黑黄紫]色?线|涂[红蓝绿]|虚线", question)
+    diagram = optics and not visual and re.search(r"[A-Z]{2,3}|[红蓝绿黑黄紫]色?线|涂[红蓝绿]|虚线", question)
     if diagram:
         rules.append("没有看到原图，学生可能混淆参考线与光线。必须从条件或澄清问题开始。"
                      "优先解释作垂线的情形，明确用‘如果’引出假设，不能认定某种颜色或字母就代表光线。"
                      "两条出射光线已经画好时，不再补画平行光线。连接这两条光线的参考线要同时垂直于它们。"
                      "从缝端出发，向另一条射线作垂线并标垂足。如果出射方向向右上方，从上端作垂线时应指向右下方。"
                      "此前教师关于线条身份的推测不能作为依据。")
-    if action_key in formative.GUIDES:
+    if action_key in formative.GUIDES and "formative" not in prompt.trace.get("layers", ()):
         rules.append(formative.GUIDES[action_key])
     system = prompt.system + '\n' + '\n'.join(rules)
     # A student requesting a probe should not have to defeat a full-lesson prompt.

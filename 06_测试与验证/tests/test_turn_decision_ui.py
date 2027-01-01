@@ -36,7 +36,7 @@ class TurnDecisionUI(unittest.TestCase):
         p.route("**/api/teach/stream", reply)
         cases = [
             ("assent", "probe", "none", "只问一个问题"),
-            ("stuck", "bridge", "retry_with_example", "换一个例子"),
+            ("stuck", "bridge", "retry_with_example", "换一种方式解释"),
             ("reason", "release", "reduce_support", "你说明了自己的理由"),
             ("pause", "wait", "none", "暂停讲解"),
             ("unknown", "clarify", "none", "先确认"),

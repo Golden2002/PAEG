@@ -33,9 +33,17 @@ async function account(req, env) {
     if (req.headers.get('Origin') !== url.origin || req.headers.get('Sec-Fetch-Site') === 'cross-site')
       return fail('请从当前站点提交。',403);
     if (!/^application\/json(?:;|$)/i.test(req.headers.get('Content-Type')||'')) return fail('需要 JSON。',415);
-    if (Number(req.headers.get('Content-Length') || Infinity) > (path.startsWith('/api/lesson_prep/') ? 192*1024 : 16384)) return fail('请缩短内容。',413);
+    const teaching=path==='/api/teach' || path==='/api/teach/stream';
+    const media=path==='/api/ocr'||path==='/api/diagram'||teaching;
+    const bytes=Number(req.headers.get('Content-Length') || Infinity);
+    if (bytes > (media ? 1280*1024 : path.startsWith('/api/lesson_prep/') ? 192*1024 : 16384))
+      return fail('请缩短内容或裁剪图片。',413);
     try { data = await req.json(); } catch { return fail('格式有误。'); }
     if (!object(data)) return fail('格式有误。');
+    if (teaching && bytes>16384) {
+      const {image,...rest}=data;
+      if (!image || text.encode(JSON.stringify(rest)).length>16384) return fail('请缩短内容。',413);
+    }
   }
   const secret = await crypto.subtle.importKey('raw',text.encode(env.PAEG_AUTH),{name:'HMAC',hash:'SHA-256'},false,['sign']);
   const tag = async (kind, value) => hex(await crypto.subtle.sign('HMAC',secret,text.encode(kind+'\0'+value)));

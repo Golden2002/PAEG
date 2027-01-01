@@ -732,6 +732,7 @@ const ReadingRoom = (() => {
     chatWin.scrollTop = chatWin.scrollHeight;
   }
   function resetChat(identityChanged = false) {
+    document.dispatchEvent(new Event("paeg:reset-composer"));
     window._genAbort?.abort();
     if (menu.open) menu.close();
     if (consent.open) consent.close();
