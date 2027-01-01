@@ -48,3 +48,16 @@ def test_physics_evidence(text,topic):
     ref,=retrieve(None,'physics',text)
     assert topic in ref['locator'] and ref['id'].startswith('K')
     assert retrieve(None,'math',text)==[]
+
+
+def test_multi_part_limits_and_no_phantom_citations():
+    assert answer("先说已知条件，另请用一句话核对速度。", "没有原题。速度为零。") == "没有原题。速度为零。"
+    assert answer("请用三句说明", "前言。甲。乙。丙。", "甲。乙。丙。") == "甲。乙。丙。"
+    assert answer("电流呢", "串联电流相等[3]。", "串联电流相等。") == "串联电流相等。"
+
+
+def test_summary_cannot_copy_the_teachers_answer_as_student_testimony():
+    from services.live_classroom import study_note
+    model = Replies("学生问平均速度，没有独立作答。")
+    result = study_note(model, "平均速度怎么算？", "教师的私有示范答案", "physics")
+    assert result and "教师的私有示范答案" not in str(model.calls)
