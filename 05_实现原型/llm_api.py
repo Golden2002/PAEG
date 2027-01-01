@@ -133,6 +133,8 @@ class OpenAICompatModelAPI(ModelAPI):
         try:
             with self._send(req) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
+            if receipts.get() is not None and data["choices"][0].get("finish_reason") in ("length","content_filter"):
+                raise ModelError("模型输出未完成，未将片段视为完整教学内容")
             msg = data["choices"][0]["message"]
             log = receipts.get()
             if log is not None and self._base_url == "https://api.deepseek.com/v1" and msg.get("content"):

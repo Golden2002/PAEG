@@ -308,12 +308,48 @@ class KnowledgeBase:
             "concept": "newton_laws", "level": "high_school", "difficulty": 6,
             "prerequisites": ["math.algebra.quadratic_function"],
             "definition": "牛顿三定律：惯性、F=ma、作用力与反作用力。",
-            "intuition": "推东西越用力越快；刹车时身体前倾是惯性。",
+            "intuition": "质量一定时，合力越大、加速度越大，速度大小怎样变化还要看方向。刹车时身体前倾是惯性。",
             "explanation_variants": {
                 "intuitive": "在无摩擦冰面上滑行的冰球不会自己停下来。",
             },
             "common_misconceptions": ["以为力是运动的原因而非改变运动的原因"],
             "worldview_fit": {1: 0.05, 2: 0.70, 3: 0.10, 4: 0.15},
+        }
+        s["physics.electricity.series_current"] = {
+            "id": "physics.electricity.series_current", "subject": "physics", "topic": "electricity",
+            "concept": "series_current", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "串联电路的电流：稳态串联电路没有分支，各处电流相等。灯泡两端存在电势差，电荷通过时电能转化为内能和光能，电荷本身并未消耗。",
+            "intuition": "比较每秒通过各处横截面的电荷量，再比较每单位电荷转移的能量。",
+            "explanation_variants": {"intuitive": "比较每秒通过各处横截面的电荷量，再比较每单位电荷转移的能量。"},
+            "common_misconceptions": ["把能量转移说成电流被用掉"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.10, 4: 0.15},
+        }
+        s["physics.electricity.ohms_law"] = {
+            "id": "physics.electricity.ohms_law", "subject": "physics", "topic": "electricity",
+            "concept": "ohms_law", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "欧姆定律：温度等条件保持不变时，对满足欧姆定律的导体，电流 I 等于两端电压 U 除以电阻 R。串联电阻的总阻值为各电阻之和。",
+            "intuition": "电压不变时比较总电阻改变前后的电流。",
+            "explanation_variants": {"intuitive": "电压不变时比较总电阻改变前后的电流。"},
+            "common_misconceptions": ["把灯丝变温时的电阻当作常量"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.10, 4: 0.15},
+        }
+        s["physics.kinematics.average_speed"] = {
+            "id": "physics.kinematics.average_speed", "subject": "physics", "topic": "kinematics",
+            "concept": "average_speed", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "平均速度与平均速率：平均速度是位移与所用时间之比，平均速率是路程与所用时间之比。时间为正且回到出发点时，位移为零，路程可以不为零。",
+            "intuition": "画出运动轨迹，再画出起点指向终点的有向线段。",
+            "explanation_variants": {"intuitive": "画出运动轨迹，再画出起点指向终点的有向线段。"},
+            "common_misconceptions": ["把平均速率直接当作平均速度的大小"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.10, 4: 0.15},
+        }
+        s["physics.mechanics.power"] = {
+            "id": "physics.mechanics.power", "subject": "physics", "topic": "mechanics",
+            "concept": "power", "level": "middle_school", "difficulty": 4, "prerequisites": [],
+            "definition": "功与功率：平均功率等于做功与所用时间之比。做功较多的过程若用时也较长，必须比较两个比值才能判断平均功率大小。",
+            "intuition": "先固定功，再比较两次做功需要的时间。",
+            "explanation_variants": {"intuitive": "先固定功，再比较两次做功需要的时间。"},
+            "common_misconceptions": ["把做功总量等同于做功快慢"],
+            "worldview_fit": {1: 0.10, 2: 0.65, 3: 0.10, 4: 0.15},
         }
         s["physics.thermodynamics.entropy"] = {
             "id": "physics.thermodynamics.entropy", "subject": "physics", "topic": "thermodynamics",

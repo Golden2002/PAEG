@@ -228,6 +228,13 @@ def _focus(subject, question):
         if focus is not None:
             return focus
     if subject == "physics":
+        if ("串联" in question and "电流" in question and "欧姆定律" not in question
+                and "并联" not in question and not _DIFFERENT_TOPICS.search(question)):
+            return "串联电路的电流"
+        if "平均速率" in question and "平均速度" in question:
+            return "平均速度与平均速率"
+        if "做功" in question and "功率" in question:
+            return "功与功率"
         if _OTHER_ENTROPY.search(question):
             return ""
         if "熵" in question and re.search("孤立系统|微观状态|热力学|熵增|熵变|绝热", question):

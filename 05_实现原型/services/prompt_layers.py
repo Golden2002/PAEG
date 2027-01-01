@@ -228,7 +228,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         policy("style", STYLES.get(str(getattr(learner, "cognitive_style", "")), ""), 120)
     policy("pedagogy", base.replace(TRUTH_GROUNDING, ""), SYSTEM_LIMIT)
 
-    evidence("student_request", ctx.student or concept, 1400)
+    evidence("student_request", ctx.student or concept, 4000 if getattr(learner, "_live_classroom", False) else 1400)
     if not isolated:
         evidence("topic", ctx.topic or concept, 240)
     evidence("subject", subject, 60)
@@ -268,7 +268,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     history = () if isolated else previous or ctx.history
     for i, item in enumerate(reversed(history[-3:])):
         text = item.get("content") if isinstance(item, dict) else item
-        evidence(f"history_{i}", text, 190)
+        evidence(f"history_{i}", text, 620 if getattr(learner, "_live_classroom", False) else 190)
     if not isolated and not selected:
         evidence("observations", getattr(learner, "_user_model", {}), 180)
     if "learner_memory" in data or "preferences" in trace["layers"]:

@@ -102,11 +102,10 @@ class Presenter:
             base = inject_grade_profiles(
                 "围绕本步认知层级教学。提问或引导步骤应留出独立作答空间。",
                 subject=normalized, grade=grade) + "\n" + template
-            if getattr(learner, "_live_classroom", False):
-                base = ("这是一对一的连续对话。先直接回应学生本轮的具体判断。当前要求优先于旧偏好及教案。"
-                        "本轮完成一个连贯的解释，不能仅预告后续步骤。若要求完整推导，应给出完整过程。"
-                        "当学生自我纠正时，区分原错误和修正，不能重复原来的诊断。需要衔接时参考有日期顺序的学习摘要，"
-                        "不得捏造未提供的经历。只在合适时留一道可独立作答的短问题。不要发出任何工具调用。\n" + base)
+            live = getattr(learner, "_live_classroom", False)
+            if live:
+                from services import tutorial_response
+                base = tutorial_response.instructions(grade)
             sources = []
             if isinstance(kb_node, dict):
                 for key in ("intuition", "definition", "formal_definition", "core_question"):
@@ -130,15 +129,18 @@ class Presenter:
                     ("revisit", getattr(learner, "_revisit_note", ""), 120))
             prompt = compose(
                 "presenter", learner=learner, subject=subject, concept=concept, model=self.model,
-                task=task, sources=sources, profile=ind_profile, base=base, style=style_override,
+                task=() if live else task, sources=sources, profile=ind_profile, base=base, style=style_override,
                 reinforce=bool(reinforce_note), previous=previous)
             for attr in ("_follow_instruction", "_detour_note", "_revisit_note"):
                 if getattr(learner, attr, ""):
                     setattr(learner, attr, "")
-            content = shared._safe_reason_chat(
-                self.model, prompt.system, prompt.user, subject=subject, max_tokens=4000,
-                include_kb=False, subagent="presenter",
-                enable_reasoning=False if getattr(self.model, "name", "") == "reasoner" else None)
+            if live:
+                content = tutorial_response.respond(self.model, prompt, context().student or concept)
+            else:
+                content = shared._safe_reason_chat(
+                    self.model, prompt.system, prompt.user, subject=subject, max_tokens=4000,
+                    include_kb=False, subagent="presenter",
+                    enable_reasoning=False if getattr(self.model, "name", "") == "reasoner" else None)
             if content:
                 return {
                     "content": content,

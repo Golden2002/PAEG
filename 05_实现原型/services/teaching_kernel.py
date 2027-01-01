@@ -370,7 +370,8 @@ class TeachingKernel:
         refiner = getattr(self.paeg, "refiner", None)
         # Do not turn a single diagnostic question into a worked solution through
         # automatic additions after generation. The language gate still runs.
-        compact = (self.requests.get("interaction") == "ask" or self.requests.get("length") == "short"
+        compact = (getattr(self.learner, "_live_classroom", False)
+                   or self.requests.get("interaction") == "ask" or self.requests.get("length") == "short"
                    or not self.ignore_history and "length" not in self.requests
                    and learner_memory.INSTRUCTIONS["short"] in self.memory.instruction)
         if generated and refiner and not compact:
