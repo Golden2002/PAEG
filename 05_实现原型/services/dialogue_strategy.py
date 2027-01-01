@@ -1,0 +1,67 @@
+"""Bounded scaffolding for a live turn. Only local constants become instructions."""
+import re
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Move:
+    guidance: str
+    budget: int
+
+
+MOVES = {
+    "hint": Move(
+        "只给一个能让学生继续独立推导的短提示。学生已经提出判断时，先直接判断该步是否合理，再提示一个核对方向。"
+        "若学生已订正，不再讲整道题。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
+    "one_change": Move(
+        "先具体肯定一处已经有效的表达，只处理学生最在意的一点。若担心语气，先谈语气，只给可替换的短语，"
+        "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。让学生自己重说，不代写未要求的完整句子，不追加考题。", 145),
+    "sketch": Move(
+        "先回应学生困惑，再用一句可跟画的指引或可在图上检查的关系帮学生定位。说明从哪里出发、朝哪个方向或与谁对齐。"
+        "每次只推进一个关系，随后停下。不揣测学生想法，不展示整段推导。", 155),
+    "step": Move(
+        "学生希望逐步理解。只处理眼下的一个障碍，用一个熟悉的例子或可以自己完成的动作说明，随后停下。", 150),
+}
+_LANGUAGES = {"french", "english", "german", "japanese", "spanish", "italian"}
+_FULL = re.compile(r"完整|全过程|详细|展开讲|直接(?:把|告诉|说|讲|给|解释)|逐项|逐一|全部|所有错误|别.{0,4}提示|不要.{0,4}提示|不想.{0,4}提示")
+_SELF = re.compile(r"只.{0,10}提示|给.{0,6}(?:提示|线索)|留给我自己|自己(?:推导|先试|推理|思考).{0,12}(?:不给|别|不要)")
+_LIMIT = re.compile(r"(?:每次|一次|先|只|改|纠正|指出|改正).{0,12}(?:一处|一点|一个|一个地方|一个错误)|自己重说")
+_DRAW = re.compile(r"跟.{0,8}画|动笔画|喜欢画|边画|看图|图示|图解")
+_SPATIAL = re.compile(r"图|画|线段|斜着|方向|角度|夹角|直角|垂直|平行|对齐|投影")
+_STEP = re.compile(r"(?:一次|每次|只).{0,10}(?:一步|一个关系|一个概念|一个问题|一点)|小步|一步一步")
+_ROLE = re.compile(r"扮演|你来当|你是.{0,8}(?:员|顾客|同学)|只(?:用|说).{0,4}语|翻译|原句.{0,8}(?:写|引用)|改写全文")
+
+
+def select(learner, subject, intent, request, prefs):
+    """Explicit turn instructions win. Never turn a diagnosis or an old note into a preference."""
+    if intent not in {"language", "explain", "feedback"}:
+        return ""
+    if (prefs.get("interaction") or prefs.get("length") == "detail" or _FULL.search(request)
+            or _ROLE.search(request) or re.search(r"不想画|不画|别画|不要画|不需要画|不用画|只要答案", request)):
+        return ""
+    desc = str(getattr(learner, "self_description", ""))[:800]
+    answers = getattr(learner, "questionnaire_answers", {}) or {}
+    if subject in _LANGUAGES or intent == "language":
+        if re.search("改|纠|错误|重说", desc) and _LIMIT.search(desc) and not re.search(r"不想自己|不用自己|不要只|不限", desc):
+            return "one_change"
+    elif _SELF.search(desc) and not re.search(r"(?:不想要|不要|不喜欢|不需要|别给).{0,5}(?:提示|线索)", desc):
+        return "hint"
+    if (_SPATIAL.search(request) and prefs.get("format") != "plain"
+            and (_DRAW.search(desc) or answers.get("cognitive_style") in ("视觉型", "visual"))
+            and not re.search(r"(?:不|别|讨厌|避免).{0,5}(?:画|看图|图示)", desc)):
+        return "sketch"
+    if _STEP.search(desc) or answers.get("learning_rhythm") in ("短", "short"):
+        return "step"
+    return ""
+
+
+def check_move(key, answer):
+    if key not in MOVES:
+        return ""
+    if len(answer) > MOVES[key].budget:
+        return "只处理一步，删除延伸内容并缩短。"
+    if key == "hint" and re.search(r"最终答案|完整解答|最后得到|答案为|解得|所以结果|\\begin\{cases\}", answer):
+        return "仅指明需要检查的关系，把解题过程和结果留给学生。"
+    if key == "one_change" and re.search(r"另外|除此之外|第二处|还有一处|顺便|还有一个错误|完整句子是", answer):
+        return "只保留最切合本轮疑问的一处修改。"
+    return ""

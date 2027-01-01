@@ -318,6 +318,10 @@ def resolve_subject(question, prior):
     from services.learner_memory import _IGNORE_HISTORY
     question = _IGNORE_HISTORY.sub("", question).strip(" ，。,:：")
     found = detect_subject(question[:150], llm=None).get("subject")
+    if not found or found in {"english", "expression", "linguistics", "writing"}:
+        if (not re.search(r"英语|英文|翻译成|日语|德语", question)
+                and re.search(r"(?<![a-zà-ɏ])(?:je (?:veux|voudrais|suis|peux|vais|prends|cherche)|j[’']ai|je m[’']appelle|bonjour|merci)(?![a-zà-ɏ])", question, re.I)):
+            return "french"
     if not found or found in {"learning", "english", "chinese", "expression", "linguistics", "writing", "french"}:
         if re.search(r"法语|法文|\b(?:français[e]?|bonjour|bonsoir|merci|j['’]ai|je suis|je voudrais|je m['’]appelle|vous avez|s['’]il vous plaît|pass[ée] compos[ée]|imparfait|participe pass[ée]|conditionnel|avoir|être|adjectif|pourriez-vous)\b", question, re.I):
             return "french"

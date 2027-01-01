@@ -365,6 +365,18 @@ class KnowledgeBase:
             "common_misconceptions": ["以为熵=混乱本身（实为可能状态数）"],
             "worldview_fit": {1: 0.05, 2: 0.70, 3: 0.10, 4: 0.15},
         }
+        s["physics.optics.single_slit"] = {
+            "id": "physics.optics.single_slit", "subject": "physics", "topic": "optics",
+            "concept": "single_slit", "level": "undergraduate", "difficulty": 5,
+            "prerequisites": [],
+            "definition": "单缝夫琅禾费衍射：正入射时，沿同一远场方向比较两条平行出射光线。"
+            "观察屏接收光，辅助参考面垂直于出射方向。过一个缝端向另一条光线作垂线，垂足到另一缝端沿光线的距离才是路程差的大小。"
+            "衍射角 θ 从缝面法线量起，缝宽方向与出射方向的锐夹角为 90°−|θ|。缝宽 a 沿出射方向的投影大小为 a|sin θ|，在空气中光程差的大小近似相同。"
+            "任何垂直于出射光线的线段沿该方向的投影都为零。",
+            "intuition": "用一条垂线将两条光线对齐，再沿传播方向比较路程。",
+            "common_misconceptions": ["把观察屏、辅助参考面和表示路程差的线段混为一谈。"],
+            "source": "OpenStax University Physics Volume 3, sections 4.1–4.2, Fig. 4.4",
+        }
         s["physics.electromagnetism.em_induction"] = {
             "id": "physics.electromagnetism.em_induction", "subject": "physics",
             "topic": "electromagnetism", "concept": "em_induction", "level": "high_school",

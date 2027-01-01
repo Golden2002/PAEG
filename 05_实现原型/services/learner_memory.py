@@ -76,6 +76,20 @@ _SENSITIVE_NOTE = re.compile(
 _STUDY_FIELDS = ("目标", "时间", "限制", "基础", "进度", "原句", "作答", "更正", "待解决")
 
 
+def clean_summary(text, subject):
+    """Keep student evidence, never a blank template or a model's missing-data message."""
+    if subject in ("math", "physics"):
+        text = re.sub(r"(?<=[0-9a-zA-Z)])\s*([<>])\s*(?=[0-9.+-])",
+                      lambda m: "＜" if m[1] == "<" else "＞", text)
+    if (_SENSITIVE_NOTE.search(text)
+            or re.search(r"未(?:提供|给出|提及|说明)(?:具体|任何|原题)|无法复核|原题数据、|缺少题设", text)):
+        return ""
+    parts = re.split(r"[。；]", text)
+    text = "。".join(piece.strip() for piece in parts if piece.strip()
+                     and not re.fullmatch(r"(?:题设|学生判断|修正|待核实)[：:]\s*(?:无|暂无|未(?:陈述|表达|作出)(?:判断)?)", piece.strip()))
+    return text if 5 <= len(text) <= 180 and text not in {"没有具体学习内容", "无具体学习内容", "null", "undefined"} else ""
+
+
 def extract_study_note(model, question, subject, intent):
     """Evidence for language and schedule continuity must occur in the student's own words."""
     prompt = (
@@ -95,6 +109,12 @@ def extract_study_note(model, question, subject, intent):
         return ""
     kept, seen = [], set()
     original = " ".join(source.split())
+    # Preserve the relationship between two quoted fragments, not a guessed sentence.
+    edit = re.search(r"(?:把|将)\s*[A-Za-zÀ-ɏ'’ -]{1,32}\s*(?:换成|改成|改为|换为)\s*[A-Za-zÀ-ɏ'’ -]{1,32}", original)
+    if edit and not _SENSITIVE_NOTE.search(edit[0]) and not re.search(r"不要|不想|假如|如果|没有|能否|能不能|可不可以", original):
+        kept.append("本人尝试：" + edit[0].strip())
+    else:
+        edit = None
     for field in _STUDY_FIELDS:
         value = data.get(field)
         items = value if isinstance(value, list) else [value]
@@ -103,6 +123,8 @@ def extract_study_note(model, question, subject, intent):
                 continue
             phrase = " ".join(phrase.split())
             if not phrase or phrase not in original or phrase in seen or _SENSITIVE_NOTE.search(phrase):
+                continue
+            if (edit and phrase in edit[0]) or re.fullmatch(r"(?:这样|这下|这句|可以|行|对|正确|这样行|这样可以|这样对)(?:吗|么|呢)?[?？。]?", phrase):
                 continue
             # A reference to an earlier sentence is not a quotation. Do not
             # let it replace the only attributable original in a later turn.

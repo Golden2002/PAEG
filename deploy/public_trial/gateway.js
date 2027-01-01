@@ -17,6 +17,36 @@ async function classroomStatus() {
   } catch { return {connected:false}; }
 }
 
+// Search only the signed-in student's unexpired records on the edge. The
+// model still receives at most three notes in chronological order. Keep the
+// newest correction alongside an older matching problem, never as a policy.
+function recallNotes(rows, selected, question) {
+  const terms = text => {
+    const set = new Set();
+    for (const word of text.toLowerCase().match(/[a-zà-ɏ]{3,}|[\u3400-\u9fff]{2,}/gu) || []) {
+      if (/^[a-zà-ɏ]/u.test(word)) set.add(word);
+      else for (let i=1;i<word.length;i++) set.add(word.slice(i-1,i+1));
+    }
+    return set;
+  };
+  const words = terms(question.slice(0,600));
+  for (const w of ['上次','之前','这次','这道','那个','上回','刚才','还是','继续','什么','怎么','是不是','我的','自己','学生','判断']) words.delete(w);
+  const scored = rows.slice(0,12).map((row,index)=>{
+    const shared=[...terms(row.note)].filter(w=>words.has(w));
+    return {row,index,score:shared.length};
+  });
+  let subject=selected;
+  if (selected==='general') {
+    const highest=Math.max(0,...scored.map(x=>x.score));
+    const best=new Set(scored.filter(x=>x.score===highest).map(x=>x.row.subject));
+    if (highest>0 && best.size===1 && !best.has('general')) subject=[...best][0];
+  }
+  const pool=scored.filter(x=>subject==='general'||x.row.subject===subject||x.row.subject==='general');
+  const recent=pool.slice(0,2);
+  const older=pool.slice(2).sort((a,b)=>b.score-a.score||a.index-b.index);
+  return recent.concat(older.slice(0,1)).reverse().map(x=>x.row);
+}
+
 async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,tag}) {
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
@@ -77,8 +107,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   const active=teaching && !isolated && await consent();
   if (teaching) {
     const selected=String(input.subject||'general');
-    const notes=active?(await recent()).filter(v=>selected==='general'||v.subject===selected||v.subject==='general')
-      .slice(0,3).reverse():[];
+    const notes=active?recallNotes(await recent(),selected,data.concept):[];
     input._profile=isolated ? {} : {grade:user.grade,description:user.description,answers:JSON.parse(user.answers),
                     remember:!!active,notes:notes.map(v=>v.note),note_subjects:notes.map(v=>v.subject)};
   }

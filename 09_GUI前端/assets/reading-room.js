@@ -169,6 +169,12 @@ const ReadingRoom = (() => {
   }
   let page = 0;
   let browsing = false;
+  let continuing = false;
+  function hasNotes(value) {
+    if (continuing === value) return;
+    continuing = value;
+    if (opening.hasAttribute('data-welcome')) renderOpening();
+  }
   const welcome = ['学习手记', '今天想弄明白什么？',
     '可以直接提出问题，也可以从一句“我想复习，却不知道从哪里开始”说起。'];
   const topicButtons = topics.map(([subject, topic], i) => {
@@ -221,7 +227,9 @@ const ReadingRoom = (() => {
     chatWin.setAttribute('aria-labelledby','rr-mode-' + currentMode);
     byId('rr-kicker').textContent = mode?.[0] || (SUBJECT_LABELS[subject] + '　/　' + topic);
     byId('rr-question').textContent = mode?.[1] || title;
-    byId('rr-context').textContent = mode?.[2] || clue;
+    byId('rr-context').textContent = home && continuing
+      ? '可以接着上次的问题问。想从头开始时，直接说“本轮忽略历史”。'
+      : mode?.[2] || clue;
     byId('rr-name').textContent = 'Émile Novis';
     byId('rr-start').firstChild.data = home ? '浏览例题 ' : mode ? '写入示例 ' : '使用这个问题 ';
     byId('rr-drawing').innerHTML = plate(selected?.[4] || (mode ? 'biology' : subject));
@@ -763,5 +771,5 @@ const ReadingRoom = (() => {
   }
   changeMode();
   return {canEditProfile, canSignIn, profileMessage, clearProfile, populateProfile, setSession,
-    renderOpening, changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
+    hasNotes, renderOpening, changeMode, resetChat, enableTransfer, indexQuestion, isCommand, markdown, setPreview, setCheckpoint, showCheckpoint, showAsset, validate};
 })();

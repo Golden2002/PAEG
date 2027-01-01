@@ -38,6 +38,7 @@ _NAMES = {
     "math.geometry.triangle": ("三角形", "三角形基础"),
     "math.probability.bayes": ("贝叶斯定理", "贝叶斯公式"),
     "math.linear_algebra.vector": ("向量",),
+    "physics.optics.single_slit": ("单缝夫琅禾费衍射", "单缝衍射", "单缝的衍射"),
     "physics.thermodynamics.entropy": ("熵", "热力学熵", "热力学第二定律", "玻尔兹曼公式"),
     "physics.mechanics.newton_laws": ("牛顿三定律", "牛顿运动定律", "牛顿第二定律", "牛二定律"),
     "physics.electromagnetism.em_induction": ("电磁感应", "法拉第电磁感应"),
@@ -227,6 +228,8 @@ def _focus(subject, question):
     if subject == "french":
         # Both the tense and its participle may be named in a concordance question.
         # Avoid guessing from a generic subject label or a lone form of être.
+        if "jeveux" in question and re.search("礼貌|生硬|语气|凶|点单|客气|得体", question):
+            return "法语中的礼貌请求"
         if not re.search(r"depuis|pendant|durant|il y a|ilya|学了|时长|持续|经历|用了|近几年|年前", question):
             age = re.search(r"(?:我|你|她|他)(?:今年)?[0-9零一二三四五六七八九十百两]{1,4}岁|"
                             r"(?:j['’]ai|jesuis|tues|tuas|ila|ellea|ilest|elleest)(?:\d{1,3}|(?:dix|vingt|trente|quarante|cinquante|soixante|quatre)[a-zé-]{0,18})ans", question)
@@ -284,6 +287,15 @@ def retrieve(learner, subject, concept) -> list[dict]:
     if not topic or (subject != "french" and not re.search("[一-龥]", topic)):
         return []
     topic = _focus(subject, topic)
+    if (not topic and subject == "physics" and getattr(learner, "_live_classroom", False)
+            and re.search(r"光线|垂线|参考面|光程差|直角|垂直|缝宽|衍射角", concept)
+            and not re.search(r"换题|另一道|双缝|多缝|薄膜|折射|光栅|新问题|干涉仪", concept)
+            and not _REQUEST_CONTROL.search(_norm(concept))):
+        # Only a student's own session input / authorized summary can disambiguate.
+        from services.learner_memory import study_notes
+        previous = (*getattr(learner, "_recent_questions", ()), *study_notes(learner))
+        if any(re.search("单缝(?:的|夫琅禾费)?衍射", q) for q in previous):
+            topic = "单缝衍射"
     if not topic:
         return []
     grade = (learner.get("grade_level") if isinstance(learner, dict)

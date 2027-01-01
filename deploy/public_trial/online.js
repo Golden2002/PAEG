@@ -65,6 +65,7 @@
   function render(info) {
     snapshot=info;
     const notes=info?.enabled ? info.notes : [];
+    if (typeof ReadingRoom!=='undefined') ReadingRoom.hasNotes?.(notes.length>0);
     const find=id('study-find'),list=id('study-list');
     id('study-state').textContent=!info?'等待读取':info.enabled?'已开启 · '+notes.length+' 条':'未开启';
     id('study-clear').hidden=find.hidden=!notes.length;
@@ -189,8 +190,16 @@
         if (control.protected===true) language.textContent+='校阅时已保护外语、引文或公式。';
         meta.append(language);
       }
-      const details=[result.profile_used?'参考了学习画像。':'本轮未使用画像偏好。',
-        result.memory_used?'已提供相关历史摘要。':'本轮未提供跨会话摘要。'];
+      const moves={hint:'只给一条提示，留出独立推导的机会',one_change:'一次只修改一处，留给你自己重说',
+        sketch:'结合图上的位置和方向，分步说明',step:'每次先解决一个问题'};
+      if(Object.hasOwn(moves,result.scaffold)) {
+        const strategy=document.createElement('p');
+        strategy.textContent='本轮按画像选择的讲法是'+moves[result.scaffold]+'。你可以直接说“这次请完整讲解”。';
+        meta.append(strategy);
+      }
+      const countNotes=Number.isInteger(result.memory_count)&&result.memory_count>=1&&result.memory_count<=3;
+      const details=[result.profile_used?'模型收到了画像信息或据此选用的教学要求。':'本轮未提供画像偏好。',
+        result.memory_used?(countNotes?'已向模型提供 '+result.memory_count+' 条学习摘要。':'已向模型提供学习摘要。'):'本轮未提供跨会话摘要。'];
       if (result.memory_saved===false) details.push('本次摘要未保存。');
       if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
       else if (result.memory_saved!==false) details.push('本轮没有保存摘要的回执。');

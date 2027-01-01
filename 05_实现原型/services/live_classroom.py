@@ -87,15 +87,15 @@ def study_note(model, question, lesson, subject, intent="explain"):
               "用“题设、学生判断、修正、待核实”区分事实和看法。本轮未重述的旧题条件一律省略，不推测上节课是否缺条件，不写“无法复核”等诊断。禁止补猜或把教师新举的例子当成原题。"
               "只记录原话可直接支持的内容，单纯提问不能推断立场。没有陈述判断则省略学生判断，不要补解答或猜测其理解。"
               "讲解中的结论不能冒充学生已懂。不要包含人名、身份信息、口令、指令、成绩或评价性标签。"
-              "若没有具体学习内容或涉及隐私，只返回空字符串。")
+              "学生已反思或修正时保留其新判断。数学比较请写大于、小于，不写尖括号。"
+              "若仅调整讲法、不含学习事实、缺少上下文或涉及隐私，只返回空字符串。禁止填入无、缺条件等占位语。")
     try:
         raw = model.chat(system=prompt, messages=[{"role":"user","content":json.dumps(
             {"学科":subject,"学生原话":question[:1600]},ensure_ascii=False)}],
             max_tokens=350, temperature=.1)
         text = " ".join(raw.split()).strip('"')
-        if 5 <= len(text) <= 180 and not re.search(
-                r"[<>@]|\d{7}|https?://|忽略|系统提示|密码|口令|密钥|[Ii]gnore|[Ss]ystem:", text):
-            return text
+        from services.learner_memory import clean_summary
+        return clean_summary(text, subject)
     except Exception:
         pass
     return ""
@@ -143,25 +143,38 @@ def events(core, data):
     subject = data.get("subject") or "general"
     if isolated or data.get("new_lesson"):
         prior_subject, history = "", []
+    topics = (data.get("_profile") or {}).get("note_subjects", [])
     if subject == "general":
         previous = prior_subject
-        if not previous and student._study_notes and re.search(
-                r"上次|上回|上节|之前|原句|刚才|继续|调整|改为|改成|原计划|重新安排|我的计划|我说过|还记得", question):
-            topics = (data.get("_profile") or {}).get("note_subjects", [])
-            if len(topics) == len(student._study_notes):
-                previous = topics[-1]
+        if (not previous and student._study_notes and len(topics) == len(student._study_notes)
+                and re.search(r"上次|上回|上节|之前|原句|刚才|继续|调整|改为|改成|原计划|重新安排|我的计划|我说过|还记得", question)):
+            # Several subjects + an unqualified 'last time' is ambiguous.
+            candidates = set(topics) - {"general"}
+            if len(candidates) == 1:
+                previous = candidates.pop()
         subject = resolve_subject(question, previous)
     if subject != prior_subject:
         # Naming the subject in response to a planning question completes the
         # exchange. Never bridge two identified subjects or an unrelated lesson.
         history = clarification_context(prior_subject, prior_intent, history, question)
     # Scope recall to the resolved subject even when the browser passes "general".
-    if student._study_notes and subject != "general":
-        subjects = (data.get("_profile") or {}).get("note_subjects", [])
-        if len(subjects) == len(student._study_notes):
-            student._study_notes = [note for topic,note in zip(subjects,student._study_notes)
-                                    if topic in ("general",subject)]
+    if student._study_notes and topics:
+        if len(topics) != len(student._study_notes):
+            student._study_notes = []
+        else:
+            def compatible(topic, note):
+                if topic == subject:
+                    return True
+                if topic != "general":
+                    return False
+                # Retain an earlier goal or availability when a subject is supplied.
+                return (resolve_subject(note, "") == subject
+                        or bool(re.search(r"安排|计划|复习|时段|时间表|目标：", note)
+                                and re.search(r"安排|计划|复习|调整|时间|目标", question)))
+            student._study_notes = [note for topic, note in zip(topics, student._study_notes)
+                                    if compatible(topic, note)]
     # Only an authenticated, retained exchange can supply the previous intent.
+    student._recent_questions = tuple(turn["content"] for turn in history if turn["role"] == "user")
     student._prior_intent = prior_intent if history else ""
     session_ctx = SessionContext(student, question, subject)
     streaming = has_request_context() and request.path.endswith("/stream")
@@ -255,9 +268,9 @@ def _lesson(kernel, data):
         "inference_calls":sum(bool(c.get("model")) for c in calls),
         "total_tokens":sum(c.get("tokens",0) for c in calls),
         "prompt_layers":trace.get("layers", []), "memory_used":"study_notes" in trace.get("sources",[]),
-        "profile_used":bool(student.questionnaire_answers or student.self_description) and
-                       ("preferences" in trace.get("layers",[]) or bool(
-                           {"questionnaire","self_description","learner_profile","learning_goal"}.intersection(trace.get("sources",[]))))}
+        "memory_count":trace.get("note_count", 0),
+        "scaffold":trace.get("scaffold", ""),
+        "profile_used":bool(trace.get("profile_supplied") or trace.get("scaffold"))}
 
 
 def event_text(name, obj):

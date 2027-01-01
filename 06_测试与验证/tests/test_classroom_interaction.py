@@ -31,7 +31,7 @@ class ClassroomInteraction(unittest.TestCase):
                 return route.fulfill(json=dict(live=True, accounts=True, connected=True,
                     learner_session=fixture.uid if fixture.member else "web_guest"))
             if uri == "/api/study":
-                return route.fulfill(json={"enabled": False, "notes": []})
+                return route.fulfill(json=getattr(self, "study", {"enabled": False, "notes": []}))
             if uri == "/api/teach/stream":
                 turn = route.request.post_data_json
                 fixture.turns.append(turn)
@@ -41,6 +41,7 @@ class ClassroomInteraction(unittest.TestCase):
                     status="completed", profile_used=not method, memory_used=False,
                     language_control={} if method else dict(checked=True, revised=True, protected=True),
                     prompt_layers=["intent", "teaching_language"], inference_calls=3)
+                done.update(getattr(self, "receipt", {}))
                 content = "先写出学习目标。" if method else "Hier, je suis allé au marché."
                 content = getattr(self, "content", content)
                 return route.fulfill(content_type="text/event-stream", body=rr.frame(
@@ -58,6 +59,23 @@ class ClassroomInteraction(unittest.TestCase):
         self.fixture.load()
         self.page.wait_for_selector('html[data-account="%s"]' % ('member' if member else 'guest'))
         return self.page
+
+    def test_personalization_preserves_privacy_and_does_not_add_steps(self):
+        self.study = {"enabled": True, "notes": [dict(id=12,subject="math",note="PRIVATE_MARKER",at=100)]}
+        self.receipt = dict(memory_count=1, memory_used=True, scaffold="hint")
+        self.intent = "explain"
+        p = self.load()
+        p.wait_for_function("document.querySelector('#rr-context').textContent.includes('本轮忽略历史')")
+        self.assertNotIn("PRIVATE_MARKER", p.inner_text("body"))
+        self.assertFalse(self.fixture.turns)
+        p.fill("#question-input","上次那里我又算错了吗？")
+        p.click("#ask-btn")
+        p.click(".study-sources summary")
+        text = p.inner_text(".study-sources")
+        self.assertIn("只给一条提示", text)
+        self.assertIn("提供 1 条学习摘要", text)
+        self.assertNotIn("PRIVATE_MARKER", text)
+        self.assertEqual(1,len(self.fixture.turns))
 
     def test_french_draft_signin_and_receipt(self):
         p = self.load(False)

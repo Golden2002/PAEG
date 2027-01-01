@@ -163,3 +163,16 @@ assert claim('a',86419) is None
 assert claim('a',86420)==(1,)
 `],{input:JSON.stringify([schema,sql])});
 });
+test('a matching old problem survives newer notes without expanding the consent budget',()=>{
+  const rows=[
+    {subject:'math',note:'今天改正了计算结果'},
+    {subject:'math',note:'发现分段后积分为一'},
+    {subject:'physics',note:'今天看了衍射'},
+    {subject:'math',note:'区间的取值范围'},
+    {subject:'math',note:'两支反函数的原始概率题目'}
+  ];
+  const picked=ctx.recallNotes(rows,'general','上次概率题的两支反函数');
+  assert.deepEqual(Array.from(picked,x=>x.note),[rows[4].note,rows[1].note,rows[0].note]);
+  assert.deepEqual(Array.from(ctx.recallNotes(rows,'physics','反函数'),x=>x.subject),['physics']);
+  assert.equal(rows.length,5);
+});

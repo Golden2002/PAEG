@@ -130,6 +130,16 @@ def respond(model, prompt, question):
         rules.append("只用文字，不画图表。")
     if not stem and prefs.get('interaction') == 'tell' and intent != 'language':
         rules.append("本轮不向学生提问。")
+    from services.dialogue_strategy import MOVES, check_move
+    move = prompt.trace.get("scaffold")
+    if move in MOVES:
+        action = MOVES[move]
+        rules.append(f"{action.guidance} 含标点尽量控制在{action.budget * 2 // 3}字，至多{action.budget}字符。")
+    optics = "knowledge_base.py#physics.optics.single_slit.definition" in getattr(prompt, "reference_locators", ())
+    if optics:
+        rules.append("依据光学条目核实几何关系。未提供原图，不能凭字母、线条颜色断言所指。"
+                     "给出最可能的辅助线解释时说明前提。区分观察屏、垂直于出射方向的参考线和沿光线量取的路程差。"
+                     "若要求跟画，先给出垂足的位置和画法。投影对象是缝宽，绝不能把垂线段当成光程差。")
     system = prompt.system + '\n' + '\n'.join(rules)
     # A student requesting a probe should not have to defeat a full-lesson prompt.
     # Omit demonstrations and any numeric solution from retry instructions.
@@ -160,6 +170,11 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
+        scope_error = check_move(move, answer)
+        if scope_error:
+            errors.append(scope_error)
+        if optics and re.search(r"(?:垂线段?|参考线|垂直线段)(?:本身|的长度)?(?:就是|等于|表示|是)光程差|垂线段?在光线方向上的投影", answer.replace("*", "")):
+            errors.append("重新核对垂直方向投影为零这一事实，沿传播方向投影的是缝宽。")
         if single and re.search(r"第二个例子|再举一|再看另一个|另一个例子|再举个例子|自己试一试|[?？]\s*$", answer):
             errors.append("只保留一个例子和必要解释，删去第二个例子与随堂练习，用陈述句结束。")
         if extrema and re.search(r"极(?:值|大值|小值)(?:点)?(?:需要|必须|要求)导数[^。？！\n]{0,16}(?:变号|改变符号)", answer):
