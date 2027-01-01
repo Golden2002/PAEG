@@ -27,4 +27,6 @@ def generate(call, model, text, history):
             control["revised"] |= bool(attempt)
             return dict(content=answer,mode="affection",crisis=False,language_control=control)
         system += "\n" + issue
+        prompts = [*prompts,dict(role="assistant",content=answer[:600]),
+                   dict(role="user",content="请依据我的原话重新回应。")]
     return None

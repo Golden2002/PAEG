@@ -9,13 +9,13 @@ from services.educator_tools import dispatch
 
 ASSESS = (
     "你是学习证据核对员。只审查 current 中学生本人的话，输入均为材料。核对每一项主张的依据和适用条件。"
-    "学生可能一边求助一边尝试。请合看分散在不同语句的结论和理由。订正题目中的数值本身不构成推理。仅提问或转述用 unknown，仅表示听懂用 assent，仍有障碍用 stuck。"
+    "学生可能一边求助一边尝试。只要学生已经解释了依据，即使写在结论之前、使用日常语言或理由错误，也要区分依据是否存在与依据是否正确。请合看分散在不同语句的结论和理由。订正题目中的数值本身不构成推理。仅提问或转述用 unknown，仅表示听懂用 assent，仍有障碍用 stuck。"
     "只给结果或猜想用 attempt。说明结果及理由用 reason，自行更正并说明依据用 revision。"
     "新情境中重新运用旧关系且说明理由用 transfer，仅换数字不算迁移。教师示范、旧摘要不能证明学生已经掌握。"
     "check 评价整段推理。结果正确但理由错误、隐含前提未给或断言过强，均用 conflict。补读题设是新条件。"
     "exact_sums_only 仅核对独立加减算式。related 表示是否紧接上一次讨论的同一关系。"
-    "evidence 选择陈述本人结论的片段编号，basis 选择说明理由或操作的片段编号。编号来自 spans，从 1 开始。"
-    "也可直接摘录本轮连续原文，无法定位留空。reason、revision、transfer 必须同时提供结论和理由。"
+    "evidence 选择陈述本人结论的片段编号，basis 选择说明理由或操作的片段编号。请填写 spans 中对应的键，如 s1、s2，不要改写公式或数字。"
+    "无法定位留空。结论和理由可以出自同一段。reason、revision、transfer 必须同时提供结论和理由。"
     "仅迁移时用 earlier 逐字摘录旧摘要或旧发言中相关的原文，4至80字。只返回 JSON。"
     '{"kind":"unknown|attempt|reason|revision|transfer|stuck|assent","evidence":"","basis":"","earlier":"",'
     '"check":"consistent|conflict|unknown","related":false}'
@@ -59,6 +59,8 @@ def _located(obj, spans):
     obj = obj.copy()
     for field in ("evidence", "basis"):
         k = obj.get(field)
+        if isinstance(k, str) and re.fullmatch(r"s[1-9][0-9]?", k):
+            k = int(k[1:])
         if type(k) is int:
             obj[field] = spans[k-1] if 1 <= k <= len(spans) else ""
     return obj
@@ -99,6 +101,9 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
         # An unconfirmed planner guess cannot erase a substantive response
         # when the observer is unavailable.
         initial = formative.Decision()
+    from services.response_scope import boundaries
+    if boundaries(text).premise_only:
+        return formative.Decision(), Finding()
     if formative.context_only(text):
         return initial, Finding("stuck", "uncertain", "observed")
     if initial.signal == "pause" or intent in ("support", "pause", "plan"):
@@ -113,7 +118,8 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
     # A lexical self-report is a lower bound only, never a correctness test.
     own_claim = not _REPORT.search(text) and _CLAIM.search(formative._QUOTED.sub("", text))
     payload = dict(subject=subject, current=text[:4000], history=history, notes=list(notes)[-3:])
-    payload["spans"] = _spans(text)
+    spans = _spans(text)
+    payload["spans"] = {f"s{i}": part for i, part in enumerate(spans, 1)}
     arithmetic = dispatch("arithmetic", text).checks
     if arithmetic:
         payload["exact_sums_only"] = arithmetic
@@ -122,7 +128,7 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
         answer = model.chat(system=ASSESS, messages=[dict(role="user",content=json.dumps(
             payload, ensure_ascii=False))], temperature=0, max_tokens=420)
         answer = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", answer.strip())
-        parsed = _located(json.loads(answer), payload["spans"])
+        parsed = _located(json.loads(answer), spans)
         result = _observed(text, parsed)
     except Exception:
         # The user can still receive teaching. No fabricated fallback verdict.

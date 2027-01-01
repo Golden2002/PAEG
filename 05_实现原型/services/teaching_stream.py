@@ -125,6 +125,28 @@ def _build_remediation(steps, student_answer):
     except Exception:
         return list(steps or [])
 
+def _local_service(proposal, text):
+    """Preserve read-only self-hosted services if the router is unavailable.
+
+    Mixed requests and valid decisions to stay in the conversation are final.
+    Local lookup never starts generation jobs or writes library data.
+    """
+    if proposal.get("reason") not in {"llm_empty","no_llm","no_json","invalid_proposal","llm_error"}:
+        return proposal
+    single = text.strip().rstrip("。！？!?")
+    if len(single)>60 or re.search(r"[,，。！？!?；;、：:「」“”《》\n]|另外|然后|顺便|同时|还想|再帮|不要|不用|先别|请勿|翻译|改写|解释",single):
+        return proposal
+    from meta_router import is_knowledge_query, is_meta_question, is_greeting, is_recommend_request
+    from self_referential import is_interface_query
+    from knowledge_map import is_knowledge_map_request
+    for key, matches in (("interface",is_interface_query),("meta",is_meta_question),
+                         ("greeting",is_greeting),("knowledge_map",is_knowledge_map_request),
+                         ("recommend",is_recommend_request),("knowledge",is_knowledge_query)):
+        if matches(single):
+            return {"intent":key, "confidence":0.8, "reason":"local_read_only"}
+    return proposal
+
+
 def generate_events(data, _rollout_id, services: TeachingServices):
     """One active stream per learner. Never hold the shared lock across a yield."""
     learner_id = data.get("learner_id") or _anon_learner_id(data)
@@ -688,6 +710,7 @@ def _generate_turn(data, _rollout_id, services: TeachingServices, _generation):
             from meta_router import route_intent as _route_intent_v035
             # 传入前端 mode：命中则短路返回（LLM 不重复判断）；未命中（teach 默认/无 mode）走 LLM
             _intent_res = _route_intent_v035(concept, llm=llm, mode=data.get("mode"))
+            _intent_res = _local_service(_intent_res, concept)
             _llm_conf = float(_intent_res.get("confidence", 0.0) or 0.0)
             if _llm_conf >= 0.6 and _intent_res.get("intent") in {
                 "teach", "knowledge", "knowledge_map", "recommend", "method",

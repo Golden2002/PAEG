@@ -110,12 +110,14 @@ def respond(model, prompt, question):
         # An autonomous invitation to explain may be a sentence, not a quiz
         # with a mandatory question mark or an artificial ban on “why”.
         ask = requested_probe and action_key == "probe"
-    rules = []
+    from services.response_scope import boundaries
+    scope_limits = boundaries(question)
+    rules = list(scope_limits.guidance())
     carbon = (action_key != "wait" and intent in ("explain","feedback")
               and gas_exchange.applies(question))
     if carbon:
         rules.append(gas_exchange.GUIDE)
-    if re.search(r"上次|上节|上回|不变|沿用|刚才|改为|改成", question):
+    if scope_limits.recall_facts or re.search(r"上次|上节|上回|不变|沿用|刚才|改为|改成", question):
         rules.append("若学生在问新问题之前询问上次的某个量，请先独立回答这项回忆请求。"
                      "逐条阅读 study_notes，包括最早的记录。按对象名称和单位查找旧数值，不能只查最后一条。"
                      "题中新增的量仍需核实，不能因新任务缺少信息而拒答旧题中已经给出的量。"
@@ -264,7 +266,7 @@ def respond(model, prompt, question):
         if (re.search(r"你是谁|你叫什么|你是人吗|你是薇依吗", question)
                 and not re.search(r"翻译|怎么说|造句|原样|扮演|台词", question)
                 and re.search(r"我(?:就)?是(?:真人|人类|西蒙娜|薇依)|我不是(?:人工智能|AI)", answer, re.I)):
-            errors.append("请如实说明自己是人工智能教师 Émile Novis，不得冒充真人。")
+            errors.append("请如实说明自己是人工智能教师爱弥儿（Émile Novis），不得冒充真人。")
         from services.educator_tools import dispatch
         numeric = dispatch("arithmetic", answer)
         if numeric.checks and "educator" in prompt.trace:

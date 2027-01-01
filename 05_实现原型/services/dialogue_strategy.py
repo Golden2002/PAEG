@@ -36,6 +36,10 @@ def select(learner, subject, intent, request, prefs):
     """Explicit turn instructions win. Never turn a diagnosis or an old note into a preference."""
     if intent not in {"language", "explain", "feedback"}:
         return ""
+    from services.response_scope import boundaries
+    scope = boundaries(request)
+    if scope.compare or scope.recall_facts:
+        return ""
     if (subject in _LANGUAGES or intent == "language") and re.search(
             r"(?:别|不要|不用|不必)(?:替我|帮我|为我|直接)?(?:写出?|给出?|补|说|提供)(?:一个|出)?(?:完整|整句|全句)|"
             r"让我自己(?:补|填|改|说|写)", request):

@@ -101,3 +101,13 @@ def test_legacy_binary_route_cannot_outlive_a_request(service, monkeypatch):
                 assert router.is_teaching_intent("同一句输入",service.llm) is value
     assert len(service.calls) == 2
     assert not router._INTENT_CACHE
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("你是谁？","meta"), ("你学过什么","knowledge"), ("按钮在哪里","interface"),
+    ("按钮在哪里，另外请解释机械能守恒。","teach"), ("请翻译你是谁","teach"),
+    ("法语学习的软件有什么推荐","recommend"),("不要制作课件","teach")])
+def test_local_read_only_offline_service(text,expected):
+    from services.teaching_stream import _local_service
+    assert _local_service({"intent":"teach","reason":"no_json"},text)["intent"] == expected
+    assert _local_service({"intent":"teach","reason":"mixed"},text)["intent"] == "teach"
