@@ -8,10 +8,12 @@ from inspect import signature
 import logging
 import math
 import os
+import time
 from typing import Iterator, Literal
 
 from world_view import select_tone
-from services import learner_memory, prompt_layers
+from services import learner_memory, prompt_layers, stage_journal
+from services.learning_intent import SCENARIOS, choose
 
 
 log = logging.getLogger("paeg")
@@ -127,8 +129,11 @@ class TeachingKernel:
     """One session, one ordered chain. A closed or failed chain cannot be replayed."""
 
     def __init__(self, paeg, session, *, history=(), subtopic="", free_form=False,
-                 student_input=None, teaching_topic=None):
+                 student_input=None, teaching_topic=None, channel="sync"):
         self.paeg = paeg
+        self.journal = stage_journal.Journal(channel)
+        self.intent = ""
+        self.intent_source = ""
         self.session = session
         self.learner = session.learner
         self.student_input = student_input or session.concept
@@ -184,6 +189,7 @@ class TeachingKernel:
         """Validate first, then commit. Every adapter uses this transition boundary."""
         if stage not in self._allowed():
             raise StageError(f"教学阶段顺序错误 {self.phase} → {stage}")
+        started = time.monotonic()
         run_id = f"{self.session.session_id}-{len(self.events)+1}-{stage}"
         def run(**_metadata):
             token = prompt_layers.active_context.set(self._context if stage in ("planner", "presenter") else None)
@@ -200,15 +206,29 @@ class TeachingKernel:
             self._commit(stage, value)
         except Exception:
             self.phase = "failed"
-            self.events.append({"stage": stage, "status": "failed"})
+            self._record({"stage": stage, "status": "failed"}, started)
             raise
         self.phase = stage
         event = {"stage": stage, "status": "success"}
         if stage in ("planner", "presenter") and self.prompt_context and self.prompt_context.last_trace:
             event["prompt_trace"] = self.prompt_context.last_trace
             self.prompt_context.last_trace = None
-        self.events.append(event)
+        self._record(event, started)
         return value
+
+    def _record(self, event, started):
+        if self.intent and event["stage"] in ("planner", "presenter"):
+            event["learning_intent"] = self.intent
+        self.events.append(event)
+        self.journal.record(event, (time.monotonic() - started) * 1000)
+
+    def _select_intent(self, supplied=None):
+        self.intent, self.intent_source = choose(
+            supplied, self.student_input, self.session.subject,
+            method=getattr(self.learner, "_method_mode", False))
+        if self.prompt_context:
+            self.prompt_context.intent = self.intent
+            self.prompt_context.intent_source = self.intent_source
 
     def pause(self):
         if self.phase != "presenter":
@@ -229,6 +249,7 @@ class TeachingKernel:
         s.history, s.evaluations, s.reflections = state.history, state.evaluations, state.reflections
         self.events, self.deltas = state.events, state.deltas
         self.learner._teaching_mode = s.teaching_mode = state.teaching_mode
+        self._select_intent((state.plan or {}).get("learning_intent"))
         self.step = dict(state.step, student_reply=reply.strip())
         self.phase = "presenter"
 
@@ -281,12 +302,15 @@ class TeachingKernel:
                 params.update(teach_state=teach_state, action=action)
             plan = _invoke(self.paeg.planner.run, params, ("learner","diagnosis","subject","concept","tone_info"))
         _validate("planner", plan)
+        self._select_intent(plan.get("learning_intent"))
         steps = [dict(step) for step in plan["steps"]]
+        if not self.free_form and not resume and SCENARIOS[self.intent].single_step:
+            steps = steps[:1]
         for i, step in enumerate(steps, 1):
             step.setdefault("step_id", i)
             if self.subtopic and not step.get("is_remediation"):
                 step["subtopic"] = self.subtopic
-        return {**plan, "steps": steps}
+        return {**plan, "steps": steps, "learning_intent":self.intent, "intent_source":self.intent_source}
 
     def prepare(self):
         """Personalization is computed once per turn. Deployment policy is read per turn."""
@@ -312,12 +336,15 @@ class TeachingKernel:
             ind = self.prepare()
             self.prompt_context = prompt_layers.Context(
                 student=self.student_input, topic=self.topic, guide=self.guide, memory=self.memory,
-                profile=ind.get("profile_prompt", ""), history=tuple(self.history))
+                profile=ind.get("profile_prompt", ""), history=tuple(self.history),
+                intent=self.intent, intent_source=self.intent_source)
         if self.session.evaluations:
             self.prompt_context.feedback = self.session.evaluations[-1].get("reply_feedback")
         return self.prompt_context
 
     def _presenter(self, prompt=None, *, step=None, previous=None, cached=None, retry=False):
+        if not self.intent:  # Free-form workflows can intentionally omit planning.
+            self._select_intent()
         s = self.session
         ind = self.prepare()
         concept = prompt or s.concept
@@ -331,7 +358,8 @@ class TeachingKernel:
         self.step = step
         control = ind.get("control") or {}
         trace = (cached or {}).get("prompt_trace") or {}
-        if cached and not (self.guide or self.style or self.note or retry or self.private_context
+        if cached and not (SCENARIOS[self.intent].single_step
+                           or self.guide or self.style or self.note or retry or self.private_context
                            or "study_notes" in trace.get("sources", ())
                            or "current_request" in trace.get("layers", ())
                            or self.memory.personalized
@@ -371,6 +399,7 @@ class TeachingKernel:
         # Do not turn a single diagnostic question into a worked solution through
         # automatic additions after generation. The language gate still runs.
         compact = (getattr(self.learner, "_live_classroom", False)
+                   or bool(self.intent and SCENARIOS[self.intent].single_step)
                    or self.requests.get("interaction") == "ask" or self.requests.get("length") == "short"
                    or not self.ignore_history and "length" not in self.requests
                    and learner_memory.INSTRUCTIONS["short"] in self.memory.instruction)
@@ -406,7 +435,8 @@ class TeachingKernel:
         # language, protected quotations, sentence limits and balanced formulas.
         # A free-form rewrite here would bypass those checks.
         control = (presentation.get("prompt_trace") or {}).get("language_control") or {}
-        if getattr(self.learner, "_live_classroom", False) and control.get("checked"):
+        if control.get("checked") and (getattr(self.learner, "_live_classroom", False)
+                                       or self.intent and SCENARIOS[self.intent].single_step):
             return
         from services.lang_gate import lang_gate_content
         polished = self._optional("language", lambda: lang_gate_content(
@@ -470,6 +500,7 @@ class TeachingKernel:
                 if self.phase == "waiting_for_answer" or result.get("step_type") == "delayed_check":
                     return
                 adjustment = yield from self.feedback(index, retry)
-                if adjustment["decision"] not in ("switch_style", "reinforce"):
+                if (SCENARIOS[self.intent].single_step
+                        or adjustment["decision"] not in ("switch_style", "reinforce")):
                     break
         yield TeachingEvent("reflection", self.advance("reflection"), len(steps))

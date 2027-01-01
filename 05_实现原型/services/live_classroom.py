@@ -7,10 +7,11 @@ import os
 import re
 import threading
 import time
-from flask import Response, g, jsonify, request, session, stream_with_context
+from flask import Response, g, has_request_context, jsonify, request, session, stream_with_context
 
 from services.teaching_kernel import TeachingKernel, request_error
 from services.turn_runtime import teaching_events, receipts
+from services.learning_intent import SCENARIOS, can_store, resolve_subject
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -72,9 +73,9 @@ def profile_for(data):
 
 def study_note(model, question, lesson, subject, intent="explain"):
     """Record a revisable, non-graded observation, never the raw chat."""
-    if intent in ("pause", "support"):
+    if not can_store(intent, question):
         return ""
-    if intent in ("plan", "language") or subject in {"french", "english", "german", "japanese"}:
+    if SCENARIOS[intent].memory == "extract" or subject in {"french", "english", "german", "japanese"}:
         from services.learner_memory import extract_study_note
         try:
             return extract_study_note(model, question, subject, intent)
@@ -120,8 +121,6 @@ def remember_turn(uid, subject, history, question, answer):
 
 def events(core, data):
     from paeg import SessionContext
-    from services import grounded_context
-    from services.learning_intent import resolve_subject
     uid = data["learner_id"]
     from services.learner_memory import ignore_history
     question = data["concept"].strip()
@@ -148,54 +147,94 @@ def events(core, data):
             student._study_notes = [note for topic,note in zip(subjects,student._study_notes)
                                     if topic in ("general",subject)]
     session_ctx = SessionContext(student, question, subject)
-    kernel = TeachingKernel(core, session_ctx, history=history, subtopic=data.get("subtopic",""))
+    streaming = has_request_context() and request.path.endswith("/stream")
+    kernel = TeachingKernel(core, session_ctx, history=history, subtopic=data.get("subtopic",""),
+                            channel="live_stream" if streaming else "live_sync")
+    outcome = "cancelled"
+    try:
+        done = yield from _lesson(kernel, data)
+        outcome = "degraded" if done.get("warnings") else "completed"
+    except Exception:
+        outcome = "failed"
+        raise
+    finally:
+        kernel.journal.finish(outcome)
+    yield "done", done
+
+
+def _lesson(kernel, data):
+    """Translate kernel events into the restricted public protocol."""
+    from services import grounded_context
+    student, core = kernel.learner, kernel.paeg
+    question, subject = kernel.student_input, kernel.session.subject
     yield "diagnosis", {"status":"processing"}
     kernel.advance("diagnostor")
-    # A response to a previous explanation can affect the next move, never mastery.
-    if history:
-        feedback = core.evaluator._reply_feedback(
-            {"topic":question[:100],"subject":subject},question,history[-1]["content"])
-        kernel._context().feedback = feedback
     yield "plan", {"status":"processing"}
     plan = kernel.advance("planner")
-    yield "step", {"step_id":1,"topic":str(plan["steps"][0]["topic"])[:55]}
+    intent = kernel.intent
+    if kernel.history and SCENARIOS[intent].use_feedback:
+        def prior_feedback():
+            return core.evaluator._reply_feedback(
+                {"topic":question[:100],"subject":subject},question,kernel.history[-1]["content"])
+        kernel._context().feedback = kernel._optional("prior_feedback", prior_feedback, {})
+
     count = len(receipts.get() or [])
-    result = kernel.advance("presenter",step=plan["steps"][0])
-    if result.get("step_type") == "delayed_check":
-        yield "presentation", {"step_id":1,"content":result["content"]}
-        yield "done", {"status":"completed","delayed_check":True}
-        return
-    calls = receipts.get() or []
-    if not result.get("llm_generated") or not any(item.get("model") for item in calls[count:]):
-        raise RuntimeError("model unavailable")
-    content = result["content"]
-    for i in range(0, len(content), 150):
-        yield "presentation", {"step_id":1,"content":content[i:i+150],"step_type":"teach"}
-    for event in kernel.feedback():
-        yield event.kind, {"status":"completed"}
-    kernel.advance("reflection")
-    yield "reflection", {"evidence_kind":"process_estimate"}
-    trace = result.get("prompt_trace") or {}
+    delivered = False
+    try:
+        for event in kernel.lesson(plan["steps"][:1]):
+            value = event.value
+            if event.kind == "step":
+                yield "step", {"step_id":1,"topic":str(value["topic"])[:55]}
+            elif event.kind == "presentation":
+                content = value["content"]
+                if value.get("step_type") == "delayed_check":
+                    yield "presentation", {"step_id":1,"content":content}
+                    return {"status":"completed", "delayed_check":True}
+                calls = receipts.get() or []
+                model = next((c["model"] for c in calls[count:] if c.get("model")), None)
+                if not value.get("llm_generated") or not model:
+                    raise RuntimeError("model unavailable")
+                trace = value.get("prompt_trace") or {}
+                for i in range(0, len(content), 150):
+                    yield "presentation", {"step_id":1,"content":content[i:i+150],"step_type":"teach"}
+                delivered = True
+            elif event.kind == "reflection":
+                yield event.kind, {"evidence_kind":"process_estimate"}
+            else:
+                yield event.kind, {"status":"completed"}
+    except Exception:
+        # Only a failure in the after-answer stages can be downgraded. Never
+        # acknowledge an incomplete answer or report a failed stage as complete.
+        failed = kernel.events[-1] if kernel.events else {}
+        if not delivered or failed.get("status") != "failed" or failed.get("stage") not in {
+                "evaluator", "adapter", "reflection"}:
+            raise
+        kernel.warnings.append(failed["stage"])
+    if not delivered:
+        raise RuntimeError("missing presentation")
     ids = trace.get("source_ids", [])
-    sources = [{"title":ref["title"],"locator":ref["locator"],"id":ref["id"]}
-               for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
-    p = data.get("_profile") or {}
-    intent = trace.get("learning_intent", "explain")
-    learnable = intent not in {"pause", "support"}
-    requested = learnable and p.get("remember") and not isolated and not re.search(r"不要记|不保存|别记|不参考|忽略历史",question)
+    def get_sources():
+        return [{"title":ref["title"],"locator":ref["locator"],"id":ref["id"]}
+                for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
+    sources = kernel._optional("sources", get_sources, []) if ids else []
+    learnable = not kernel.ignore_history and can_store(intent, question)
+    requested = learnable and (data.get("_profile") or {}).get("remember")
     if requested:
-        note = study_note(core.model,question,content,subject,intent)
+        note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
+        kernel.journal.note("proposed" if note else "empty")
         if note:
             yield "study_note", {"subject":subject, "text":note}
-    if learnable and not isolated and not re.search(r"不要记|不保存|别记",question):
-        remember_turn(uid,subject,history,question,content)
-    yield "done", {"status":"completed", "subject_detected":subject,
-        "teaching_stages":[e["stage"] for e in kernel.events],
+    if learnable:
+        kernel._optional("history", lambda: remember_turn(
+            student.id,subject,kernel.history,question,content))
+    return {"status":"completed", "subject_detected":subject,
+        "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
+        **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
         "planner_mode":plan.get("planner_mode"),"sources":sources,
-        "learning_intent":intent, "intent_source":trace.get("intent_source", "fallback"),
+        "learning_intent":intent, "intent_source":kernel.intent_source,
         "language_control":trace.get("language_control", {}),
         **({"memory_saved":False} if requested else {}),
-        "model":next(i["model"] for i in calls[count:] if i.get("model")),
+        "model":model,
         "inference_calls":sum(bool(c.get("model")) for c in calls),
         "total_tokens":sum(c.get("tokens",0) for c in calls),
         "prompt_layers":trace.get("layers", []), "memory_used":"study_notes" in trace.get("sources",[]),
@@ -219,10 +258,18 @@ def stream(data, _rid=""):
         yield event_text("done", {"status":"failed","error":"上一轮仍在生成，请稍后重试。"})
         return
     calls = []
-    token = receipts.set(calls)
+    source = None
     try:
-        for name, value in events(get_paeg(),data):
-            yield event_text(name,value)
+        source = events(get_paeg(),data)
+        while True:
+            token = receipts.set(calls)
+            try:
+                entry = next(source, None)
+            finally:
+                receipts.reset(token)
+            if entry is None:
+                break
+            yield event_text(*entry)
     except Exception as exc:
         import logging
         from services.tutorial_response import FormatError
@@ -234,9 +281,16 @@ def stream(data, _rid=""):
             msg = "未能按本轮要求生成完整回答，请简化问题或调整限制。"
         yield event_text("done",{"status":"failed","error":msg})
     finally:
-        receipts.reset(token)
-        with _lock:
-            _busy.discard(uid)
+        try:
+            if source is not None:
+                token = receipts.set(calls)
+                try:
+                    source.close()
+                finally:
+                    receipts.reset(token)
+        finally:
+            with _lock:
+                _busy.discard(uid)
 
 
 def respond():
@@ -249,6 +303,13 @@ def respond():
     if request.path.endswith("/stream"):
         return Response(stream_with_context(feed),mimetype="text/event-stream",
                         headers={"Cache-Control":"no-store","X-Accel-Buffering":"no"})
+    try:
+        return _synchronous(feed)
+    finally:
+        feed.close()
+
+
+def _synchronous(feed):
     content, note = [], None
     for block in feed:
         name = block.splitlines()[0][7:]

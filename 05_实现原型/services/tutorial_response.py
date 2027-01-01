@@ -127,6 +127,12 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
+        from services.learning_intent import SCENARIOS
+        scene = SCENARIOS.get(intent)
+        if scene and scene.check:
+            issue = scene.check(question, answer)
+            if issue:
+                errors.append(issue)
         if french and (re.search(r"[一-龥]", answer) or not re.search(r"[A-Za-zÀ-ɏ]", answer)):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):

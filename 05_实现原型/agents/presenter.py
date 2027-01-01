@@ -103,7 +103,10 @@ class Presenter:
                 "围绕本步认知层级教学。提问或引导步骤应留出独立作答空间。",
                 subject=normalized, grade=grade) + "\n" + template
             live = getattr(learner, "_live_classroom", False)
-            if live:
+            from services.learning_intent import SCENARIOS
+            scene = SCENARIOS.get(context().intent)
+            guided = live or bool(scene and scene.single_step)
+            if guided:
                 from services import tutorial_response
                 base = tutorial_response.instructions(grade)
             sources = []
@@ -134,13 +137,19 @@ class Presenter:
             for attr in ("_follow_instruction", "_detour_note", "_revisit_note"):
                 if getattr(learner, attr, ""):
                     setattr(learner, attr, "")
-            if live:
+            # Legacy local providers may return a guided activity rather than a
+            # literal question. Strict response constraints apply to the public
+            # classroom and to registered scenarios with a specific validator.
+            if live or (scene and scene.check):
                 content = tutorial_response.respond(self.model, prompt, context().student or concept)
             else:
                 content = shared._safe_reason_chat(
                     self.model, prompt.system, prompt.user, subject=subject, max_tokens=4000,
                     include_kb=False, subagent="presenter",
                     enable_reasoning=False if getattr(self.model, "name", "") == "reasoner" else None)
+                if content and guided:
+                    from services.teaching_language import proofread
+                    content, prompt.trace["language_control"] = proofread(content, context().student or concept)
             if content:
                 return {
                     "content": content,

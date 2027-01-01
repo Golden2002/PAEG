@@ -1,0 +1,183 @@
+"""Exercises the actual model message and the teaching lifecycle without credentials."""
+from types import SimpleNamespace
+
+import pytest
+
+from services.learning_intent import schedule_issue
+from services.tutorial_response import FormatError, respond
+from test_live_classroom import edge
+from test_kernel_shared import rig, _payload, _stream
+from test_tutorial_response import Replies
+
+
+@pytest.mark.parametrize('bad', (
+    "第二周周一复习十分钟。下周二用20分钟重做。",
+    "第二周周一复习十分钟。下一个周二重新验收。",
+    "第二周周一复习十分钟。第三周完成自测。",
+    "第二周周一复习十分钟。周末补课二十分钟。",
+))
+def test_no_unrequested_makeup_session(bad):
+    request = "只列修改后的第二周，周一共十分钟，休息日不补课。"
+    permitted = "第2周周一复习十分钟。已掌握时，可将最后两分钟改为复述。"
+    prompt = SimpleNamespace(system="课堂", user=request, trace={"learning_intent":"plan","layers":[]})
+    model = Replies(bad, permitted)
+    assert respond(model, prompt, request) == permitted
+    assert len(model.calls) == 2
+    with pytest.raises(FormatError):
+        respond(Replies(bad, bad), prompt, request)
+
+
+def test_makeup_is_a_constraint_not_a_general_ban():
+    assert not schedule_issue("请列出第一周和第二周。", "第一周打基础，第二周进行迁移。")
+    assert not schedule_issue("第二周不补课。", "第二周周日休息，不安排补课。")
+    assert not schedule_issue("只列下周二的时间表。", "下周二完成实验记录。")
+    assert not schedule_issue("我可以在下一周补课。", "下一周补课十分钟。")
+
+
+@pytest.fixture(autouse=True)
+def private_journal(monkeypatch, tmp_path):
+    monkeypatch.setenv("PAEG_STAGE_DB", str(tmp_path / "journal.db"))
+
+
+def _request():
+    return dict(subject="math", concept="什么是贝叶斯定理？", new_lesson=True,
+                _profile={"remember": True})
+
+
+def _trace():
+    from services.stage_journal import replay
+    rows, = replay().values()
+    return {r["stage"]: r["status"] for r in rows}
+
+
+def _unavailable(*args, **kwargs):
+    raise RuntimeError("PRIVATE_FAILURE_DATA")
+
+
+@pytest.mark.parametrize("stage", ("evaluator", "adapter", "reflection"))
+def test_after_answer_failure_does_not_retract_or_fake_success(edge, monkeypatch, stage):
+    from infra.runtime import get_paeg
+    client, headers, _ = edge
+    core = get_paeg()
+    if stage == "reflection":
+        monkeypatch.setattr(core, "_reflect", _unavailable)
+    else:
+        monkeypatch.setattr(getattr(core, stage), "run", _unavailable)
+    response = client.post("/api/teach", json=_request(), headers=headers)
+    result = response.json
+    assert response.status_code == 200 and result["status"] == "completed"
+    assert result["presentations"][0]["content"] and "PRIVATE_FAILURE_DATA" not in response.text
+    assert stage in result["warnings"] and stage not in result["teaching_stages"]
+    assert result["memory_saved"] is False and result["_study_note"]["text"]
+    trace = _trace()
+    assert trace["end"] == "degraded" and trace[stage] == "failed" and trace["note"] == "proposed"
+
+
+def test_missing_answer_is_a_failure(edge, monkeypatch):
+    from infra.runtime import get_paeg
+    client, headers, _ = edge
+    monkeypatch.setattr(get_paeg().presenter, "run", _unavailable)
+    response = client.post("/api/teach", json=_request(), headers=headers)
+    assert response.status_code == 502 and response.json["status"] == "failed"
+    assert "_study_note" not in response.json and "PRIVATE_FAILURE_DATA" not in response.text
+    assert _trace()["end"] == "failed"
+
+
+def test_stream_cancellation_releases_learner_and_receipts(edge):
+    from services import live_classroom
+    from services.turn_runtime import receipts
+    client, headers, _ = edge
+    response = client.post("/api/teach/stream", json=_request(), headers=headers, buffered=False)
+    uid = headers["X-Paeg-Session"]
+    try:
+        assert any(b"event: presentation" in part for part in response.response)
+        assert uid in live_classroom._busy and receipts.get() is None
+    finally:
+        response.close()
+    assert uid not in live_classroom._busy and receipts.get() is None
+    trace = _trace()
+    assert trace["end"] == "cancelled" and "note" not in trace
+    assert client.post("/api/teach", json=_request(), headers=headers).status_code == 200
+
+
+def test_note_failure_keeps_reply_without_saving(edge, monkeypatch):
+    from services import live_classroom
+    client, headers, _ = edge
+    monkeypatch.setattr(live_classroom, "study_note", _unavailable)
+    result = client.post("/api/teach", json=_request(), headers=headers).json
+    assert result["status"] == "completed" and "summary" in result["warnings"]
+    assert "_study_note" not in result and result["memory_saved"] is False
+    assert _trace()["note"] == "empty"
+
+
+def test_plan_policy_reaches_sync_stream_and_graph(rig, monkeypatch):
+    from services.prompt_layers import context
+    seen = []
+    def present(**kw):
+        ctx = context()
+        seen.append((ctx.intent, ctx.intent_source))
+        return {"content": "第一周周一复习二十分钟。", "llm_generated": False}
+    monkeypatch.setattr(rig.core.planner, "run", lambda **kw: {
+        "learning_intent":"plan", "steps":[{"topic":"初始安排"}, {"topic":"多余的步骤"}]})
+    monkeypatch.setattr(rig.core.presenter, "run", present)
+    sync = rig.client.post("/api/teach", json=_payload()).json
+    sse = dict(_stream(rig.client, _payload()))["done"]
+    rows = rig.hub.run("teach_minimal", _payload())
+    assert all(row.status == "success" for row in rows)
+    assert rows[1].value["learning_intent"] == "plan" and len(rows[1].value["steps"]) == 1
+    for result in (sync, sse):
+        assert result["teaching_stages"][1]["learning_intent"] == "plan"
+    assert seen == [("plan", "planner")] * 3
+
+
+@pytest.mark.parametrize("phrase", ("请勿保存这次对话", "请不要保存这次对话", "别保存我的题目",
+                                  "暂停一下", "今天就到这里", "我只想倾诉", "请不要把我的错误写进记忆",
+                                  "这轮不留记录", "拒绝保存"))
+def test_model_misclassification_cannot_override_privacy(phrase):
+    from services.learning_intent import can_store
+    assert not can_store("explain", phrase)
+
+
+def test_new_scenario_must_explicitly_opt_into_memory():
+    from services.learning_intent import SCENARIOS, PLANNING_SCHEMA, Scenario, can_store
+    assert Scenario("新需求", "试验").memory == "off"
+    assert not can_store("unknown", "请记住")
+    for name in SCENARIOS:
+        assert name in PLANNING_SCHEMA
+    assert can_store("plan", "调整学习计划。")
+
+
+def test_listening_without_advice_is_enforced():
+    request = "我考试没考好，只想说说，不要给建议。"
+    answer = "我愿意听你说说这次考试的经历。"
+    prompt = SimpleNamespace(system="课堂", user=request, trace={"learning_intent":"support","layers":[]})
+    model = Replies("你可以先缓一缓。", answer)
+    assert respond(model, prompt, request) == answer and len(model.calls) == 2
+
+
+def test_explicit_day_cancellation_and_daily_limit():
+    q = "第二周不补课，取消周三，只列第二周。每天只有10分钟。"
+    assert schedule_issue(q, "第二周星期三学习二十分钟。")
+    assert schedule_issue(q, "第二周周三自测。")
+    assert schedule_issue(q, "第二周周一学习11分钟。")
+    assert not schedule_issue(q, "第二周周一复习十分钟。星期三休息。周五复习10分钟。合计二十分钟。")
+
+
+def test_temporary_scenario_supplies_policy_and_answer_check(monkeypatch):
+    from services import learning_intent as intents, prompt_layers as layers
+    scene = intents.Scenario("学生复述", "请先示范复述。", fallback=r"示范复述",
+                             check=lambda q, a: "" if "复述" in a else "缺少复述。")
+    monkeypatch.setattr(intents, "SCENARIOS", {"retell": scene, **intents.SCENARIOS})
+    request = "请示范复述。"
+    intent, source = intents.choose(None, request, "general")
+    assert intent == "retell" and not intents.can_store(intent, request)
+    ctx = layers.Context(student=request, intent=intent, intent_source=source, retrieval="")
+    token = layers.active_context.set(lambda:ctx)
+    try:
+        prompt = layers.compose("presenter", learner=SimpleNamespace(), subject="general",
+                                concept=request, model=None, base="教学")
+    finally:
+        layers.active_context.reset(token)
+    assert scene.instruction in prompt.system and prompt.trace["learning_intent"] == intent
+    answer = "我会这样复述这段故事。"
+    assert respond(Replies("讲故事。", answer), prompt, request) == answer

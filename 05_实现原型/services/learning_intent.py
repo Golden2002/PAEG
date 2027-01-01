@@ -3,72 +3,222 @@ from __future__ import annotations
 
 import re
 
-PLANNING_SCHEMA = """你是教学规划专家。本次只规划当前一轮可完成的一步。根据 student_request 的实际目的判断本轮意图。
-历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题，也不要把语言练习当作知识讲解。
-从以下八种意图中选一项。plan 制定或修改学习安排、学习方法，language 外语学习、翻译、纠错或角色对话，
-review 练习、复习或独立自测，feedback 学生作答核对或自我修正，clarify 缺少必要题干或指代不明，
-support 学习挫折或需要倾听，pause 请求暂停或结束，explain 解释概念、求解和其他直接回答。
-学生请你制定外语学习计划时选 plan。学生明确要暂时倾诉时选 support。根据学生当前请求决定，不按学科默认。
-仅输出 JSON。steps 恰好含一个元素。topic 不超过 50 字，duration_min 是本轮教学时间，取 1 到 10 之间的整数。
-{"learning_intent":"plan|language|review|feedback|clarify|support|pause|explain","steps":[{"step_id":1,"topic":"本轮具体目标","type":"present|question|guide|practice|feedback","bloom":"remember|understand|apply|analyze|evaluate|create","duration_min":1}]}"""
+from dataclasses import dataclass
+from types import MappingProxyType
+from typing import Callable, Literal
 
-POLICIES = {
-    "plan": (
-        "本轮要制定或修订学生可以实行的学习安排。先区分当前基础、目标、可用时段、截至日期和实际限制。"
-        "沿用仍有效的条件，以最新更正为准。对照可用日历逐项复算，练习、复习和检查均占时间，不给休息日加任务，"
-        "不同日期单独核算。无法兼顾时说明取舍。条件不足时只澄清最影响安排的一个问题，可提供今天就能试行的临时建议，"
-        "明确假设。学生要求先提问时先等回答。条件充分时直接列明各阶段任务、首次行动、独立验收办法和未达标时的调整方法。"
-        "复习先尝试回忆再核对，隔日换情境检验。若只要求局部修改，集中写出变化。不要转去讲授学科知识。除非学生提出要求，不在计划后追加即时试题或追问。"
-        "不能保证达标、代设提醒或声称学生已执行计划。"
-    ),
-    "language": (
-        "区分学生练习的语言和解释时使用的语言，遵守其水平、场景及语体。根据学生实际要求选择活动。"
-        "情境对话只扮演自己的角色，说完当前一句或一轮就停，给学生独立表达的机会。不要代写下一轮。"
-        "纠错时保留所引原句，区分语法错误、自然度和地区或语体差异，指出改动位置和理由。"
-        "保留重音、连字符、大小写、省音符和约音现象。不能凭文字声称听见了学生的发音。"
-        "纯目标语要求优先，禁止附加中文说明。若学生只求提示，不替学生写出改正后的整句。"
-    ),
-    "review": (
-        "根据学生要求组织回忆、辨析或迁移练习。检验尚未解决的关系，改变情境或推理方向。"
-        "先让学生独立作答。要求只出题或暂不公布答案时，不给答案、提示、评分或暗示。"
-    ),
-    "feedback": (
-        "核对学生实际写出的推理，指出成立的一步和最早出现分歧的依据。尊重学生自己的更正，"
-        "把未表达的推理留作待核实内容。按要求给予反馈、最少提示或直接解答。不能从表态推断已经掌握。"
-    ),
-    "clarify": (
-        "先检查本轮及可用材料是否足以判断。若缺关键条件，具体指出缺口，询问一个最有辨别力的问题。"
-        "若要求不要提问，说明各可能条件对应的结论范围。不得编造原题。"
-    ),
-    "support": (
-        "回应学生实际说出的困难，语言简明克制。不要替对方判断感受或能力，不作诊断。"
-        "只想倾诉时认真回应，不给建议、不反问、不布置任务，也不劝对方休息或调整情绪。学生明确求助时提出一个能立即完成的小步骤。"
-    ),
-    "pause": "学生要求暂停或结束。用一句话尊重其决定。除非明确要求，不总结、不提问、不布置任务、不承诺提醒。",
-    "explain": "直接回应学生真正要理解或解决的问题。先弄清关键条件，再按需要讲解、举例或引导。",
-}
 
-# Used only when the dynamic plan failed validation or omitted the decision.
-_FALLBACKS = (
-    ("support", r"只想.{0,6}(?:倾诉|说说|说一说|说句话|聊聊)|听我说|挫败|很沮丧|学不动|想放弃|很难过"),
-    ("pause", r"今天就到这里|先不学了|暂停一下|下次再学|结束这节课|^暂停[。！]?$"),
-    ("plan", r"规划|制定.{0,6}(?:计划|安排)|学习计划|复习计划|时间表|安排.{0,6}(?:学习|复习)|怎么(?:学|复习)|如何(?:学|复习)|每天.{0,8}分钟|(?:调整|修改|重排).{0,8}(?:计划|时间|安排)|study plan"),
-    ("language", r"法语|法文|français|口语|外语|翻译|练习对话|角色扮演|单词|语法|变位"),
-    ("feedback", r"我改正|我更正|帮我批改|我答得|我的答案|我这样.{0,5}对吗|请核对|哪里错了"),
-    ("review", r"自测|复习|考考我|迁移题|练习题|出.{0,4}道题|只要题干"),
-    ("clarify", r"^(?:这|那)(?:个|道题|一步)(?:呢|怎么做|为什么|对吗|什么意思)[？?。]?$"),
+_WEEK = re.compile(r"第\s*([一二三四五六七八九十\d]+)\s*(?:周|星期)")
+_WEEK_SCOPE = re.compile(r"(?:只|仅|限于|局限于|限定在).{0,15}第\s*[一二三四五六七八九十\d]+\s*周")
+_RESTRICTED_TIME = re.compile(r"不(?:用|能|可|许|要|准)?(?:再|安排|另外|额外)?补课|不加课|不要挪到|不顺延|原时段内|仅限.{0,10}时段")
+_NEXT_SLOT = re.compile(r"(?:下(?:一|个|一个)?|再下|下下|翌|次)(?:周|星期|礼拜|次|日|天|月)|明天|后天|另找时间|另加一节")
+_NO_ADDITION = re.compile(r"(?:不|无须|禁止|别|无需|不用|取消)[^，。；\n]{0,9}(?:补课|顺延|下(?:一|个|一个)?(?:周|次|星期)|另加|明天)")
+
+
+_WEEKDAY = r"(?:周|星期|礼拜)([一二三四五六日天])"
+_CANCEL_DAY = re.compile(r"(?:取消|去掉|删除|跳过|不安排)\s*" + _WEEKDAY + "|" + _WEEKDAY + r"(?:的课|的安排)?(?:取消|休息|没空|不能学习)")
+_NO_TASK = re.compile(r"休息|取消|留空|没空|不(?:补课|安排|学习|上课|用学习)|无任务")
+_MINUTES = r"([一二三四五六七八九十\d]+)\s*分钟"
+_DAILY = re.compile(r"(?:每天|每日)(?:只有|最多|至多|不超过|仅有|上限为)?\s*" + _MINUTES)
+
+
+def _number(value):
+    if value.isdecimal() and len(value) <= 5:
+        return int(value)
+    units = "〇一二三四五六七八九"
+    if len(value) == 1 and value in units:
+        return units.index(value)
+    tens, _, ones = value.partition("十")
+    if len(tens) <= 1 and len(ones) <= 1 and tens in units and ones in units:
+        return 10 * (units.index(tens) if tens else 1) + units.index(ones)
+    return value
+
+
+def schedule_issue(question, answer):
+    """Reject definite extensions of an explicitly limited timetable, never fabricate a new schedule."""
+    scope = _WEEK_SCOPE.search(question)
+    restricted = _RESTRICTED_TIME.search(question)
+    cancelled = {(a or b).replace("天", "日") for a, b in _CANCEL_DAY.findall(question)}
+    limits = {_number(n) for n in _DAILY.findall(question)}
+    if cancelled or limits:
+        for part in re.split("[。；\n]", answer):
+            days = [d.replace("天", "日") for d in re.findall(_WEEKDAY, part)]
+            if len(days) != 1 or _NO_TASK.search(part):
+                continue  # Mixed calendars and negative statements require semantic review.
+            if days[0] in cancelled and re.search(r"分钟|学习|复习|练习|自测|重做|背诵", part):
+                return "删除已明确取消的时段，不要给休息日布置任务。"
+            if len(limits) == 1 and not re.search(r"合计|总计|累计|一共|每周", part):
+                limit = next(iter(limits))
+                durations = (_number(n) for n in re.findall(_MINUTES, part))
+                if isinstance(limit, int) and any(isinstance(n, int) and n > limit for n in durations):
+                    return "重新核对每天的可用时间，单日任务不得超过学生明确的分钟数。"
+    if not (scope or restricted):
+        return ""
+    explicitly_named = {_number(w) for w in _WEEK.findall(question)}
+    if scope and len(explicitly_named) == 1:
+        response_weeks = {_number(w) for w in _WEEK.findall(answer)}
+        if response_weeks - explicitly_named:
+            return "仅列学生指定周次的日程，删去其他周次的内容。"
+    for line in re.split("[。；\n]", answer):
+        line = _NO_ADDITION.sub("", line)
+        shifted = _NEXT_SLOT.search(line)
+        if shifted and shifted[0] not in question:
+            return "不要增加日期或顺延任务。请按学生指定的周次编号，仅在原时段内安排。"
+        if restricted and re.search(r"补课|加课|另加.{0,8}分钟|额外安排|另行安排|另外安排", line):
+            return "学生不补课，必须删除新增安排。若学生要求补救，仅在原时段内替换原任务。"
+    return ""
+
+
+_LISTEN = re.compile(
+    r"只想.{0,6}(?:倾诉|说说|说一说|聊聊|有人听)|(?:只|先|就).{0,4}听我说|只听|"
+    r"(?:不要|不用|别|无需|请勿|不想听).{0,8}(?:建议|指导|安慰|布置|安排|方法|说教|方案)")
+_ADVICE = re.compile(
+    r"建议你|你(?:也)?(?:可以|应该|需要|最好|不妨|不如|要不要|试着)|不妨|试试看|"
+    r"(?:先|不如|请)(?:放松|休息|深呼吸|缓一缓|缓缓|停一停|停下来|喝点水|暂停)|"
+    r"(?:请|让我们).{0,8}(?:练习|制定|规划|完成|写下来)")
+
+
+def support_issue(question, answer):
+    # Respect explicit listening requests. Quoted student words are not advice.
+    if _LISTEN.search(question):
+        prose = re.sub(r"“[^”]*”|「[^」]*」", "", answer)
+        if _ADVICE.search(prose) or re.search("[？?]", prose):
+            return "学生明确只想倾诉。只用陈述句回应其具体处境，不要提出问题、建议、指令、安慰口号或活动。"
+    return ""
+
+
+@dataclass(frozen=True)
+class Scenario:
+    purpose: str
+    instruction: str
+    fallback: str = ""
+    memory: Literal["summary", "extract", "off"] = "off"
+    use_feedback: bool = False
+    single_step: bool = True
+    check: Callable[[str, str], str] | None = None
+
+
+# The order matters only for invalid/missing plans. No uploaded policy or model
+# response can add a scenario, a handler or a memory permission.
+SCENARIOS = MappingProxyType({
+    "support": Scenario(
+        "学生遇到挫折或希望倾诉",
+        (
+            "回应学生实际说出的困难，语言简明克制。不要替对方判断感受或能力，不作诊断。"
+            "只想倾诉时认真回应，不给建议、不反问、不布置任务，也不劝对方休息或调整情绪。学生明确求助时提出一个能立即完成的小步骤。"
+        ),
+        fallback=r"只想.{0,6}(?:倾诉|说说|说一说|说句话|聊聊)|听我说|挫败|很沮丧|学不动|想放弃|很难过",
+        memory="off", check=support_issue,
+    ),
+    "pause": Scenario(
+        "暂停或结束",
+        (
+            "学生要求暂停或结束。用一句话尊重其决定。除非明确要求，不总结、不提问、不布置任务、不承诺提醒。"
+        ),
+        fallback=r"今天就到这里|先不学了|暂停一下|下次再学|结束这节课|^暂停[。！]?$",
+        memory="off",
+    ),
+    "plan": Scenario(
+        "学习方法、制定或修改学习安排",
+        (
+            "本轮要制定或修订学生可以实行的学习安排。先区分当前基础、目标、可用时段、截至日期和实际限制。"
+            "沿用仍有效的条件，以最新更正为准。对照可用日历逐项复算，练习、复习和检查均占时间，不给休息日加任务，"
+            "不同日期单独核算。无法兼顾时说明取舍。条件不足时只澄清最影响安排的一个问题，可提供今天就能试行的临时建议，"
+            "明确假设。学生要求先提问时先等回答。条件充分时直接列明各阶段任务、首次行动和独立验收办法。"
+            "按计划中的周次编号和星期标明日程，不以本周、下周或下次代替周次。复习以主动回忆和独立核对为主。"
+            "若只要求局部修改，严格限定在指定周次或时段，不重复其他安排。除非明确要求，不追加补救方案、即时试题或追问。"
+            "学生不补课或限时的情况下，即使要求补救，也只能在原时段内用新任务替换原任务，不能新增日期、延长时长或推迟到下次。"
+            "不能保证达标、代设提醒或声称学生已执行计划。"
+        ),
+        fallback=r"规划|改期|调整课表|补课|重排|制定.{0,6}(?:计划|安排)|学习计划|复习计划|时间表|安排.{0,6}(?:学习|复习)|怎么(?:学|复习)|如何(?:学|复习)|每天.{0,8}分钟|(?:调整|修改|重排).{0,8}(?:计划|时间|安排)|study plan",
+        memory="extract", check=schedule_issue,
+    ),
+    "language": Scenario(
+        "外语学习、翻译、纠错或角色对话",
+        (
+            "区分学生练习的语言和解释时使用的语言，遵守其水平、场景及语体。根据学生实际要求选择活动。"
+            "情境对话只扮演自己的角色，说完当前一句或一轮就停，给学生独立表达的机会。不要代写下一轮。"
+            "纠错时保留所引原句，区分语法错误、自然度和地区或语体差异，指出改动位置和理由。"
+            "保留重音、连字符、大小写、省音符和约音现象。不能凭文字声称听见了学生的发音。"
+            "纯目标语要求优先，禁止附加中文说明。若学生只求提示，不替学生写出改正后的整句。"
+        ),
+        fallback=r"法语|法文|français|口语|外语|翻译|练习对话|角色扮演|单词|语法|变位",
+        memory="extract",
+    ),
+    "feedback": Scenario(
+        "核对作答或学生自行修正",
+        (
+            "核对学生实际写出的推理，指出成立的一步和最早出现分歧的依据。尊重学生自己的更正，"
+            "把未表达的推理留作待核实内容。按要求给予反馈、最少提示或直接解答。不能从表态推断已经掌握。"
+        ),
+        fallback=r"我改正|我更正|帮我批改|我答得|我的答案|我这样.{0,5}对吗|请核对|哪里错了",
+        memory="summary", use_feedback=True,
+    ),
+    "review": Scenario(
+        "练习、复习或独立自测",
+        (
+            "根据学生要求组织回忆、辨析或迁移练习。检验尚未解决的关系，改变情境或推理方向。"
+            "先让学生独立作答。要求只出题或暂不公布答案时，不给答案、提示、评分或暗示。"
+        ),
+        memory="summary", fallback=r"自测|复习|考考我|迁移题|练习题|出.{0,4}道题|只要题干",
+    ),
+    "clarify": Scenario(
+        "缺少必要题干或指代不明",
+        (
+            "先检查本轮及可用材料是否足以判断。若缺关键条件，具体指出缺口，询问一个最有辨别力的问题。"
+            "若要求不要提问，说明各可能条件对应的结论范围。不得编造原题。"
+        ),
+        memory="summary", fallback=r"^(?:这|那)(?:个|道题|一步)(?:呢|怎么做|为什么|对吗|什么意思)[？?。]?$",
+    ),
+    "explain": Scenario(
+        "解释概念、求解和其他直接回答",
+        (
+            "直接回应学生真正要理解或解决的问题。先弄清关键条件，再按需要讲解、举例或引导。"
+        ),
+        memory="summary", use_feedback=True, single_step=False,
+    ),
+})
+INTENT_GUIDE = (
+    "顶层 JSON 必须包含 learning_intent 字段。按学生当前目的选择一项，"
+    "不要按学科默认。外语学习计划属于 plan，只有倾诉需求时选 support。"
+    + "。".join(f"{key} {scene.purpose}" for key, scene in SCENARIOS.items()) + "。"
+)
+PLANNING_SCHEMA = (
+    "你是教学规划专家。本次只规划当前一轮可完成的一步。根据 student_request 判断本轮意图。"
+    "历史、学习摘要和诊断均是辅助材料。不要把调整计划当成回答知识题。"
+    + INTENT_GUIDE +
+    "仅输出 JSON。steps 恰好含一个元素。topic 不超过 50 字，duration_min 是本轮教学时间，取 1 到 10 之间的整数。"
+    '{"learning_intent":"' + "|".join(SCENARIOS) + '","steps":[{"step_id":1,"topic":"本轮具体目标",'
+    '"type":"present|question|guide|practice|feedback","bloom":"remember|understand|apply|analyze|evaluate|create","duration_min":1}]}'
 )
 
 
-def choose(candidate, question, subject):
-    if isinstance(candidate, str) and candidate in POLICIES:
+def choose(candidate, question, subject, *, method=False):
+    if isinstance(candidate, str) and candidate in SCENARIOS:
         return candidate, "planner"
-    for key, pattern in _FALLBACKS:
-        if re.search(pattern, question, re.I):
-            return key, "fallback"
+    for key, scene in SCENARIOS.items():
+        if scene.fallback and re.search(scene.fallback, question, re.I):
+            return ("plan" if method and scene.memory != "off" else key), "fallback"
+    if method:
+        return "plan", "fallback"
     if subject in {"french", "english", "german", "japanese"}:
         return "language", "fallback"
     return "explain", "fallback"
+
+
+_NO_STORAGE = re.compile(
+    r"(?:不要|不用|别|请勿|禁止|无需|拒绝|不许|不再|不要再|不必|不想|不|不希望)(?:你|再|给我|帮我|把.{1,12})?"
+    r"(?:保存|存入|储存|存储|保留|记住|记录|记下|记入|写入|写进|留记录|留存|做笔记|记笔记)|"
+    r"(?:do not|don't|never)\s+(?:save|remember|store|record)|ne (?:mémorise|garde|conserve) pas|"
+    r"不要记|别记|不参考|忽略历史", re.I)
+
+
+def can_store(intent, question):
+    """Explicit refusal, pausing or listening never depend on a model classifying them correctly."""
+    scene = SCENARIOS.get(intent) if isinstance(intent, str) else None
+    return bool(scene and scene.memory != "off" and not _LISTEN.search(question)
+                and not re.search(SCENARIOS["pause"].fallback, question)
+                and not _NO_STORAGE.search(question))
 
 
 def resolve_subject(question, prior):
