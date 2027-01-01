@@ -19,6 +19,24 @@ _SAMPLING = re.compile(r"抽取|抽样|抽球|抽出|红球|白球|蓝球|取球
 _COMPARE = re.compile(r"另举|举例|变式|反例|反事实|拓展|扩展|其他情况|改变.*条件|对比.*抽样|两种抽样|改为|如果不|假如不")
 
 
+def _unbalanced_math(text):
+    """Count unescaped delimiters. TeX row breaks such as \\[3pt] are not display math."""
+    stack = []
+    for token in re.findall(r"\\\\|\\[$()\[\]]|\$", text):
+        if token in (r"\\", r"\$"):
+            continue
+        if token in (r"\[", r"\("):
+            stack.append(token)
+        elif token == "$":
+            if stack and stack[-1] == "$":
+                stack.pop()
+            else:
+                stack.append(token)
+        elif not stack or stack.pop() != {r"\]": r"\[", r"\)": r"\("}[token]:
+            return True
+    return bool(stack)
+
+
 def _one_example(question):
     """A single illustration in an explanation, not one per item or a practice request."""
     if re.search(r"各|分别|另举|再举|对比|比较|提问|问我|考我|练习|出题|给我.{0,4}题|不要用|不用|不止|不只", question):
@@ -136,10 +154,22 @@ def respond(model, prompt, question):
         action = MOVES[move]
         rules.append(f"{action.guidance} 含标点尽量控制在{action.budget * 2 // 3}字，至多{action.budget}字符。")
     optics = "knowledge_base.py#physics.optics.single_slit.definition" in getattr(prompt, "reference_locators", ())
+    transform = "knowledge_base.py#math.probability.density_transform.definition" in getattr(prompt, "reference_locators", ())
+    if transform:
+        rules.append("区分自变量分支和因变量的分段点。先核对每支有效范围，不能把未展示的计算当作已验证。"
+                     "若学生说两侧接不上，先澄清密度可以跳跃，有密度的分布函数连续；不要暗示密度必须连续。"
+                     "已订正的步骤无需重做。请求完整推导时从事件的原像与取值范围的交集出发分段推导，最后检查区间端点。")
     if optics:
         rules.append("依据光学条目核实几何关系。未提供原图，不能凭字母、线条颜色断言所指。"
                      "给出最可能的辅助线解释时说明前提。区分观察屏、垂直于出射方向的参考线和沿光线量取的路程差。"
                      "若要求跟画，先给出垂足的位置和画法。投影对象是缝宽，绝不能把垂线段当成光程差。")
+    diagram = optics and re.search(r"[A-Z]{2,3}|[红蓝绿黑黄紫]色?线|涂[红蓝绿]|虚线", question)
+    if diagram:
+        rules.append("没有看到原图，学生可能混淆参考线与光线。必须从条件或澄清问题开始。"
+                     "优先解释作垂线的情形，明确用‘如果’引出假设，不能认定某种颜色或字母就代表光线。"
+                     "两条出射光线已经画好时，不再补画平行光线。连接这两条光线的参考线要同时垂直于它们。"
+                     "从缝端出发，向另一条射线作垂线并标垂足。如果出射方向向右上方，从上端作垂线时应指向右下方。"
+                     "此前教师关于线条身份的推测不能作为依据。")
     system = prompt.system + '\n' + '\n'.join(rules)
     # A student requesting a probe should not have to defeat a full-lesson prompt.
     # Omit demonstrations and any numeric solution from retry instructions.
@@ -170,9 +200,18 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
-        scope_error = check_move(move, answer)
+        scope_error = check_move(move, answer, question)
         if scope_error:
             errors.append(scope_error)
+        if transform and move=="hint" and re.search("接不上|不连续|跳跃|断开",question):
+            if not re.search(r"密度.{0,12}(?:跳跃|连续|跳变|接上|间断|断开)",answer):
+                errors.append("先回应学生关于密度能否间断的疑问，不要重复检查积分。")
+        if diagram:
+            visible = re.sub(r"[*_ ]", "", answer)
+            if not re.search(r"若|如果|假如|假设|要是|倘若|是不是|指的是|[？?]", visible[:45]):
+                errors.append("用条件句或澄清问题开头，说明线的用途尚未确定。")
+            if re.search(r"(?:辅助线|垂线|参考线|红线|蓝线|它)(?:应当|应该|应|要|是|必须)?与.{0,9}光线平行|辅助线.{0,12}沿出射方向", visible):
+                errors.append("不要假定学生指的是一条出射光线。先确认其是否指垂直于两条光线的参考线。")
         if optics and re.search(r"(?:垂线段?|参考线|垂直线段)(?:本身|的长度)?(?:就是|等于|表示|是)光程差|垂线段?在光线方向上的投影", answer.replace("*", "")):
             errors.append("重新核对垂直方向投影为零这一事实，沿传播方向投影的是缝宽。")
         if single and re.search(r"第二个例子|再举一|再看另一个|另一个例子|再举个例子|自己试一试|[?？]\s*$", answer):
@@ -205,7 +244,7 @@ def respond(model, prompt, question):
             errors.append("请以完整陈述句结束，不得反问或布置问题。")
         if sentences and not partial and sentence_count(answer) != sentences:
             errors.append(f"严格遵守{sentences}句话的限制。")
-        if answer.count("$") % 2 or answer.count(r"\[") != answer.count(r"\]") or answer.count(r"\(") != answer.count(r"\)"):
+        if _unbalanced_math(answer):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")

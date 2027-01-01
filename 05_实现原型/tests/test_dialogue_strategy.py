@@ -82,3 +82,38 @@ def test_live_receipt_tracks_move_and_matched_notes_only(edge):
     assert post("数学里什么叫概率？")["scaffold"]=="hint"
     assert not post("请完整推导概率公式。")["scaffold"]
 
+
+def test_scoped_edit_detects_an_unannounced_second_change():
+    question = "Je veux une pomme verte. 这会不会太生硬了？"
+    draft = "Je voudrais une pomme verte."
+    short = "别人能理解你的意思。把 Je veux 换成 Je voudrais，语气会更委婉。"
+    prompt = SimpleNamespace(system="课堂",user="{}",trace={"layers":[],"scaffold":"one_change"})
+    assert respond(Replies(draft,short),prompt,question)==short
+    from services.dialogue_strategy import check_move
+    assert check_move("one_change","Je voudrais un pain au chocolat.","Je veux une pain au chocolat.")
+    assert check_move("hint","求导没错，看看别的。","我检查求导没发现问题。")
+
+
+def test_diagram_ambiguity_and_correction():
+    prompt=SimpleNamespace(system="课堂",user="{}", trace={"layers":[],"scaffold":"sketch"},
+                           reference_locators=("knowledge_base.py#physics.optics.single_slit.definition",))
+    good="如果红线是用来比较路程的辅助线，就从上端向另一条出射光线作垂线。"
+    assert respond(Replies("红线平行于光线。",good),prompt,"红线怎么画？")==good
+
+
+def test_density_delimiters_and_feedback():
+    from services.tutorial_response import _unbalanced_math
+    display=r"\[ f(y)=\begin{cases}1&0<y<1\\[4pt]0&\text{其他}\end{cases} \]"
+    assert not _unbalanced_math(display)
+    assert not _unbalanced_math(r"行内 \(a\) 或 $b$，价格 \$5。")
+    assert _unbalanced_math(r"缺了 \[")
+    assert _unbalanced_math(r"\(a\]")
+    question="随机变量变换里，两支反函数求密度，我求导有错吗？"
+    locator="knowledge_base.py#math.probability.density_transform.definition"
+    assert retrieve(None,"math",question)[0]["locator"]==locator
+    prompt=SimpleNamespace(system="课堂",user="{}",trace={"layers":[],"scaffold":"hint"},
+                           reference_locators=(locator,))
+    good="密度可以有跳跃，想想这会不会让积分得到的分布函数也发生跳跃。"
+    assert respond(Replies("再检查一下分支。",good),prompt,"接不上，算错了吗？")==good
+    prompt.trace={"layers":[]}
+    assert respond(Replies(display),prompt,"直接完整推导。")==display

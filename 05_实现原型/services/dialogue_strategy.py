@@ -11,11 +11,11 @@ class Move:
 
 MOVES = {
     "hint": Move(
-        "只给一个能让学生继续独立推导的短提示。学生已经提出判断时，先直接判断该步是否合理，再提示一个核对方向。"
+        "只给一个能让学生继续独立推导的短提示。优先回应学生正在怀疑的那一步。未看到计算过程，不能断言其计算正确。一次只提示一个检查方向。"
         "若学生已订正，不再讲整道题。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
     "one_change": Move(
         "先具体肯定一处已经有效的表达，只处理学生最在意的一点。若担心语气，先谈语气，只给可替换的短语，"
-        "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。让学生自己重说，不代写未要求的完整句子，不追加考题。", 145),
+        "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。只给局部替换前后的短语，不展示改好的整句，不顺带修改别的词。由学生重说，不追加考题。", 145),
     "sketch": Move(
         "先回应学生困惑，再用一句可跟画的指引或可在图上检查的关系帮学生定位。说明从哪里出发、朝哪个方向或与谁对齐。"
         "每次只推进一个关系，随后停下。不揣测学生想法，不展示整段推导。", 155),
@@ -55,13 +55,35 @@ def select(learner, subject, intent, request, prefs):
     return ""
 
 
-def check_move(key, answer):
+_PHRASE = re.compile(r"[A-Za-zÀ-ɏ]+(?:[ '’,-]+[A-Za-zÀ-ɏ]+){3,}")
+
+
+def _rewrote_sentence(question, answer):
+    """Detect a long near-copy in a student-led drill; allow exact quotes and short replacements."""
+    def words(text):
+        return re.findall("[a-zà-ɏ]+", text.lower())
+    for source in _PHRASE.findall(question):
+        before = words(source)
+        for result in _PHRASE.findall(answer):
+            after = words(result)
+            if (before != after and len(after) >= len(before)-1
+                    and len(set(before) & set(after)) >= max(3, len(set(before)) // 2)):
+                return True
+    return False
+
+
+def check_move(key, answer, question=""):
     if key not in MOVES:
         return ""
     if len(answer) > MOVES[key].budget:
         return "只处理一步，删除延伸内容并缩短。"
     if key == "hint" and re.search(r"最终答案|完整解答|最后得到|答案为|解得|所以结果|\\begin\{cases\}", answer):
         return "仅指明需要检查的关系，把解题过程和结果留给学生。"
+    if key == "hint" and re.search(r"(?:检查|核对).{0,10}(?:没|未)发现", question) and re.search(
+            r"(?:计算|求导|运算|推导)(?:确实|本身)?(?:没错|正确|是对的|没有问题)", answer):
+        return "尚未看到学生的计算细节，不能确认无误。仅给一个检查方向。"
+    if key == "one_change" and _rewrote_sentence(question, answer):
+        return "不要给出完整的新句子。只展示一个需要替换的短语，学生会自己重说。"
     if key == "one_change" and re.search(r"另外|除此之外|第二处|还有一处|顺便|还有一个错误|完整句子是", answer):
         return "只保留最切合本轮疑问的一处修改。"
     return ""

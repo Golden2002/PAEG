@@ -36,6 +36,7 @@ _NAMES = {
     "math.calculus.derivative": ("导数", "函数导数", "瞬时变化率"),
     "math.calculus.limit": ("极限", "函数极限", "数列极限"),
     "math.geometry.triangle": ("三角形", "三角形基础"),
+    "math.probability.density_transform": ("随机变量变换的密度", "随机变量的变换密度"),
     "math.probability.bayes": ("贝叶斯定理", "贝叶斯公式"),
     "math.linear_algebra.vector": ("向量",),
     "physics.optics.single_slit": ("单缝夫琅禾费衍射", "单缝衍射", "单缝的衍射"),
@@ -200,6 +201,9 @@ def _math_focus(question):
         if re.search("朴素贝叶斯|贝叶斯网络|贝叶斯优化|贝叶斯博弈", question):
             return ""
         return "贝叶斯定理"
+    if ("密度" in question and re.search("随机变量变换|反函数|变量变换|分支|单调分段", question)
+            and not conditional):
+        return "随机变量变换的密度"
     if derivative:
         return "导数"
     if conditional:
@@ -287,6 +291,14 @@ def retrieve(learner, subject, concept) -> list[dict]:
     if not topic or (subject != "french" and not re.search("[一-龥]", topic)):
         return []
     topic = _focus(subject, topic)
+    if (not topic and subject == "math" and getattr(learner, "_live_classroom", False)
+            and re.search(r"分界点|两支|左支|右支|分布函数.{0,5}密度", concept)
+            and not re.search(r"换题|另一道|新问题", concept)
+            and not _REQUEST_CONTROL.search(_norm(concept))):
+        from services.learner_memory import study_notes
+        previous = (*getattr(learner, "_recent_questions", ()), *study_notes(learner))
+        if any(re.search("反函数|随机变量变换|两支|左支|右支", q) and "密度" in q for q in previous):
+            topic = "随机变量变换的密度"
     if (not topic and subject == "physics" and getattr(learner, "_live_classroom", False)
             and re.search(r"光线|垂线|参考面|光程差|直角|垂直|缝宽|衍射角", concept)
             and not re.search(r"换题|另一道|双缝|多缝|薄膜|折射|光栅|新问题|干涉仪", concept)

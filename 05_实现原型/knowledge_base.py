@@ -276,6 +276,17 @@ class KnowledgeBase:
             "common_misconceptions": ["以为导数只是公式", "混淆变化率与总量"],
             "worldview_fit": {1: 0.05, 2: 0.70, 3: 0.10, 4: 0.15},
         }
+        s["math.probability.density_transform"] = {
+            "id": "math.probability.density_transform", "subject": "math",
+            "topic": "probability", "concept": "density_transform", "level": "undergraduate",
+            "difficulty": 6, "prerequisites": [],
+            "definition": "随机变量变换的密度：设 X 有密度，变换在各段严格单调可微，各反函数在对应开区间上连续可微。"
+            "先限制各支的原像必须落在 X 的取值范围内，再把有效各支的原密度与反函数导数绝对值的乘积相加。"
+            "原变量的单调区间分界与新变量的密度分界未必相同。有效支数改变时密度可以跳跃，密度在有限个点的取值不影响积分。"
+            "有密度的随机变量的分布函数连续。",
+            "intuition": "先标记原变量的边界，再分别画出每一支的像。",
+            "common_misconceptions": ["认为密度在每个分界点都必须连续。"],
+        }
         s["math.probability.bayes"] = {
             "id": "math.probability.bayes", "subject": "math", "topic": "probability",
             "concept": "bayes", "level": "undergraduate", "difficulty": 7,

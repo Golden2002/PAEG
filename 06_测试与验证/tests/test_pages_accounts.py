@@ -89,7 +89,7 @@ class PagesAccounts(unittest.TestCase):
                     head, _, body = markup.partition("<body")
                     paths = re.findall(r'(?:src|href)="(/?assets/[A-Za-z0-9_./-]+)"',
                                        head + body.partition("<script")[0])
-                    for path in set(paths + ["trial.js", "courses.json"]):
+                    for path in set(paths + (["online.js"] if "/online.js" in head else ["trial.js", "courses.json"])):
                         if ".." not in path:
                             target = ORIGIN + "/" + path.lstrip("/")
                             self.public[target] = self.pool.submit(self.static_asset, target)
@@ -148,7 +148,11 @@ class PagesAccounts(unittest.TestCase):
 
     def save(self):
         p = self.page
-        self.phase = "保存注册问卷"
+        self.phase = "主动打开并保存选填问卷"
+        if p.evaluate("Boolean(window.PAEG_EDGE)"):
+            self.assertFalse(p.locator("#questionnaire-modal").is_visible())
+            p.click("#profile-entry")
+            p.click("#questionnaire-status-btn")
         p.wait_for_selector("#questionnaire-modal")
         for field, choice in CHOICES:
             p.locator(f'#questionnaire-form label:has(input[name="{field}"][value="{choice}"])').click()
