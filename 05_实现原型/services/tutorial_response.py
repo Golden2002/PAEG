@@ -10,6 +10,25 @@ _LIMIT = re.compile(r"(?:不超过|控制在|最多|限于?|少于|至多|不多
 _HINT = re.compile(r"[。！!：:\n=＝]|[0-9]\s*/\s*[0-9]|\\(?:frac|dfrac)|答案是|结果是|所以|因此|解得|算出是|正确答案")
 _NOT_PLAIN = re.compile(r"(?m)^\s*\||\|.+\||```|!\[|→.*→")
 
+# Structural checks trigger a new model draft, never canned answers.
+_PRESUPPOSITION = re.compile(r"为什么|为何|何以|既然|难道|是不是因为|怎么会|岂不是")
+_WITHOUT = re.compile(r"不再?放回|无放回|非放回|不予放回")
+_WITH = re.compile(r"有放回|放回式|放回抽|放回取|放回(?=.{0,14}(?:再抽|再取|下一抽|下次抽))")
+_SAMPLING = re.compile(r"抽取|抽样|抽球|抽出|红球|白球|蓝球|取球|似然|后验|独立性|贝叶斯|概率|摸球")
+_COMPARE = re.compile(r"另举|举例|变式|反例|反事实|拓展|扩展|其他情况|改变.*条件|对比.*抽样|两种抽样|改为|如果不|假如不")
+
+
+def _uses_replacement(question):
+    return _WITH.search(question) or ("放回" in question and _SAMPLING.search(question))
+
+
+def _new_sampling_condition(question, answer):
+    """Flag an unrequested switch of sampling protocol, not a change of event order."""
+    if _COMPARE.search(question) or _WITHOUT.search(question) or not _uses_replacement(question):
+        return False
+    return bool(_WITHOUT.search(answer))
+
+
 def limit(question):
     matches = list(_LIMIT.finditer(question))
     return min(4000, int(next(filter(None,matches[-1].groups())))) if matches else None
@@ -48,7 +67,9 @@ def respond(model, prompt, question):
     if sentences and not partial:
         rules.append(f"只写{sentences}句完整的话，每句用句号结束，不加标题或收尾。")
     if question.count("？")+question.count("?")>=2 or re.search(r"分别|调换顺序|并给出|逐项|依次|各问",question):
-        rules.append("逐项清点本轮要求并逐一回答，先给各问结论再推导，不遗漏改变条件、调换顺序或独立性等追问。禁止用不相关的拓展代替本轮所问。")
+        rules.append("逐项清点本轮要求并逐一回答，先给各问结论再推导，不遗漏改变条件、调换顺序或独立性等追问。核对最后一句，删除没有被要求的假设、反例和附注。")
+    if _uses_replacement(question) or (_WITHOUT.search(question) and _SAMPLING.search(question)):
+        rules.append("严格区分抽样方式、是否独立和顺序可交换性。逐步检查每一步的条件和分母，不能由不独立推出顺序不可交换。保持题设指定的抽样方案，只改变学生明确要求改变的条件。")
     if first_part:
         rules.append(f"按顺序完整作答。仅开头的确认限{sentences}句。然后另起一段，依次回答其余各问，给出必要推导，不能只回答第一问。")
     elif partial:
@@ -70,7 +91,7 @@ def respond(model, prompt, question):
     # Omit demonstrations and any numeric solution from retry instructions.
     if ask:
         system += ("\n最终输出只能是一句自然的中文问话。用文字代替具体数值或符号，"
-                   "聚焦题设中的对象、比较关系或下一步理由。不要重复等式，不要替对方计算。")
+                   "聚焦题设中的对象、比较关系或下一步理由。不要重复等式，不要替对方计算。用什么、哪些、如何等中性措辞邀请学生陈述依据。先自查问句是否暗含未经证实的前提，不用为什么、既然等预设结论的问法。")
     for attempt in range(2):
         from llm_api import ModelOutputError
         try:
@@ -88,6 +109,10 @@ def respond(model, prompt, question):
         if ask and (len(answer)>120 or _HINT.search(answer)
                     or not re.fullmatch(r"[^?？]+[?？]", answer)):
             errors.append("只问一个短问题，不含答案、等式、复述或旁白。")
+        if ask and _PRESUPPOSITION.search(answer):
+            errors.append("提问不要暗示判断成立或不成立。请学生自己找出应比较的量或需要的证据。")
+        if not stem and _new_sampling_condition(question, answer):
+            errors.append("本轮没有要求比较其他抽样方式，请删除自行增加的情形，核对原条件下的推导。")
         if first_part and len(re.findall(r"[。？！]+",answer)) <= sentences:
             errors.append("刚才仅完成第一问，请继续回答后续问题。")
         if max_chars and len(answer)>max_chars:

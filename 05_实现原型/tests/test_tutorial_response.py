@@ -86,3 +86,19 @@ def test_truncated_response_does_not_block_other_learners(monkeypatch):
         assert adapter.chat('classroom',[{'role':'user','content':'two'}])=='ok'
     finally:
         receipts.reset(token)
+
+
+def test_probe_does_not_presuppose_the_mistake_is_true():
+    ask = "先验能省略吗？请只问一个问题，不给答案。"
+    neutral = "为了比较两条路径的机会，需要考虑哪些信息？"
+    assert answer(ask, "为什么先验不需要参与比较？", neutral) == neutral
+    assert answer("解释为什么要加权。", "为何要加权，取决于抽取方式。") == "为何要加权，取决于抽取方式。"
+
+
+def test_sampling_order_does_not_request_a_new_sampling_protocol():
+    q = "固定同一只盒子，放回再取。调换顺序呢？"
+    result = "两种顺序的概率相同。"
+    assert answer(q, result+"如果不放回，交换顺序会影响结果。", result) == result
+    both = "均匀抽取时，放回和不放回的两种方案各自都可交换。"
+    assert answer(q+"也与不放回的方案比较。", both) == both
+    assert answer("不放回再取，概率如何变化？", "不放回时，第二次的分母减一。") == "不放回时，第二次的分母减一。"
