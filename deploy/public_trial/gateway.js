@@ -47,6 +47,22 @@ function recallNotes(rows, selected, question) {
   return recent.concat(older.slice(0,1)).reverse().map(x=>x.row);
 }
 
+// Last check before storage, shared by synchronous and streamed replies.
+// Use the current message only for classification. Never copy raw chat to D1.
+function reviewSummary(question, text) {
+  const value=text.trim();
+  // A change of delivery style is not a new problem, finding or correction.
+  if (/^(?:题设|学生请求)[：:]\s*(?:要求|请求|请|希望|需要)(?:从|完整|详细|直接|讲解|解释|简要|只用)/u.test(value)
+      && !/(?:学生判断|本人尝试|本人改写|更正|原句|修正)[：:]|[0-9=]/u.test(value)) return '';
+  // A single tentative question must not certify the proposition it asks about.
+  const line=question.trim().replace(/[。？?！!]+$/u,'');
+  if (!/[。？！?!；;\n]/u.test(line) && /是不是|是否|会不会|能不能|对吗|对不对|难道/u.test(line)
+      && /^题设[：:]/u.test(value)) {
+    return value.replace(/^题设[：:]/u,'待确认的问题：').replace(/学生判断[：:]/gu,'学生提问：');
+  }
+  return value;
+}
+
 async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,tag}) {
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
@@ -160,9 +176,11 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   }
   const save=async note=>{
     if (!active || !plain(note?.text,180)||!note.text.trim()||!/^[a-z_]{2,50}$/.test(note.subject)) return false;
+    const reviewed=reviewSummary(data.concept,note.text);
+    if (!reviewed || !plain(reviewed,180)) return false;
     const writes=await db.batch([
       stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,? FROM study_consent WHERE uid=? AND generation=? AND EXISTS (SELECT 1 FROM sessions WHERE tag=? AND uid=? AND expires>?)',
-        note.subject,note.text,now,user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)),
+        note.subject,reviewed,now,user.uid,active.generation,session,user.uid,Math.floor(Date.now()/1000)),
       stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid)]);
     return writes[0].meta.changes===1;
   };

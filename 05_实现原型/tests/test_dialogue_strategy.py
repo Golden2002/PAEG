@@ -117,3 +117,33 @@ def test_density_delimiters_and_feedback():
     assert respond(Replies("再检查一下分支。",good),prompt,"接不上，算错了吗？")==good
     prompt.trace={"layers":[]}
     assert respond(Replies(display),prompt,"直接完整推导。")==display
+
+
+@pytest.mark.parametrize("profile", [False, True])
+@pytest.mark.parametrize("remember", [False, True])
+def test_same_question_profile_memory_factorial(profile, remember):
+    import json
+    from services.live_classroom import profile_for
+    from services import prompt_layers as layers
+    # Same request, no chat history. Only the independent input factors differ.
+    q = "上次概率题的密度接不上，是我算错了吗？"
+    note = "题设：随机变量变换，X 在 [0,3] 上均匀分布。学生已经按两支反函数求密度。"
+    desc = "我想自己推导，只给一个简短提示。" if profile else ""
+    learner = profile_for({"learner_id":"web_replay","_profile":{
+        "remember":remember,"description":desc,"notes":[note]}})
+    ctx = layers.Context(student=q, memory=layers.memory_for(learner,"math",q),
+                         intent="explain", retrieval="")
+    token = layers.active_context.set(lambda:ctx)
+    try:
+        prompt = layers.compose("presenter",learner=learner,subject="math",concept=q,
+                                base="课堂",model=None)
+    finally:
+        layers.active_context.reset(token)
+    assert json.loads(prompt.user)["student_request"] == q
+    assert (prompt.trace.get("scaffold") == "hint") == profile
+    assert prompt.trace["profile_supplied"] == profile
+    assert (note in prompt.user) == remember
+    assert (prompt.trace.get("note_count",0) == 1) == remember
+    assert note not in prompt.system
+    assert not desc or desc not in prompt.system
+    assert "[0,3]" not in json.dumps(prompt.trace)

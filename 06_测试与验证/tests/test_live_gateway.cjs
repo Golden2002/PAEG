@@ -176,3 +176,40 @@ test('a matching old problem survives newer notes without expanding the consent 
   assert.deepEqual(Array.from(ctx.recallNotes(rows,'physics','反函数'),x=>x.subject),['physics']);
   assert.equal(rows.length,5);
 });
+test('questions are not certified as givens and style-only requests do not replace evidence',()=>{
+  const q='哦，红线是不是得跟那两条成直角呀？';
+  const draft='题设：红线与两条线成直角。学生判断：提问红线是否需与那两条线成直角。';
+  const written=ctx.reviewSummary(q,draft);
+  assert.match(written,/^待确认的问题：/);
+  assert.doesNotMatch(written,/题设：|学生判断：|哦，/);
+  assert.equal(ctx.reviewSummary('直接把这道题完整推导一遍。','题设：要求从分布函数完整推导到密度。待核实：分界处处理依据'),'');
+  const problem='题设：X 在 [0,3] 均匀分布。学生判断：积分大于 1。';
+  assert.equal(ctx.reviewSummary('先给条件。是不是这样？',problem),problem);
+  assert.equal(ctx.reviewSummary('能不能改为 un？','本人尝试：把 une 换成 un'),'本人尝试：把 une 换成 un');
+});
+test('both transports review proposals before inserting them into a consented account',async()=>{
+  for(const path of ['/api/teach','/api/teach/stream']) {
+    let saved;
+    const note={subject:'physics',text:'题设：两条线成直角。'};
+    ctx.fetch=async()=>path.endsWith('stream') ?
+      new Response(line('study_note',note)+line('done',{status:'completed',memory_saved:false}),
+                   {headers:{'Content-Type':'text/event-stream'}}) :
+      Response.json({status:'completed',memory_saved:false,_study_note:note});
+    const r=await ctx.liveRequest({
+      path,method:'POST',user:{uid:'x',answers:'{}'},data:{concept:'这两条线是不是成直角？'},
+      req:new Request('https://site.invalid'+path),session:'s',now:123,
+      env:{PAEG_GATEWAY_KEY:'test'},tag:async()=> 'e'.repeat(48),
+      stmt(sql,...args){return {sql,args,first:async()=>sql.includes('consent')?{generation:'v'}:{hits:1},all:async()=>({results:[]})}},
+      db:{batch:async stmts=>{
+        if(stmts[0].sql.includes('INSERT INTO study_notes')){
+          saved=stmts[0].args[1];return [{meta:{changes:1}}];
+        }
+        return [{results:[{hits:1}]},{results:[{hits:1}]}];
+      }}
+    });
+    const body=await r.text();
+    assert.match(body,/"memory_saved":true/);
+    assert.doesNotMatch(body,/题设|待确认的问题/);
+    assert.equal(saved,'待确认的问题：两条线成直角。');
+  }
+});
