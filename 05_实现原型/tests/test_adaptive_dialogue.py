@@ -137,3 +137,9 @@ def test_quoted_language_labels_do_not_consume_comment_budget():
     assert chinese_comment_count("原句：Il mange.\n判断：时态正确。主语也正确。") == 2
     assert chinese_comment_count("原句：Je parle.\n正确的说法：Je parle.") == 0
     assert answer(request_text, reply+"你能再写一句吗？", reply) == reply
+
+def test_reference_to_earlier_attempt_is_not_a_new_original():
+    text = "请还原我上次写的那句外语，检查我改成的 Elle est arrivée. 对不对。"
+    model = Replies(json.dumps({"原句":"我上次写的那句外语", "更正":"Elle est arrivée."}))
+    note = study_note(model, text, "", "french", "language")
+    assert note == "本人改写：Elle est arrivée."
