@@ -74,3 +74,47 @@ def test_nearest_rank_and_whole_attempt_window(monkeypatch):
         run.finish("completed")
     assert journal.summary()["channels"]["sync"]["p95_ms"] == 19
     assert [len(rows) for rows in journal.replay(3).values()] == [2, 2, 2]
+
+
+def test_two_learners_alternate_without_sharing_receipts_or_locks(monkeypatch):
+    from infra import runtime
+    from services import live_classroom as classroom
+    from services.turn_runtime import receipts
+
+    first, second = "synthetic-alice", "synthetic-bob"
+    monkeypatch.setattr(runtime, "get_paeg", lambda: object())
+    # Deliberately alternate in one thread, where a ContextVar left set during
+    # yield would make the other student inherit a private receipt.
+    def exercise(core, data):
+        token_count = 13 if data["learner_id"] == first else 29
+        trace = journal.Journal("live_stream")
+        assert receipts.get() == []
+        receipts.get().append({"model":"fixture", "tokens":token_count})
+        trace.record({"stage":"planner","status":"success"}, 1)
+        try:
+            yield "plan", {"status":"processing"}
+            assert [r["tokens"] for r in receipts.get()] == [token_count]
+            trace.finish("completed")
+            yield "done", {"status":"completed"}
+        finally:
+            trace.finish("cancelled")
+    monkeypatch.setattr(classroom, "events", exercise)
+    def start(uid):
+        return classroom.stream({"learner_id":uid})
+    a, b = start(first), start(second)
+    outer = receipts.set([{"model":"outer", "tokens":90}])
+    try:
+        assert "plan" in next(a) and "plan" in next(b)
+        assert "failed" in next(start(first))
+        a.close()
+        assert "completed" in list(b)[-1]
+        assert "completed" in list(start(first))[-1]
+        assert receipts.get() == [{"model":"outer","tokens":90}]
+        assert not {first,second} & classroom._busy
+        metric = journal.summary()["channels"]["live_stream"]
+        assert metric["observed_tokens"] == 55 and metric["observed_calls"] == 3
+        assert metric["outcomes"] == {"completed":2, "cancelled":1}
+    finally:
+        a.close()
+        b.close()
+        receipts.reset(outer)

@@ -36,6 +36,18 @@ class TestLearningScenarios(unittest.TestCase):
             with self.assertRaises(RuntimeError):
                 qa.decode(bad)
 
+    def test_degraded_feedback_cannot_be_mistaken_for_success(self):
+        text, receipt = qa.decode(stream(teaching_stages=qa.STAGES[:3], warnings=["evaluator"]))
+        self.assertTrue(qa.observations("F4", text, receipt, []))
+        with self.assertRaises(RuntimeError):
+            qa.decode(stream(teaching_stages=qa.STAGES[:3], warnings=["sources"]))
+
+    def test_failure_classification(self):
+        with self.assertRaises(qa.RejectedAnswer):
+            qa.decode(stream(status="failed", error="未能按本轮要求生成完整回答，请简化问题或调整限制。"))
+        with self.assertRaisesRegex(RuntimeError, "限流"):
+            qa.decode(stream(status="failed", error="模型请求较多，请稍后再试。"))
+
     def test_correction_and_control_language(self):
         original = "Je suis dix-sept ans."
         fact = {"memory_saved": True}
@@ -46,6 +58,16 @@ class TestLearningScenarios(unittest.TestCase):
         self.assertFalse(qa.observations("F3", "Que désirez-vous ?", {}, []))
         self.assertTrue(qa.observations("F3", "Que désirez-vous ? 你想要什么？", {}, []))
         self.assertTrue(qa.observations("P3", "收到。我愿意听。", {"subject_detected": "history"}, []))
+
+    def test_correct_duration_does_not_mask_wrong_intent_or_wrong_summary(self):
+        receipt = dict(memory_saved=True, memory_used=True, learning_intent="clarify")
+        answer = "周二20分钟，周六30分钟，合计50分钟。"
+        bad = [{"note":"题设：第二周取消周四。"}]
+        self.assertEqual(len(qa.observations("P2", answer, receipt, bad)), 2)
+        receipt["learning_intent"] = "plan"
+        self.assertEqual(len(qa.observations("P2", answer, receipt, bad)), 1)
+        valid = [{"note":"限制：第二周周四取消，不补课。"}]
+        self.assertFalse(qa.observations("P2", answer, receipt, valid))
 
     def test_failure_still_deletes_and_does_not_retry_inference(self):
         room = qa.Classroom()
@@ -63,7 +85,7 @@ class TestLearningScenarios(unittest.TestCase):
 
         with patch.object(room, "call", simulate), patch.object(room, "login"), patch("builtins.print"):
             with self.assertRaisesRegex(RuntimeError, "429"):
-                room.run("F", False, False)
+                room.run("F", 3, False)
         self.assertEqual(calls.count(("POST", "teach/stream", 200)), 1)
         self.assertEqual(calls[-2:], [("DELETE", "profile/synthetic", 200), ("GET", "profile/synthetic", 403)])
 

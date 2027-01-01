@@ -1,8 +1,18 @@
 # PAEG · Émile Novis
 
-**v1.4.1 · 2027 年 1 月 1 日**　[在线体验](https://paeg-teaching-lab.pages.dev/) · [正式版本](https://github.com/Golden2002/PAEG/releases/tag/v1.4.1) · [魔搭创空间](https://www.modelscope.cn/studios/Golden2002/Emile_Novis) · [版本与验证](docs/公网课堂验收.md)
+**v1.5.0 · 2027 年 1 月 1 日**　[在线体验](https://paeg-teaching-lab.pages.dev/) · [正式版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.0) · [魔搭创空间](https://www.modelscope.cn/studios/Golden2002/Emile_Novis) · [版本与验证](docs/v1.5.0.md)
 
 PAEG 希望帮助学生自己说出一个有依据的解释，也帮助教师弄清学生卡在哪一步。比如，叶片白天向外释放氧气，是否说明它停止了细胞呼吸？先请学生说明传感器测到了什么，再比较两片净放氧量相同、耗氧量不同的叶片。学生能够独立解释第二组数据，才有了进一步评价的依据。
+
+[架构审查与决策](docs/教学智能体架构审查与决策.md)按项目需求对照开源实现，列出已处理的故障与仍需独立验证的能力。参见[多轮与跨会话测试](docs/多情境教学需求与盲测.md)。
+
+## 学习者可以先说清需要哪一种帮助
+
+在“学科教学”或“学习方法”中选择“语言练习”或“学习规划”，修改输入区里的文字后再发送。也可以直接提问。每轮课堂会辨认学习意图，区分原话、学生自己的修正与尚未证实的判断。展开“查看本轮依据”，可核对进入模型的知识条目与实际启用的语言检查。
+
+- **法语**　“我刚开始学法语。请你扮演书店店员，一次只说一句法语，等我回答。”
+- **规划**　“我每周二、四各有 20 分钟，周六有半小时。请安排两周口语练习，给出能独立检验的目标。”下次只改一项条件，检查计划是否保留其余条件。
+- **教师备课**　从某条回答选择“用于备课”，核对传递的内容。也可以打开[课堂备课室](https://paeg-teaching-lab.pages.dev/materials/)填写课题、学科和课时，选择“生成活动建议”。可选送目标和资料。先核对建议，再决定采用、撤回或导出。公开的[教师核对页](https://paeg-teaching-lab.pages.dev/review/)可独立作答并下载核对记录，不能签发课程批准。
 
 ## 从自己的问题开始
 
@@ -28,7 +38,7 @@ PAEG 希望帮助学生自己说出一个有依据的解释，也帮助教师弄
 ~~~bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -r 05_实现原型/requirements.txt
+python -m pip install -r 05_实现原型/requirements.txt -r 05_实现原型/requirements-credential.txt
 cd 05_实现原型
 PAEG_HOST=127.0.0.1 PAEG_LLM_PROVIDER=mock python server.py
 ~~~
@@ -47,6 +57,8 @@ PAEG_HOST=127.0.0.1 python server.py
 Docker 入口使用 Waitress 单进程。生产环境设置 `PAEG_ENV=production`、独立随机 `PAEG_SECRET_KEY`、HTTPS 及严格同源策略。容器没有稳定密钥时会为本次进程生成临时值，重启需重新登录。服务端检查点在进程内有效两小时。上线前还需审查访问权限、日志、数据保留、备份和模型费用。请勿直接用开发配置公开真实班级数据。
 
 ## 教学与工程设计
+
+- [多情境验收](docs/多情境教学需求与盲测.md)、[后端设计](docs/后端教学设计与验收.md)和[课堂交互](docs/课堂交互设计与验收.md)记录 v1.5.0 的分工、教学约束、真实对话和仍待解决的问题。
 
 - [需求复核和验收方案](docs/需求基线与验收方案.md)从学生、教师、家长和维护者的任务出发，区分明确目标、设计推论和待证事项。
 - [统一教学内核](docs/统一教学内核.md)给出同步、流式与声明式工作流的共同状态机、暂停、断流及恢复契约。[早期架构决策](docs/教学运行时决策.md)记录迁移依据。

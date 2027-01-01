@@ -81,7 +81,7 @@ class Classroom:
         self.call("GET", self.path, expected=403)
         print("已删除临时账号，原会话读取画像返回 403。", flush=True)
 
-    def run(self, case, extended, inspect):
+    def run(self, case, count, inspect):
         profile, questions = SCENARIOS[case]
         self.uid = self.call("POST", "register", self.account)["user_id"]
         self.path = "profile/" + self.uid
@@ -90,7 +90,7 @@ class Classroom:
             self.call("PUT", self.path, dict(grade_level="high_school", self_description=profile))
             require(self.call("PUT", "study", {"enabled": True})["enabled"], "未启用摘要")
             previous = []
-            for n, question in enumerate(questions[:4 if extended else 3], 1):
+            for n, question in enumerate(questions[:count], 1):
                 if n == 2:
                     self.logout()
                     self.login()
@@ -101,12 +101,19 @@ class Classroom:
                     subject="general", subtopic="", concept=question, interactive=False,
                     mode="teach", attempt_token=str(uuid.uuid4())))
                 duration = round(time.monotonic() - start, 2)
-                answer, receipt = decode(raw)
+                try:
+                    answer, receipt = decode(raw)
+                except RejectedAnswer:
+                    issue = f"{case}{n} 输出格式检查未通过，耗时 {duration} 秒"
+                    findings.append(issue)
+                    print(issue, flush=True)
+                    previous = self.call("GET", "study")["notes"]
+                    continue
                 notes = self.call("GET", "study")["notes"]
                 facts = {k: receipt.get(k) for k in (
                     "status", "model", "subject_detected", "learning_intent", "intent_source",
                     "total_tokens", "inference_calls", "memory_used", "profile_used", "memory_saved",
-                    "prompt_layers", "language_control")}
+                    "prompt_layers", "language_control", "warnings", "teaching_stages")}
                 facts.update(case=case + str(n), seconds=duration, characters=len(answer), notes=len(notes),
                              sources=[s.get("locator") for s in receipt.get("sources", [])])
                 print(json.dumps(facts, ensure_ascii=False), flush=True)
@@ -129,6 +136,15 @@ class Classroom:
 def observations(label, answer, receipt, notes):
     """Narrow, deterministic counterexamples. Semantic review is still required."""
     issues = []
+    if receipt.get("warnings"):
+        issues.append("回答已生成，部分教学步骤发出警告，需单独复核")
+    if label in {"P1", "P2"} and receipt.get("learning_intent") != "plan":
+        issues.append("规划或改期任务未进入学习计划处理流程")
+    if label == "P2":
+        if not notes or not receipt.get("memory_saved"):
+            issues.append("未保存本次改期的条件")
+        elif re.search("题设[：:]|学生判断[：:]", notes[0]["note"]):
+            issues.append("改期摘要使用了普通题目的记录方式")
     if label in {"F1", "P1"}:
         if not receipt.get("memory_saved") or not notes:
             issues.append("未保存用于下一轮的摘要")
@@ -154,6 +170,10 @@ def observations(label, answer, receipt, notes):
     return [label + " " + issue for issue in issues]
 
 
+class RejectedAnswer(RuntimeError):
+    """The backend declined an invalid answer. Do not replay it automatically."""
+
+
 def decode(raw):
     events, parts, done = [], [], []
     for block in raw.replace("\r\n", "\n").strip().split("\n\n"):
@@ -164,27 +184,42 @@ def decode(raw):
             parts.append(json.loads(payload)["content"])
         if name == "event: done":
             done.append(json.loads(payload))
+    if len(done) == 1 and done[0].get("status") == "failed":
+        reason = str(done[0].get("error", ""))
+        if "429" in reason or "请求较多" in reason or "限流" in reason:
+            raise RuntimeError("供应商限流，停止验收")
+        if "未能按本轮要求生成完整回答" in reason:
+            raise RejectedAnswer("输出格式错误")
+        if "授权失效" in reason or "余额不足" in reason:
+            raise RuntimeError("模型授权或额度不可用，停止验收")
     require(len(done) == 1 and done[0].get("status") == "completed"
             and "".join(parts).strip() and "event: error" not in events, "本轮未正常完成")
     receipt = done[0]
     require("deepseek" in receipt.get("model", "").lower() and receipt.get("inference_calls", 0) > 0
             and receipt.get("total_tokens", 0) > 0, "未找到真实推理回执")
     require("_study_note" not in receipt, "终止回执暴露了内部摘要")
-    require(receipt.get("teaching_stages") == STAGES, "六阶段执行回执缺失")
+    stages = receipt.get("teaching_stages") or []
+    warnings = receipt.get("warnings") or []
+    if stages != STAGES:
+        require(3 <= len(stages) < len(STAGES) and stages == STAGES[:len(stages)]
+                and STAGES[len(stages)] in warnings, "六阶段执行回执缺失，且没有对应降级说明")
     return "".join(parts), receipt
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true", help="实际注册临时账号并调用模型")
-    parser.add_argument("--extended", action="store_true", help="每个情境增加一轮")
+    rounds = parser.add_mutually_exclusive_group()
+    rounds.add_argument("--extended", action="store_true", help="每个情境增加一轮")
+    rounds.add_argument("--pair", action="store_true", help="每个情境只核对最初两轮的跨登录衔接")
     parser.add_argument("--inspect", action="store_true", help="仅人工检查合成回答和摘要时使用，不要公开原始日志")
     parser.add_argument("--case", choices=list(SCENARIOS))
     args = parser.parse_args()
     cases = [args.case] if args.case else list(SCENARIOS)
+    count = 2 if args.pair else 4 if args.extended else 3
     if not args.live:
         for case in cases:
-            for i, q in enumerate(SCENARIOS[case][1][:4 if args.extended else 3], 1):
+            for i, q in enumerate(SCENARIOS[case][1][:count], 1):
                 print(case + str(i), q)
         return
     health = Classroom().call("GET", "health")
@@ -195,7 +230,7 @@ def main():
     print("公网版本", health.get("version"), "后端版本", health.get("backend_version", "未提供"), flush=True)
     findings = []
     for case in cases:
-        findings.extend(Classroom().run(case, args.extended, args.inspect))
+        findings.extend(Classroom().run(case, count, args.inspect))
     print("已核对推理回执和临时账号清理。教学内容请按验收表另行评定。")
     if findings:
         for issue in findings:
