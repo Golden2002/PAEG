@@ -40,7 +40,7 @@ def _receipt(receipt, row, issues):
     checks = review.get("checks")
     row["evidence_review"] = dict(
         status="passed" if review.get("status") == "passed" else None,
-        checks=checks if type(checks) is int and checks in (1, 2) else None,
+        checks=checks if type(checks) is int and checks in (1, 2, 3) else None,
         revision=review.get("revision") if review.get("revision") in REVISIONS else None)
     if None in row["evidence_review"].values():
         issues.append("缺少有效证据审查回执")

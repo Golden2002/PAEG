@@ -209,8 +209,19 @@ def respond(model, prompt, question):
     if focus:
         system += "\n" + "".join(evidence_review.FOCUS[k] for k in focus)
     user, checks, revision = prompt.user, 0, "none"
-    # Each class has a single repair. A formatting retry must not consume
-    # the only chance to fix a subsequent unsupported claim (or vice versa).
+    # Retain the three-draft ceiling. A local check or drawing prompt may
+    # switch to a minimal response if two ordinary drafts fail the same gate.
+    compact = ""
+    if scope is not None and not ask and not stem and not sentences:
+        if action_key == "release":
+            compact = ("用一句话核对学生本轮推理，控制在45字以内。直接写出支持或限制结论的一个关系。"
+                       "用普通文字和简单运算符，不用排版命令，不复述原题，不提醒已经解决的旧问题。")
+        elif move == "sketch" and "diagram" in focus:
+            compact = ("说清角度相对哪一个方向量取，必要时指出投影需要的分量。"
+                       "若已明确给出互相垂直的两个参考方向，指出角的换算关系。"
+                       "若图示缺少必要量则说明缺什么。保留最后的数值计算。至多两句。")
+    if compact:
+        system += "\n" + compact
     format_retried = False
     for attempt in range(3):
         from llm_api import ModelOutputError
@@ -298,7 +309,7 @@ def respond(model, prompt, question):
         if violation:
             errors.append("重写本轮的无据断言。" + evidence_review.FOCUS[violation])
         if errors:
-            if format_retried:
+            if format_retried and not compact:
                 break
             format_retried = True
         elif scope is not None:
@@ -308,7 +319,7 @@ def respond(model, prompt, question):
                 raise ReviewError("复核结果无效") from exc
             checks += 1
             if issue != "none":
-                if checks == 2:
+                if (checks == 2 and not compact) or attempt == 2:
                     raise ReviewError("未通过课堂证据复核")
                 if focus and issue in ("missing_premise", "attribution", "mechanism") and (
                         move in ("sketch", "hint", "step", "one_change") or action_key == "probe"):
@@ -325,6 +336,12 @@ def respond(model, prompt, question):
             if rules:
                 prompt.trace['layers'].append('response_check')
             return answer
+        if compact and attempt == 1:
+            # A fresh context excludes rejected text, never the original constraints.
+            user = prompt.user
+            system = (prompt.system + '\n' + '\n'.join(rules)
+                      + '\n' + ''.join(evidence_review.FOCUS[k] for k in focus)
+                      + '\n重新独立核对。只保留一个有直接依据的判断，省略背景、评价和扩展。' + compact)
         system += '\n' + ''.join(errors)
         if ask:
             system += ("请重新构思一个不同的问题，完全不用数字、公式、冒号或特殊标记，"

@@ -192,3 +192,25 @@ def test_failed_claim_can_return_a_reviewed_observation_prompt():
 def test_learner_supplement_is_a_condition_not_an_inference():
     assert er.focus_for("原题还给了初速度，前面漏看了。", []) == ("supplement",)
     assert er.focus_for("我看清了，图上箭头指向西北方向。", []) == ("supplement", "diagram")
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_minimal_recovery_is_reverified_and_bounded(approved):
+    class Model:
+        def chat(self, system, messages, **kwargs):
+            if system.startswith(er.REVIEW):
+                reviewed.append(json.loads(messages[0]["content"])["draft"])
+                return '{"issue":"none","quote":""}' if approved else '{"issue":"incorrect","quote":"相等"}'
+            requests.append(messages[0]["content"])
+            return next(drafts)
+    drafts = iter(["你已经完全掌握了。", "你已经理解了。", "两式相等。"])
+    reviewed, requests = [], []
+    msg = Messages("课堂", "{}", {"layers":[], "teaching_decision":{"move":"release"}},
+                   evidence_scope=er.Scope("两个式子相等。", (), "", ()))
+    if approved:
+        assert respond(Model(), msg, "两个式子相等。") == "两式相等。"
+    else:
+        with pytest.raises(FormatError):
+            respond(Model(), msg, "两个式子相等。")
+    assert reviewed == ["两式相等。"] and len(requests) == 3
+    assert requests[-1] == msg.user
