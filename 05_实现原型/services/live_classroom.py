@@ -106,17 +106,28 @@ def history_for(uid):
     with _lock:
         while _history and next(iter(_history.values()))[0] < now - 7200:
             _history.popitem(last=False)
-        return _history.get(uid, (0, "", []))[1:]
+        return _history.get(uid, (0, "", [], ""))[1:]
 
 
-def remember_turn(uid, subject, history, question, answer):
+def remember_turn(uid, subject, history, question, answer, intent):
     with _lock:
         _history[uid] = (time.monotonic(), subject, [
             *history[-6:], {"role":"user","content":question[:1200]},
-            {"role":"assistant","content":answer[:1500]}])
+            {"role":"assistant","content":answer[:1500]}], intent)
         _history.move_to_end(uid)
         while len(_history) > 256:
             _history.popitem(last=False)
+
+
+def clarification_context(prior_subject, prior_intent, history, question):
+    """Only carry a pending neutral exchange, never an entire other subject."""
+    if prior_subject not in {"general", "learning"} or prior_intent not in {"plan", "clarify"}:
+        return []
+    if len(history) < 2 or not history[-1]["content"].rstrip().endswith(("?", "？")):
+        return []
+    if re.search(r"换个话题|另一个问题|先不谈|重新开始|不说这个|先不管|跳过这个", question):
+        return []
+    return history[-2:]
 
 
 def events(core, data):
@@ -126,7 +137,7 @@ def events(core, data):
     question = data["concept"].strip()
     isolated = ignore_history(question)
     student = profile_for({**data, "_profile":{}} if isolated else data)
-    prior_subject, history = history_for(uid)
+    prior_subject, history, prior_intent = history_for(uid)
     subject = data.get("subject") or "general"
     if isolated or data.get("new_lesson"):
         prior_subject, history = "", []
@@ -138,8 +149,10 @@ def events(core, data):
             if len(topics) == len(student._study_notes):
                 previous = topics[-1]
         subject = resolve_subject(question, previous)
-    if subject != prior_subject or data.get("new_lesson"):
-        history = []
+    if subject != prior_subject:
+        # Naming the subject in response to a planning question completes the
+        # exchange. Never bridge two identified subjects or an unrelated lesson.
+        history = clarification_context(prior_subject, prior_intent, history, question)
     # Scope recall to the resolved subject even when the browser passes "general".
     if student._study_notes and subject != "general":
         subjects = (data.get("_profile") or {}).get("note_subjects", [])
@@ -226,7 +239,7 @@ def _lesson(kernel, data):
             yield "study_note", {"subject":subject, "text":note}
     if learnable:
         kernel._optional("history", lambda: remember_turn(
-            student.id,subject,kernel.history,question,content))
+            student.id,subject,kernel.history,question,content,intent))
     return {"status":"completed", "subject_detected":subject,
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),

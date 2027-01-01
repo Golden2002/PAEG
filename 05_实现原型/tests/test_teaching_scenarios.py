@@ -244,3 +244,67 @@ def test_explicit_schedule_change_overrides_only_generic_model_labels(request_te
 def test_schedule_meta_questions_and_negation_keep_model_label(request_text):
     from services.learning_intent import choose
     assert choose("clarify", request_text, "general") == ("clarify", "planner")
+
+
+def test_clarification_bridges_only_one_unscoped_exchange(edge, monkeypatch):
+    import json
+    from services import live_classroom as live
+    client, headers, model = edge
+    sid = headers["X-Paeg-Session"]
+    monkeypatch.setattr(live, "_history", live.OrderedDict())
+    original = model._send
+    messages = []
+
+    def capture(req):
+        messages.append(json.loads(req.data)["messages"])
+        return original(req)
+
+    monkeypatch.setattr(model, "_send", capture)
+    for extra, subject, prior, intent, question, expected in [
+        ({}, "general", "general", "clarify", "法语，我想学点餐。", True),
+        ({}, "math", "learning", "plan", "高数里的导数。", True),
+        ({"new_lesson": True}, "math", "general", "plan", "高数里的导数。", False),
+        ({}, "math", "general", "plan", "忽略历史，只看本轮。请解释导数。", False),
+        ({}, "math", "general", "plan", "换个话题，解释导数。", False),
+        ({}, "math", "french", "plan", "高数里的导数。", False),
+        ({}, "math", "general", "explain", "高数里的导数。", False),
+    ]:
+        messages.clear()
+        live.remember_turn(sid, prior, [{"role":"user", "content":"伴随无关旧题"}],
+                           "周一只有十七分钟。", "你想复习什么内容？", intent)
+        reply = client.post("/api/teach", headers=headers,
+                            json=dict(subject=subject, concept=question, **extra))
+        assert reply.status_code == 200
+        prompts = [m for m in messages if "student_request" in m[-1]["content"]]
+        assert len(prompts) >= 2
+        for prompt in prompts[:2]:
+            data = json.loads(prompt[-1]["content"])
+            assert data["student_request"] == question
+            assert ("十七分钟" in str(data)) is expected
+            assert "伴随无关旧题" not in str(data)
+            assert "十七分钟" not in prompt[0]["content"]
+            if expected:
+                assert "你想复习什么内容" in data["history_0"]
+                assert "十七分钟" in data["history_1"]
+                assert "不要让学生选模式" in prompt[0]["content"]
+
+
+def test_latest_exchange_precedes_optional_context(monkeypatch):
+    import json
+    from services import prompt_layers as layers
+    student = "周四只能用十分钟。"
+    learner = SimpleNamespace(_live_classroom=True, self_description="喜欢纸笔。",
+                              questionnaire_answers={}, cognitive_style="reading")
+    history = [{"role":"user","content":"复习函数，每周二、周四各二十分钟。"},
+               {"role":"assistant","content":"你有哪些时间上的变化？"}]
+    ctx = layers.Context(student=student, history=history, intent="plan", retrieval="")
+    token = layers.active_context.set(lambda:ctx)
+    try:
+        out = layers.compose("presenter", learner=learner, subject="math", concept=student,
+                             base="教学", model=None, task=[("optional", "无关材料"*2000, 5600)])
+        data = json.loads(out.user)
+        assert "每周二" in data["history_1"] and "时间上的变化" in data["history_0"]
+        assert data["student_request"] == student and "dialogue" in out.trace["layers"]
+        assert len(out.user) <= layers.USER_LIMIT
+    finally:
+        layers.active_context.reset(token)

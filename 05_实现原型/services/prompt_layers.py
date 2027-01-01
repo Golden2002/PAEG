@@ -217,6 +217,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     feedback = ctx.feedback or {}
     if live and stage == "planner":
         feedback = {}
+    if live and stage in {"planner", "presenter"} and ctx.intent not in {"support", "pause"}:
+        from services.learning_intent import DIALOGUE_GUIDE
+        policy("dialogue", DIALOGUE_GUIDE, 300)
     if live and stage == "planner" and getattr(learner, "_method_mode", False):
         policy("method", "学生从学习方法入口发起本轮请求。优先考虑学习计划与方法指导，但学生当前明确的问题、暂停或倾诉优先。", 130)
     scene = None
@@ -263,6 +266,18 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if not isolated:
         evidence("topic", ctx.topic or concept, 240)
     evidence("subject", subject, 60)
+    history = () if isolated else previous or ctx.history
+    def dialogue_turn(i, item):
+        text = item.get("content") if isinstance(item, dict) else item
+        if isinstance(item, dict) and item.get("role") in ("user", "assistant"):
+            text = ("学生发言：" if item["role"] == "user" else "教师答复：") + _text(text)
+        evidence(f"history_{i}", text, 620)
+
+    if live and history:
+        # Reserve the most recent exchange ahead of older notes and optional
+        # diagnostics. A short answer often depends on the last teacher question.
+        for i, item in enumerate(reversed(history[-2:])):
+            dialogue_turn(i, item)
     if live and not isolated:
         # A format instruction should not erase a compatible academic target.
         answers = getattr(learner, "questionnaire_answers", {}) or {}
@@ -309,13 +324,12 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     evidence("upload", getattr(learner, "_user_corpus", ""), 450)
     evidence("resources", getattr(learner, "_teach_res_block", ""), 460)
     evidence("web", getattr(learner, "_teach_web_ctx", ""), 380)
-    history = () if isolated else previous or ctx.history
-    for i, item in enumerate(reversed(history[-(8 if live else 3):])):
-        text = item.get("content") if isinstance(item, dict) else item
-        # Do not conflate a teacher's example with an attempt by the student.
-        if live and isinstance(item, dict) and item.get("role") in ("user", "assistant"):
-            text = ("学生发言：" if item["role"] == "user" else "教师答复：") + _text(text)
-        evidence(f"history_{i}", text, 620 if live else 190)
+    if live:
+        for i, item in enumerate(reversed(history[-8:-2]), start=2):
+            dialogue_turn(i, item)
+    else:
+        for i, item in enumerate(reversed(history[-3:])):
+            evidence(f"history_{i}", item.get("content") if isinstance(item, dict) else item, 190)
     if not isolated and not selected:
         evidence("observations", getattr(learner, "_user_model", {}), 180)
     if "learner_memory" in data or "preferences" in trace["layers"]:
