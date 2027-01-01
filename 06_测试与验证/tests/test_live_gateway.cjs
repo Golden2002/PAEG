@@ -81,3 +81,17 @@ test('explicit one-turn isolation omits profile and consent reads, even with for
   assert.equal(r.status,200);
   assert.deepEqual(posted,{concept:'忽略历史，解释惯性',_profile:{}});
 });
+test('note corrections compare the original by account, id, timestamp and text',async()=>{
+  const edits=[];
+  const args={user:{uid:'student'},path:'/api/study',method:'PATCH',now:100,
+    stmt:(sql,...values)=>({run:async()=>{edits.push({sql,values});return {meta:{changes:0}}}})};
+  const note={noteId:1,at:15,before:'我不太明白电流。',after:'我区分了电流和电能。'};
+  assert.equal((await ctx.liveRequest({...args,data:note})).status,409);
+  assert.deepEqual(edits[0].values.slice(0,5),[note.after,'student',1,15,note.before]);
+  assert.match(edits[0].sql,/WHERE uid=\? AND id=\? AND at=\? AND note=\?/);
+  assert.equal((await ctx.liveRequest({...args,data:{...note,learner_id:'someone'}})).status,403);
+  assert.equal((await ctx.liveRequest({...args,data:{...note,after:null}})).status,400);
+  assert.equal((await ctx.liveRequest({...args,data:{...note,after:null,confirm:true}})).status,409);
+  assert.equal(edits.length,2);
+  assert.match(edits[1].sql,/DELETE FROM study_notes WHERE uid=\? AND id=\?/);
+});

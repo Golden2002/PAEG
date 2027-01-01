@@ -468,3 +468,7 @@ button:disabled {opacity:.62;cursor:default}
 
 #new-lesson {float:right;margin-left:10px;padding:0 6px;line-height:1.7}
 :root:not([data-account="member"]) #new-lesson {display:none}
+#study-list textarea {width:100%;resize:vertical;box-sizing:border-box;padding:8px;font:inherit;color:var(--text);border:1px solid var(--border);border-radius:6px;background:var(--surface)}
+.study-actions {display:flex;gap:16px;margin-bottom:5px}
+.study-actions button {font:inherit;color:var(--accent);border:0;background:transparent;cursor:pointer;padding:3px 0}
+.study-actions button:hover {text-decoration:underline}

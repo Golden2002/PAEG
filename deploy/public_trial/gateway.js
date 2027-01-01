@@ -34,12 +34,25 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (!user) return fail('请先登录或注册，再进入真实课堂。',401);
   if (data.learner_id && data.learner_id!==user.uid) return fail('登录账号已变更，请刷新页面。',403);
   const consent=()=>stmt('SELECT generation FROM study_consent WHERE uid=?',user.uid).first();
-  const recent=async()=> (await stmt('SELECT subject,note,at FROM study_notes WHERE uid=? AND at>=? ORDER BY at DESC,id DESC LIMIT 12',
+  const recent=async()=> (await stmt('SELECT id,subject,note,at FROM study_notes WHERE uid=? AND at>=? ORDER BY at DESC,id DESC LIMIT 12',
       user.uid,now-30*day).all()).results;
   if (path==='/api/study') {
     if (method==='PUT' && typeof data.enabled==='boolean') {
       await (data.enabled?stmt('INSERT OR IGNORE INTO study_consent VALUES(?,?)',user.uid,uid()):
         stmt('DELETE FROM study_consent WHERE uid=?',user.uid)).run();
+    } else if (method==='PATCH') {
+      // Compare both original text and creation time. A stale open tab must
+      // never replace an edit made later, or a row reusing a deleted row ID.
+      const {noteId,at,before,after}=data;
+      const remove=after===null && data.confirm===true;
+      if (!Number.isSafeInteger(noteId)||!Number.isSafeInteger(at)||!plain(before,180)||
+          (!remove && (!plain(after,180)||!after.trim()||/@|https?:\/\/|\d{7,}/i.test(after))))
+        return fail('请使用 1 至 180 字，不要填写联系方式、链接或身份信息。',400);
+      const args=[user.uid,noteId,at,before,now-30*day];
+      const scope=' WHERE uid=? AND id=? AND at=? AND note=? AND at>=?';
+      const result=await (remove ? stmt('DELETE FROM study_notes'+scope,...args) :
+        stmt('UPDATE study_notes SET note=?'+scope,after.trim(),...args)).run();
+      if(result.meta.changes!==1) return fail('摘要已经变化，请刷新后重新核对。',409);
     } else if (method==='DELETE' && data.confirm===true) {
       await db.batch([stmt('UPDATE study_consent SET generation=? WHERE uid=?',uid(),user.uid),
         stmt('DELETE FROM study_notes WHERE uid=?',user.uid)]);

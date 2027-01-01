@@ -62,9 +62,38 @@
       const item=document.createElement('p');
       item.textContent=new Date(record.at*1000).toLocaleDateString('zh-CN')+' · '+record.note;
       list.append(item);
+      const actions=document.createElement('div');
+      actions.className='study-actions';
+      const edit=document.createElement('button'), remove=document.createElement('button');
+      edit.type=remove.type='button';
+      edit.textContent='更正';remove.textContent='删除此条';
+      actions.append(edit,remove);list.append(actions);
+      const identity={noteId:record.id,at:record.at,before:record.note};
+      const field=document.createElement('textarea');
+      field.setAttribute('aria-label','更正这条学习摘要，最多 180 字');
+      field.maxLength=180;field.rows=5;
+      const error=document.createElement('div');
+      error.setAttribute('role','status');
+      list.append(error);
+      edit.onclick=()=>{
+        if (!field.isConnected) {
+          field.value=record.note;
+          item.after(field);item.hidden=true;edit.textContent='保存';remove.textContent='取消';
+          field.focus();return;
+        }
+        if (!field.value.trim()) {error.textContent='请填写更正后的内容。';return;}
+        study('PATCH',{...identity,after:field.value},error);
+      };
+      remove.onclick=()=>{
+        if (field.isConnected) {
+          field.remove();item.hidden=false;edit.textContent='更正';remove.textContent='删除此条';
+          error.textContent='';return;
+        }
+        if(confirm('删除这一条摘要？其他记录会保留。')) study('PATCH',{...identity,after:null,confirm:true},error);
+      };
     }
   }
-  async function study(method='GET',payload) {
+  async function study(method='GET',payload,notice) {
     const key=epoch, op=++seq;
     if (!active) return;
     const toggle=id('study-toggle');
@@ -72,11 +101,12 @@
     try {
       const r=await window.fetch('/api/study',{method,headers:{'Content-Type':'application/json'},
         body:payload?JSON.stringify({...payload,learner_id:active}):undefined});
-      if(!r.ok) throw Error();
       const info=await r.json();
+      if(!r.ok) throw Error(info.error||"");
       if (key===epoch && op===seq) render(info);
-    } catch {
+    } catch (err) {
       if(key===epoch && op===seq) {
+        if (notice) {notice.textContent=err.message || '保存失败，请重试。';return;}
         if(method==='PUT') toggle.checked=!payload.enabled;
         id('study-list').textContent='未能确认记忆设置，请刷新后重试。';
       }
