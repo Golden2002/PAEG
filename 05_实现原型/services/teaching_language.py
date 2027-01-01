@@ -84,3 +84,19 @@ def french_only(question):
         r"法[语文].{0,15}(?:不要|不用|不加|禁止|不能有)(?:附带|使用|出现)?中文|"
         r"(?:seulement|uniquement|exclusivement) en français|en français (?:seulement|uniquement)|french only",
         question, re.I))
+
+
+# Only discard labels attached to a foreign-language example. A complete
+# Chinese explanation or judgment after a colon is still part of the budget.
+_LABEL = re.compile(
+    r"(?m)^[ \t>•*#\-]*(?:\d+[.、)]\s*)?(?:你的|您的|学生的?)?"
+    r"(?:法语|英文|英语|法文|正确的?|修改后的?|改正后的?|纠正后的?|修订后的?|更正后的?){0,3}"
+    r"(?:原句|原文|句子|说法|表达|译文|写法|答案|改句|改写|版本|纠正|更正|修正|修改|正确句|改正|示范|示例)"
+    r"(?:是|为)?[* \t]*[：:][* \t]*(?=[“「『«'\"’\s]*[A-Za-zÀ-ɏ])")
+
+
+def chinese_comment_count(text):
+    """A label or a foreign quotation alone does not constitute a Chinese sentence."""
+    stripped = _LABEL.sub("", text)
+    parts = re.split(r"[。？！!?]|\.(?=\s|$)", stripped)
+    return sum(bool(re.search(r"[\u4e00-\u9fff]", part)) for part in parts)

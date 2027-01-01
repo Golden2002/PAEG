@@ -125,3 +125,15 @@ def test_actual_live_kernel_intent(edge, monkeypatch, mode, intent, question, re
     if intent in {"support", "pause"}:
         assert "_study_note" not in result and "memory_saved" not in result
         assert not any("学习记录" in prompt or "只摘录本人" in prompt for prompt in captured)
+
+
+def test_quoted_language_labels_do_not_consume_comment_budget():
+    from services.teaching_language import chinese_comment_count
+    request_text = "请引用我的原句 I goed to school.，给出正确句子，再用一句中文解释。"
+    reply = "你的原句是：I goed to school.\n正确的英语句子是：I went to school.\n动词 go 的过去式是 went。"
+    assert answer(request_text, reply) == reply
+    french = "**原句：** Je suis dix-sept ans.\n**正确表达：** J’ai dix-sept ans.\n原因：这里要用 avoir。"
+    assert chinese_comment_count(french) == 1
+    assert chinese_comment_count("原句：Il mange.\n判断：时态正确。主语也正确。") == 2
+    assert chinese_comment_count("原句：Je parle.\n正确的说法：Je parle.") == 0
+    assert answer(request_text, reply+"你能再写一句吗？", reply) == reply

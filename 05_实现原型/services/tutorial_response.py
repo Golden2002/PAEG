@@ -1,7 +1,7 @@
 """Output constraints for one-to-one dialogue. Never publish an invalid draft."""
 import re
 from services.learner_memory import turn_preferences
-from services.teaching_language import french_only, proofread, sentence_count
+from services.teaching_language import chinese_comment_count, french_only, proofread, sentence_count
 
 
 class FormatError(ValueError):
@@ -92,7 +92,7 @@ def respond(model, prompt, question):
     if first_part:
         rules.append(f"按顺序完整作答。仅开头的确认限{sentences}句。然后另起一段，依次回答其余各问，给出必要推导，不能只回答第一问。")
     elif quoted_task:
-        rules.append(f"先逐字引用原句，另起一行写{sentences}句中文说明。引用内容不计入中文句数。")
+        rules.append(f"逐字引用原句。如果要求订正，另起一行写出订正后的外语句子。最后写{sentences}句中文说明。各行不写标题、序号或标签，外语原句和订正句均不计入中文句数。")
     elif partial:
         rules.append(f"分别回答两个要求，后一个要求用{sentences}句话完成，不展开演算。")
     if no_exam:
@@ -141,8 +141,7 @@ def respond(model, prompt, question):
         if first_part and sentence_count(answer) <= sentences:
             errors.append("刚才仅完成第一问，请继续回答后续问题。")
         if quoted_task and not first_part:
-            comments = re.split(r"[。？！!?]|\.(?=\s|$)", answer)
-            if sum(bool(re.search("[一-龥]", part)) for part in comments) != sentences:
+            if chinese_comment_count(answer) != sentences:
                 errors.append(f"保留原句，仅中文说明限定为{sentences}句。不要写标题。")
         if max_chars and len(answer)>max_chars:
             errors.append(f"上一稿过长。请压缩到{max(1, max_chars*3//4)}字以内，直接给出核心判断。")
