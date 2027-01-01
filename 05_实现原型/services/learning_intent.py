@@ -233,7 +233,8 @@ INTENT_GUIDE = (
     "顶层 JSON 必须包含 learning_intent 字段。按学生当前目的选择一项，"
     "不要按学科默认。外语学习计划属于 plan，只有倾诉需求时选 support。"
     "用上下文判断简短回复是在补充条件、修改安排还是转问新问题。补充原计划的学科、目标或时段仍属 plan。"
-    "学生只想知道如何着手时可以给出起点，无须生成日程。缺少关键目标、无法决定下一步时选 clarify。"
+    "学生只想知道如何着手时可以给出起点，无须生成日程。只有时段而没有复习内容时必须选 clarify。"
+    "取消某天或缩短时间是调整计划，选择 plan。只有明确要求暂停或结束当前交流时才选择 pause。"
     + "。".join(f"{key} {scene.purpose}" for key, scene in SCENARIOS.items()) + "。"
 )
 PLANNING_SCHEMA = (
@@ -246,7 +247,22 @@ PLANNING_SCHEMA = (
 )
 
 
-def choose(candidate, question, subject, *, method=False):
+def slot_correction(text):
+    """A slot edit in an active plan, not a general rule for the word 'cancel'."""
+    request = _QUOTED.sub("", text)
+    if _LISTEN.search(request) or _META.search(request) or _NEGATED_PLAN.search(request):
+        return False
+    return bool(re.fullmatch(
+        r"(?:我|那|这周|下周|本周|第[一二三四五六七八九十\d]+周|请|把|取消|去掉|跳过|临时|\s)*"
+        + _WEEKDAY + r"(?:的课|的安排|的复习|临时|突然|我|就|也|还是|又|这次|那天|\s)*"
+        r"(?:没空|有事|来不了|取消|不能学|没时间|改[为成][一二三四五六七八九十百两\d]+分钟|去掉|跳过)"
+        r"(?:了|[，,。！!\s]|不补课?|不用补课?|不顺延|其他不变|其余不变)*", request))
+
+
+def choose(candidate, question, subject, *, method=False, prior_intent=""):
+    if prior_intent == "plan" and isinstance(candidate, str) and candidate in {
+            "pause", "clarify", "explain"} and slot_correction(question):
+        return "plan", "scene_rule"
     if isinstance(candidate, str) and candidate in SCENARIOS:
         for key, scene in SCENARIOS.items():
             if key != candidate and scene.arbitrate and scene.arbitrate(candidate, question):

@@ -225,7 +225,8 @@ class TeachingKernel:
     def _select_intent(self, supplied=None):
         self.intent, self.intent_source = choose(
             supplied, self.student_input, self.session.subject,
-            method=getattr(self.learner, "_method_mode", False))
+            method=getattr(self.learner, "_method_mode", False),
+            prior_intent=getattr(self.learner, "_prior_intent", "") if self.history else "")
         if self.prompt_context:
             self.prompt_context.intent = self.intent
             self.prompt_context.intent_source = self.intent_source

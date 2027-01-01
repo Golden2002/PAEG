@@ -77,6 +77,11 @@ def respond(model, prompt, question):
         ask = False
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
     rules = []
+    clarify = (intent == "clarify" and not ask and not stem and not sentences
+               and prefs.get("interaction") != "tell"
+               and not re.search(r"别问|不要问|无需提问|不必问|不用问|不追问|不要追问|无需追问", question))
+    if clarify:
+        rules.append("本轮只用一个简短问句澄清最关键的缺口，等学生回答。不要先排日程、给通用方案、罗列多个问题或自行补全目标。用问号结束。")
     if intent in ("support", "pause"):
         rules.append("以本轮是否请求建议为准。请勿追加练习、提问、评价或转入授课。")
     if french:
@@ -137,6 +142,8 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
+        if clarify and not re.fullmatch(r"[^？?。！!\n]{1,110}[?？]", answer):
+            errors.append("删去解释和方案，仅用一句简短问话确认最重要的条件，以问号结束。")
         if ask and (len(answer)>120 or _HINT.search(answer)
                     or not re.fullmatch(r"[^?？]+[?？]", answer)):
             errors.append("只问一个短问题，不含答案、等式、复述或旁白。")

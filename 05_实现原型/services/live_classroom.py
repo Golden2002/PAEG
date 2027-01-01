@@ -123,7 +123,9 @@ def clarification_context(prior_subject, prior_intent, history, question):
     """Only carry a pending neutral exchange, never an entire other subject."""
     if prior_subject not in {"general", "learning"} or prior_intent not in {"plan", "clarify"}:
         return []
-    if len(history) < 2 or not history[-1]["content"].rstrip().endswith(("?", "？")):
+    if len(history) < 2:
+        return []
+    if prior_intent == "plan" and not history[-1]["content"].rstrip().endswith(("?", "？")):
         return []
     if re.search(r"换个话题|另一个问题|先不谈|重新开始|不说这个|先不管|跳过这个", question):
         return []
@@ -159,6 +161,8 @@ def events(core, data):
         if len(subjects) == len(student._study_notes):
             student._study_notes = [note for topic,note in zip(subjects,student._study_notes)
                                     if topic in ("general",subject)]
+    # Only an authenticated, retained exchange can supply the previous intent.
+    student._prior_intent = prior_intent if history else ""
     session_ctx = SessionContext(student, question, subject)
     streaming = has_request_context() and request.path.endswith("/stream")
     kernel = TeachingKernel(core, session_ctx, history=history, subtopic=data.get("subtopic",""),

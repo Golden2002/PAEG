@@ -220,6 +220,11 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
     if live and stage in {"planner", "presenter"} and ctx.intent not in {"support", "pause"}:
         from services.learning_intent import DIALOGUE_GUIDE
         policy("dialogue", DIALOGUE_GUIDE, 300)
+        prior = getattr(learner, "_prior_intent", "") if ctx.history and not isolated else ""
+        if prior == "clarify":
+            policy("resume", "上一轮教师在澄清需求。若学生刚补充了缺失信息，请用 history_1 的学生原话找回任务、原有时段及限制，结合本轮内容直接完成原任务。若原任务是排复习时间，请给出具体安排，不要只讲新提到的知识点。若学生明确改问其他问题，优先回答新问题。", 180)
+        elif prior == "plan":
+            policy("resume", "上一轮讨论了学习安排。只取消某一天并不表示结束对话。改期时简短确认改动与保留的时段、任务和总时长，时间不足时说明取舍。学生转问知识时不再排课。", 150)
     if live and stage == "planner" and getattr(learner, "_method_mode", False):
         policy("method", "学生从学习方法入口发起本轮请求。优先考虑学习计划与方法指导，但学生当前明确的问题、暂停或倾诉优先。", 130)
     scene = None

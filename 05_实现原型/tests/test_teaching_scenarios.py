@@ -308,3 +308,29 @@ def test_latest_exchange_precedes_optional_context(monkeypatch):
         assert len(out.user) <= layers.USER_LIMIT
     finally:
         layers.active_context.reset(token)
+
+
+def test_missing_goal_waits_for_one_question():
+    from services.live_classroom import clarification_context
+    student = "我想安排一下复习，这周只有周二和周四能学，每次二十分钟。"
+    prompt = SimpleNamespace(system="课堂", user=student, trace={"learning_intent":"clarify","layers":[]})
+    generic = "周二先读书，周四做题。我还需要知道你复习哪门课。"
+    focus = "这周你最想复习哪一部分内容？"
+    assert respond(Replies(generic, focus), prompt, student) == focus
+    history = [{"role":"user", "content":student}, {"role":"assistant", "content":generic}]
+    assert clarification_context("general", "clarify", history, "导数。") == history
+    assert not clarification_context("general", "explain", history, "导数。")
+    assert not clarification_context("physics", "clarify", history, "导数。")
+    assert not clarification_context("general", "clarify", history, "换个话题，解释导数。")
+    plain = "可以先用一个例子判断自己遇到了什么问题。"
+    assert respond(Replies(plain), prompt, "先别问我，举个例子。") == plain
+
+
+def test_appointment_cancellation_does_not_stop_class():
+    from services.learning_intent import choose
+    for change in ("周四临时没空了，不用补。", "星期三改成十五分钟，其他不变。", "周六的课取消了。"):
+        assert choose("pause", change, "math", prior_intent="plan") == ("plan", "scene_rule")
+        assert choose("pause", change, "math") == ("pause", "planner")
+        assert choose("support", change, "math", prior_intent="plan") == ("support", "planner")
+    for stop in ("周四临时没空了，今天就到这里。", "周三没空，先暂停。", "结束这节课。", "请翻译“周四临时没空了”。"):
+        assert choose("pause", stop, "math", prior_intent="plan") == ("pause", "planner")
