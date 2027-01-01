@@ -102,3 +102,14 @@ def test_sampling_order_does_not_request_a_new_sampling_protocol():
     both = "均匀抽取时，放回和不放回的两种方案各自都可交换。"
     assert answer(q+"也与不放回的方案比较。", both) == both
     assert answer("不放回再取，概率如何变化？", "不放回时，第二次的分母减一。") == "不放回时，第二次的分母减一。"
+
+
+def test_single_example_follows_the_students_scope():
+    request = "为什么导数为零不一定有极值？用一个简单的例子说明。"
+    good = "立方函数在零处的导数为零，左侧函数值小于零，右侧函数值大于零，所以原点不是极值点。"
+    extra = "第二个例子是平方函数。"
+    assert answer(request, good + extra, good) == good
+    assert answer(request, good + "你能再举一个例子吗？", good) == good
+    assert answer(request, good + "极值需要导数在这一点附近改变符号。", good) == good
+    assert answer("分别举一个例子。", good + extra) == good + extra
+    assert answer("用一个例子说明，再问我一个问题。", good + "还有其他情况吗？") == good + "还有其他情况吗？"

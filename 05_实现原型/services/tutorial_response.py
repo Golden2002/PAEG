@@ -19,6 +19,13 @@ _SAMPLING = re.compile(r"抽取|抽样|抽球|抽出|红球|白球|蓝球|取球
 _COMPARE = re.compile(r"另举|举例|变式|反例|反事实|拓展|扩展|其他情况|改变.*条件|对比.*抽样|两种抽样|改为|如果不|假如不")
 
 
+def _one_example(question):
+    """A single illustration in an explanation, not one per item or a practice request."""
+    if re.search(r"各|分别|另举|再举|对比|比较|提问|问我|考我|练习|出题|给我.{0,4}题|不要用|不用|不止|不只", question):
+        return False
+    return len(re.findall(r"(?:用|举|给|给出|只要|只需)\s*(?:一|1)个(?:简单|具体|简短|典型|直观|生活中|日常|实际)?的?(?:例子|例题|反例|实例)", question)) == 1
+
+
 def _uses_replacement(question):
     return _WITH.search(question) or ("放回" in question and _SAMPLING.search(question))
 
@@ -77,6 +84,12 @@ def respond(model, prompt, question):
         ask = False
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
     rules = []
+    single = intent == "explain" and not ask and not stem and _one_example(question)
+    if single:
+        rules.append("学生只请求一个例子。围绕同一个例子解释清楚，说明它为何能回答原问题后结束。不要另举对比例、追加练习或反问。")
+    extrema = intent in ("explain", "feedback") and "导数" in question and re.search(r"极[值大小]", question)
+    if extrema:
+        rules.append("按极值的局部定义核对推理。可导函数在内点取得极值必有导数为零，逆命题不成立。导数在两侧分别保持相反符号是常用充分判据，一般并非必要条件。只说明与本题直接有关的事实。")
     clarify = (intent == "clarify" and not ask and not stem and not sentences
                and prefs.get("interaction") != "tell"
                and not re.search(r"别问|不要问|无需提问|不必问|不用问|不追问|不要追问|无需追问", question))
@@ -147,6 +160,10 @@ def respond(model, prompt, question):
             errors.append("只返回法语句子，不加中文注释。")
         if not answer or answer.startswith('{"tool_calls"'):
             errors.append("需要直接回答。")
+        if single and re.search(r"第二个例子|再举一|再看另一个|另一个例子|再举个例子|自己试一试|[?？]\s*$", answer):
+            errors.append("只保留一个例子和必要解释，删去第二个例子与随堂练习，用陈述句结束。")
+        if extrema and re.search(r"极(?:值|大值|小值)(?:点)?(?:需要|必须|要求)导数[^。？！\n]{0,16}(?:变号|改变符号)", answer):
+            errors.append("不能把一阶导数变号判据表述为一般的必要条件。请用局部定义说明结论。")
         if days:
             from services.learning_intent import named_days
             if not set(days).issubset(named_days(answer)):
