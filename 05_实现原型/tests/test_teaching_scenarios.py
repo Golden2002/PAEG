@@ -191,3 +191,28 @@ def test_daily_limit_sums_unambiguous_items_only():
                        "周一复习10分钟（朗读6分钟，听写4分钟）。",
                        "周一朗读六分钟，或听写六分钟。", "周一朗读六分钟，周二听写六分钟。"):
         assert not schedule_issue(q, acceptable)
+
+
+@pytest.mark.parametrize("reply", ("先不用急着处理。", "不用急着解决。", "你已经认真投入了。", "你一直很努力。"))
+def test_listening_does_not_invent_effort_or_offer_disguised_advice(reply):
+    from services.learning_intent import support_issue
+    request = "我又没考好，只想说说，不要提建议。"
+    assert support_issue(request, reply)
+    assert support_issue("我没有努力。" + request, "你已经很努力了。")
+    assert not support_issue("我已经很努力了。" + request, "你说你已经很努力了，这次成绩却不理想。")
+
+
+def test_plan_revision_preserves_goals_and_attributes_new_criteria():
+    from services.learning_intent import SCENARIOS
+    scene = SCENARIOS["plan"]
+    assert scene.memory == "extract"
+    assert len(scene.instruction) <= 470
+    assert all(term in scene.instruction for term in ("保留原任务", "不得引入新技能", "原目标之外的验收项目", "无法还原原标准", "新建议"))
+
+
+def test_proof_disappointment_revises_assumed_effort_and_advice():
+    request = "忽略历史。我又把一道证明题写错了，今天很沮丧。请用两句中文回应我，先别给建议，也不要追问或布置练习。"
+    original = "写错证明题确实会让人沮丧，尤其在你已经认真投入的时候。今天先不用急着处理这道题，你想说的时候我在这里听。"
+    revised = "又一次写错证明题，你今天感到很沮丧。我愿意听你说说自己的感受。"
+    prompt = SimpleNamespace(system="课堂", user=request, trace={"learning_intent":"support","layers":[]})
+    assert respond(Replies(original, revised), prompt, request) == revised
