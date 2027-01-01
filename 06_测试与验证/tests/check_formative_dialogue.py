@@ -1,4 +1,4 @@
-"""跨登录形成性教学验收。默认仅列出问题。--live 每组五轮，总计至多十轮，不重试。"""
+"""跨登录形成性教学验收。默认仅列出问题。--live 合计七轮，另加 --extended 共十轮，不重试。"""
 from __future__ import annotations
 
 import argparse
@@ -61,6 +61,8 @@ def inspect_turn(label, answer, receipt, state, before):
     if before is not None and bool(receipt.get("memory_saved")) != (state["notes"] != before):
         issues.append("摘要变化与回执不符")
     flat = re.sub(r"\s+", "", answer)
+    if label.startswith("biology") and receipt.get("subject_detected") != "biology":
+        issues.append("叶片问题未在生物学范围内衔接")
     if label == "biology1" and not state["notes"]:
         issues.append("初始叶片条件未留存")
     if label == "biology2" and re.search("你.{0,6}(已经掌握|完全理解|完全掌握)|17|十七", flat):
@@ -116,8 +118,21 @@ def failure(exc):
     return "请求或数据解析失败"
 
 
-def run(case):
+class Suspended(Exception):
+    """No additional trials after a provider or site limit."""
+
+
+def scenario(case, extended):
     profile, split, questions = CASES[case]
+    if case == "math" and not extended:
+        # Preserve the original rubric identifiers for paired subsets.
+        return profile, 1, ("概率题，袋里有3个红球和2个蓝球，随机摸两次，不放回。" + questions[2],
+                            questions[3]), 2
+    return profile, split, questions, 0
+
+
+def run(case, extended):
+    profile, split, questions, offset = scenario(case, extended)
     room = Classroom()
     room.uid = room.call("POST", "register", room.account)["user_id"]
     room.path = "profile/" + room.uid
@@ -130,7 +145,7 @@ def run(case):
         require(state["enabled"] == (case == "biology") and not state["notes"], "初始摘要状态错误")
         previous = state["notes"]
         for n, question in enumerate(questions, 1):
-            label = case + str(n)
+            label = case + str(n + offset)
             row = dict(case=label, lesson=1 + int(n > split), question=question)
             issues = []
             if n == split + 1:
@@ -167,6 +182,8 @@ def run(case):
             row["review"] = issues
             print(json.dumps(row, ensure_ascii=False), flush=True)
             failed |= bool(issues)
+            if any(i in ("HTTP 429", "服务限流或额度不可用") for i in issues):
+                raise Suspended
     finally:
         try:
             room.cleanup()
@@ -180,11 +197,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--live", action="store_true")
     parser.add_argument("--case", choices=CASES)
+    parser.add_argument("--extended", action="store_true")
     args = parser.parse_args()
     cases = [args.case] if args.case else list(CASES)
     if not args.live:
         for case in cases:
-            for n, question in enumerate(CASES[case][2], 1):
+            _, _, questions, offset = scenario(case, args.extended)
+            for n, question in enumerate(questions, 1 + offset):
                 print(case, n, question)
         return
     try:
@@ -198,10 +217,16 @@ def main():
     failed = False
     for case in cases:
         try:
-            failed |= run(case)
+            failed |= run(case, args.extended)
+        except Suspended:
+            print("达到服务限额，剩余测试未执行。")
+            failed = True
+            break
         except Exception as exc:
             failed = True
             print(case, "账号或会话操作失败，剩余轮次未覆盖", failure(exc), flush=True)
+            if failure(exc) == "HTTP 429":
+                break
     print("请逐轮复核正文、帮助程度及事实依据。未命中自动规则不能证明教学有效。")
     if failed:
         raise SystemExit(1)

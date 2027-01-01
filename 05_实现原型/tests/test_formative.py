@@ -94,3 +94,11 @@ def test_live_sync_and_stream_share_moves(edge):
     assert result["teaching_decision"]["move"] == "release"
     assert result["scaffold"] == ""
     assert all(text not in system for system in prompts)
+
+
+def test_subject_scoping_for_unlabelled_plant_question():
+    from services.learning_intent import resolve_subject
+    assert resolve_subject("叶片的光合作用和呼吸速率一样吗？", "math") == "biology"
+    assert resolve_subject("还是说不出来。", "biology") == "biology"
+    assert resolve_subject("上次那道光合作用题", "") == "biology"
+    assert resolve_subject("换个问题，求两次摸球的条件概率。", "biology") == "math"
