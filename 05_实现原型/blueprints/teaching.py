@@ -56,6 +56,10 @@ def teach():
 
     响应：教学结果 JSON
     """
+    from flask import g
+    if getattr(g,"live_class",False):
+        from services.live_classroom import respond
+        return respond()
     from services.teaching_kernel import request_error
     data = request.get_json(force=True, silent=True)
     error = request_error(data)

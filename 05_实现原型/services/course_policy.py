@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import unicodedata
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -18,6 +19,16 @@ WINDOW = 7 * DAY
 MIN_PAIRS = 5
 MIN_SUPPORT = 3
 MAX_LOSS = .10
+GRADES = {"初中": "middle_school", "高中": "high_school", "high": "high_school",
+          "大学本科": "undergraduate", "考研": "graduate_exam", "通识素养": "all_grades"}
+
+
+def _canonical(value):
+    """Compare human identifiers consistently, without storing raw evidence references."""
+    if not isinstance(value, str):
+        raise ValueError("编号必须是文本")
+    folded = unicodedata.normalize("NFKC", value).casefold()
+    return "".join(c for c in folded if not c.isspace() and unicodedata.category(c) != "Cf")
 
 
 def digest(value):
@@ -78,9 +89,9 @@ CREATE TABLE IF NOT EXISTS review(
 CREATE INDEX IF NOT EXISTS approval_idx ON review(revision,seq);
 CREATE TABLE IF NOT EXISTS proposal(
     id TEXT PRIMARY KEY, subject TEXT NOT NULL, text TEXT NOT NULL, state TEXT NOT NULL,
-    parent TEXT, opened REAL, decided REAL, reason TEXT);
-CREATE UNIQUE INDEX IF NOT EXISTS current_policy ON proposal(subject)
-    WHERE state IN ('observing','stable');
+    parent TEXT, opened REAL, decided REAL, reason TEXT,
+    grade_level TEXT NOT NULL DEFAULT '', course_id TEXT NOT NULL DEFAULT '',
+    course_revision TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS support(
     id TEXT, actor TEXT, source TEXT, confidence REAL, ts REAL,
     UNIQUE(id,actor), UNIQUE(id,source));
@@ -105,6 +116,17 @@ class Policy:
         try:
             db.executescript(SCHEMA)
             db.execute("BEGIN IMMEDIATE")
+            # Keep the original ids, audit history and subject-level decisions. A
+            # scope-specific trial must not replace teaching in unrelated grades.
+            columns = {r["name"] for r in db.execute("PRAGMA table_info(proposal)")}
+            for field in ("grade_level", "course_id", "course_revision"):
+                if field not in columns:
+                    db.execute(f"ALTER TABLE proposal ADD COLUMN {field} TEXT NOT NULL DEFAULT ''")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS current_policy_scope "
+                       "ON proposal(subject,grade_level,course_id) WHERE state IN ('observing','stable')")
+            db.execute("CREATE UNIQUE INDEX IF NOT EXISTS one_trial_per_subject "
+                       "ON proposal(subject) WHERE state='observing'")
+            db.execute("DROP INDEX IF EXISTS current_policy")
             yield db
             db.commit()
         finally:
@@ -118,29 +140,57 @@ class Policy:
         with self.tx() as db:
             db.execute("INSERT INTO review(revision,actor,approved,note,ts) VALUES(?,?,?,?,?)",
                        (revision, actor, int(approve), note.strip(), self.clock()))
+            if not approve:
+                for row in db.execute("SELECT * FROM proposal WHERE course_revision=? "
+                                      "AND state IN ('observing','stable')", (revision,)).fetchall():
+                    self._restore(db, row, "课程审校已撤销", actor, restore_parent=False)
 
     def approved(self, course):
         if not self.path.exists():
             return False
         with self.tx() as db:
-            row = db.execute("SELECT approved FROM review WHERE revision=? ORDER BY seq DESC LIMIT 1",
-                             (course["revision"],)).fetchone()
-            return bool(row and row["approved"])
+            return self._approved(db, course["revision"])
+
+    @staticmethod
+    def _approved(db, revision):
+        row = db.execute("SELECT approved FROM review WHERE revision=? ORDER BY seq DESC LIMIT 1",
+                         (revision,)).fetchone()
+        return bool(row and row["approved"])
+
+    def _valid_course(self, db, row):
+        if not row["course_id"]:
+            return True
+        course = CATALOG.get(row["course_id"])
+        return bool(course and course["revision"] == row["course_revision"]
+                    and course["subject"] == row["subject"] and course["grade"] == row["grade_level"]
+                    and self._approved(db, row["course_revision"]))
 
     def _log(self, db, pid, action, actor, detail=""):
         db.execute("INSERT INTO audit(id,action,actor,ts,detail) VALUES(?,?,?,?,?)",
                    (pid, action, actor, self.clock(), detail))
 
-    def propose(self, subject, text, actor="candidate"):
+    def propose(self, subject, text, actor="candidate", *, grade_level="", course_id=""):
         subject, text = subject.strip(), " ".join(text.split())
+        if not _canonical(actor) or not isinstance(course_id, str) or not isinstance(grade_level, str):
+            raise ValueError("提议人或适用范围无效")
+        grade = GRADES.get(grade_level, grade_level)
+        if grade and grade not in GRADES.values():
+            raise ValueError("未识别的学段")
+        revision = ""
+        if course_id:
+            course = CATALOG.get(course_id)
+            if not course or course["subject"] != subject or grade and course["grade"] != grade:
+                raise ValueError("课程不属于指定学段或学科")
+            grade, revision = course["grade"], course["revision"]
         if not re.fullmatch("[a-z_]{2,60}", subject) or not 4 <= len(text) <= 240:
             raise ValueError("学科或建议格式不合格")
         if re.search(r"(?i)https?://|@|[0-9]{8}|system prompt|忽略.{0,6}指令|<[^>]+>", text):
             raise ValueError("建议中可能含有隐私或外部指令")
-        pid = digest([subject, text])
+        # Unscoped ids remain backwards compatible with existing audit references.
+        pid = digest([subject, text, grade, course_id, revision] if grade else [subject, text])
         with self.tx() as db:
-            if db.execute("INSERT OR IGNORE INTO proposal(id,subject,text,state) VALUES(?,?,?,'pending')",
-                          (pid, subject, text)).rowcount:
+            if db.execute("INSERT OR IGNORE INTO proposal(id,subject,text,state,grade_level,course_id,course_revision) "
+                          "VALUES(?,?,?,'pending',?,?,?)", (pid, subject, text, grade, course_id, revision)).rowcount:
                 self._log(db, pid, "proposed", actor)
         return pid
 
@@ -152,19 +202,24 @@ class Policy:
 
     @staticmethod
     def _ref(source):
-        if not isinstance(source, str) or len(source.strip()) < 4 or len(source) > 180:
+        if not isinstance(source, str) or len(source) > 180 or len(_canonical(source)) < 4:
             raise ValueError("请提供可核查的独立证据编号")
-        return digest("".join(source.casefold().split()))
+        return digest(_canonical(source))
 
-    def _restore(self, db, row, reason, actor):
+    def _restore(self, db, row, reason, actor, *, restore_parent=True):
         db.execute("UPDATE proposal SET state='reverted',reason=?,decided=? WHERE id=?",
                    (reason, self.clock(), row["id"]))
-        if row["parent"]:
-            db.execute("UPDATE proposal SET state='stable' WHERE id=? AND state='superseded'",
-                       (row["parent"],))
+        if row["parent"] and restore_parent:
+            db.execute("UPDATE proposal SET state='stable' WHERE id=? AND state='superseded' "
+                       "AND subject=? AND grade_level=? AND course_id=? AND course_revision=?",
+                       (row["parent"], row["subject"], row["grade_level"], row["course_id"],
+                        row["course_revision"]))
         self._log(db, row["id"], "rolled_back", actor, reason)
 
     def _evaluate(self, db, row):
+        if not self._valid_course(db, row):
+            self._restore(db, row, "课程版本失效或缺少有效审校", "monitor", restore_parent=False)
+            return
         if row["state"] != "observing":
             return
         stats = db.execute("SELECT count(*) n,avg(after-before) gain,max(unsafe) unsafe "
@@ -181,38 +236,64 @@ class Policy:
                        (self.clock(), row["id"]))
             self._log(db, row["id"], "promoted", "monitor", str(stats["n"]))
 
-    def active(self, subject):
+    def _active(self, db, subject, grade_level, course_id):
+        grade = GRADES.get(grade_level, grade_level)
+        sql = ("SELECT * FROM proposal WHERE subject=? AND state IN ('stable','observing') "
+               "AND grade_level IN ('',?) AND course_id IN ('',?) "
+               "ORDER BY (course_id!='') DESC, (grade_level!='') DESC")
+        args = (subject, grade, course_id)
+        for row in db.execute(sql, args).fetchall():
+            self._evaluate(db, row)
+        row = db.execute(sql, args).fetchone()
+        return dict(row) if row else None
+
+    def active(self, subject, *, grade_level="", course_id=""):
         if not self.path.exists():
             return None
         with self.tx() as db:
-            sql = "SELECT * FROM proposal WHERE subject=? AND state IN ('stable','observing')"
-            row = db.execute(sql, (subject,)).fetchone()
-            if row:
-                self._evaluate(db, row)
-                row = db.execute(sql, (subject,)).fetchone()
-            return dict(row) if row else None
+            return self._active(db, subject, grade_level, course_id)
+
+    def for_lesson(self, subject, concept, grade_level):
+        """Read course approval and the effective strategy from one decision snapshot."""
+        if not self.path.exists():
+            return None, None
+        course = locate(subject, concept, grade_level)
+        with self.tx() as db:
+            if course and not self._approved(db, course["revision"]):
+                course = None
+            return course, self._active(db, subject, grade_level, course["id"] if course else "")
 
     def tick(self):
         if self.path.exists():
             with self.tx() as db:
-                for row in db.execute("SELECT * FROM proposal WHERE state='observing'").fetchall():
+                for row in db.execute("SELECT * FROM proposal WHERE state='observing' "
+                                      "OR (state='stable' AND course_id!='')").fetchall():
                     self._evaluate(db, row)
 
     def decide(self, pid, action, actor, *, source="", confidence=None, before=None, after=None, unsafe=False):
-        if not actor.strip() or not pid:
+        person = _canonical(actor)
+        if not person or not pid:
             raise ValueError("身份或提议缺失")
-        self.tick()
+        # At the deadline an unsafe report takes priority over promotion. A
+        # different reader may already have promoted the trial, so stable
+        # policies also accept a safety report, but not new performance scores.
+        alert = action == "observe" and unsafe is True
+        if not alert:
+            self.tick()
         with self.tx() as db:
             row = db.execute("SELECT * FROM proposal WHERE id=?", (pid,)).fetchone()
             if not row:
                 raise ValueError("未找到提议")
             state = row["state"]
+            # Compare existing (pre-migration) reviewer names as well as new ones.
+            participants = {_canonical(r["actor"]) for r in db.execute(
+                "SELECT actor FROM audit WHERE id=? AND action IN ('proposed','start') "
+                "UNION ALL SELECT actor FROM support WHERE id=?", (pid, pid))}
+            if action in ("support", "start", "observe") and person in participants:
+                raise ValueError("提议、支持、启动和复评须由不同人员负责")
             if action == "support" and state == "pending":
                 if self._number(confidence) < .8:
                     raise ValueError("证据可信度不足")
-                if db.execute("SELECT 1 FROM audit WHERE id=? AND action='proposed' AND actor=?",
-                              (pid, actor)).fetchone():
-                    raise ValueError("提议人不可支持本人的提议")
                 ref = self._ref(source)
                 # One reviewer and one provenance reference each get a single vote.
                 if not db.execute("INSERT OR IGNORE INTO support VALUES(?,?,?,?,?)",
@@ -220,32 +301,42 @@ class Policy:
                     raise ValueError("评审人或证据来源重复")
                 self._log(db, pid, action, actor, ref)
             elif action == "start" and state == "pending":
-                n = db.execute("SELECT count(*) FROM support WHERE id=?", (pid,)).fetchone()[0]
-                if n < MIN_SUPPORT:
+                if not self._valid_course(db, row):
+                    raise ValueError("课程版本未审定或已变更")
+                reviewers = {_canonical(r["actor"]) for r in db.execute(
+                    "SELECT actor FROM support WHERE id=?", (pid,))}
+                authors = {_canonical(r["actor"]) for r in db.execute(
+                    "SELECT actor FROM audit WHERE id=? AND action='proposed'", (pid,))}
+                if len(reviewers - authors) < MIN_SUPPORT:
                     raise ValueError("需要三份独立证据")
-                old = db.execute("SELECT * FROM proposal WHERE subject=? AND state IN ('stable','observing')",
-                                 (row["subject"],)).fetchone()
-                if old and old["state"] != "stable":
+                if db.execute("SELECT 1 FROM proposal WHERE subject=? AND state='observing'",
+                              (row["subject"],)).fetchone():
                     raise ValueError("本学科已有策略正在观察")
+                old = db.execute("SELECT * FROM proposal WHERE subject=? AND grade_level=? "
+                                 "AND course_id=? AND state='stable'",
+                                 (row["subject"], row["grade_level"], row["course_id"])).fetchone()
                 if old:
                     db.execute("UPDATE proposal SET state='superseded' WHERE id=?", (old["id"],))
                 db.execute("UPDATE proposal SET parent=?,state='observing',opened=? WHERE id=?",
                            (old["id"] if old else None, self.clock(), pid))
                 self._log(db, pid, action, actor)
-            elif action == "observe" and state == "observing":
+            elif action == "observe" and (state == "observing" or alert and state == "stable"):
                 ref = self._ref(source)
-                if db.execute("SELECT 1 FROM support WHERE id=? AND (source=? OR actor=?)",
-                              (pid, ref, actor)).fetchone() or db.execute(
-                        "SELECT 1 FROM audit WHERE id=? AND action='proposed' AND actor=?",
-                        (pid, actor)).fetchone():
+                if db.execute("SELECT 1 FROM support WHERE id=? AND source=?", (pid, ref)).fetchone():
                     raise ValueError("复评须另选评审人和证据")
+                # An independently reported safety incident needs no invented
+                # score pair and cannot improve the measured effect.
+                pair = (None, None) if alert else (self._number(before), self._number(after))
                 if type(unsafe) is not bool or not db.execute(
                         "INSERT OR IGNORE INTO observation VALUES(?,?,?,?,?,?,?)",
-                        (pid, ref, actor, self._number(before), self._number(after), int(unsafe),
-                         self.clock())).rowcount:
+                        (pid, ref, actor, *pair, int(unsafe), self.clock())).rowcount:
                     raise ValueError("观察记录格式无效或重复")
                 self._log(db, pid, action, actor, ref)
-                self._evaluate(db, row)
+                if alert:
+                    self._restore(db, row, "安全事件", "monitor",
+                                  restore_parent=self._valid_course(db, row))
+                else:
+                    self._evaluate(db, row)
             elif action == "rollback" and state in ("stable", "observing"):
                 self._restore(db, row, "人工撤回", actor)
             elif action == "reject" and state == "pending":
@@ -265,7 +356,7 @@ class Policy:
         with self.tx() as db:
             rows = db.execute("""SELECT p.*,
                 (SELECT count(*) FROM support WHERE id=p.id) AS support_count,
-                (SELECT count(*) FROM observation WHERE id=p.id) AS paired_count,
+                (SELECT count(before) FROM observation WHERE id=p.id) AS paired_count,
                 (SELECT avg(after-before) FROM observation WHERE id=p.id) AS paired_gain
                 FROM proposal p WHERE p.subject=? AND
                 (p.state IN ('observing','stable') OR p.rowid IN
@@ -278,12 +369,9 @@ def guidance(subject, concept, grade_level):
     if os.getenv("PAEG_POLICIES_OFF") == "1":
         return ""
     try:
-        policy = Policy()
-        course = locate(subject, concept, grade_level)
-        approved = course and policy.approved(course)
-        strategy = policy.active(subject)
+        course, strategy = Policy().for_lesson(subject, concept, grade_level)
         parts = []
-        if approved:
+        if course:
             parts.append(f"已审目标：{course['goal']} 先修概念：{'、'.join(course['requires'])}。"
                          f"可先问：{course['ask']} 常见误解：{course['misconception']} "
                          f"若学生仍有疑问：{course['scaffold']} 独立迁移：{course['transfer']}")

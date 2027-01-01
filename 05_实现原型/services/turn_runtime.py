@@ -20,6 +20,7 @@ class Turn:
     status: str = "processing"
 
 
+receipts = ContextVar("paeg_model_receipts", default=None)
 current: ContextVar[Turn | None] = ContextVar("paeg_turn", default=None)
 
 

@@ -14,7 +14,7 @@ PAEG v0.5 模型接口层（ModelAPI）。
 """
 
 import json
-from services.turn_runtime import reasoning_setting
+from services.turn_runtime import reasoning_setting, receipts
 import os
 import sys
 from typing import Optional
@@ -134,6 +134,10 @@ class OpenAICompatModelAPI(ModelAPI):
             with self._send(req) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             msg = data["choices"][0]["message"]
+            log = receipts.get()
+            if log is not None and self._base_url == "https://api.deepseek.com/v1" and msg.get("content"):
+                log.append({"model": str(data.get("model") or self._model)[:64],
+                            "tokens": int((data.get("usage") or {}).get("total_tokens", 0))})
             # v0.19：若模型请求工具调用，返回完整 message（含 tool_calls）
             if msg.get("tool_calls"):
                 return json.dumps({
@@ -150,6 +154,8 @@ class OpenAICompatModelAPI(ModelAPI):
                 raise ModelError("模型没有返回可供展示的正文")
             return content
         except error.HTTPError as e:
+            if receipts.get() is not None:
+                receipts.get().append({"error":e.code})
             detail = e.read().decode("utf-8", errors="replace")[:300]
             raise ModelError.from_http(e.code, detail) from e
         except error.URLError as e:

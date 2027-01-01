@@ -7,7 +7,6 @@ import sqlite3
 import time
 from contextlib import closing
 
-from services import course_policy as courses, learning_evidence as scores
 
 INSTRUCTIONS = {
     "basic": "先核对一个必要的先修概念，用具体例子搭桥，每步只引入一个新关系。",
@@ -15,7 +14,11 @@ INSTRUCTIONS = {
     "draw": "优先用标有单位的示意图或对照表，要求学生把关系转述为一句话。",
     "read": "用短段落辨析相近概念，留下一个需要学生自己补全的推理步骤。",
     "try": "请学生先预测一个结果，再用一个简短任务检验其理由。",
-    "short": "本轮只处理一个关键判断，随后停下等候学生。",
+    "short": "用短句，只处理一个关键判断，随后停下等候学生。",
+    "plain": "只用文字说明，不使用图表、示意图或表格。",
+    "detail": "分步骤解释条件、依据和因果联系，避免省略关键推理。",
+    "ask": "本轮只提出一个能帮助学生自己推理的问题，不公布结论、答案或解题步骤。",
+    "tell": "本轮先直接说明关键理由，不用提问代替解释。",
     "contrast": "上次同版本审校题未答对，先用对照例定位遗漏条件，再撤去提示复问。不要给学生贴标签。",
     "transfer": "上次独立题答对，换一个情境核对推理。不能据一次作答宣布已掌握。",
     "due": "已进入延迟复测期，先让学生独立作答另一题，在提交之前不要给出答案或暗示。",
@@ -29,8 +32,74 @@ _PREFS = {
 }
 
 
+# Match only explicit requests in this turn. Never parse a note, document or topic
+# label into a policy. The generic directives are local constants.
+_IGNORE_HISTORY = re.compile(
+    r"(?:不要?|别|无需|禁止|请勿|忽略|忘掉|忘记|不用|不再|无须)"
+    r"(?:再|去|使用|用|看|参考|引用|考虑|读取|调用|根据|结合|依据|回顾|提及|提到|讲到|带入|提|联系|沿用|调取|提取|关联|管|记得|记住|回忆|依赖){0,3}"
+    r"(?:我|我的|我俩|我们|学习|长期|聊天|课堂|这些|任何|全部|的|所有|过往的|之前的|以前的|历史的|过去的){0,3}"
+    r"(?:历史|对话|以前|之前|过往|过去|记忆|记录|笔记|上次|上轮|上节课|旧|画像|原来|前面|先前|偏好)|"
+    r"(?:不使用|关闭|禁用|停用|关掉)(?:长期|跨会话|学习)?记忆|(?:忘掉|忽略)(?:前文|上下文)|"
+    r"(?:仅|只)(?:看|依据|使用|根据|参考|考虑|回答)(?:我|我的)?(?:本轮|本次|当前|这次|这条|这个问题)|"
+    r"(?:ignore|skip|without|forget|do not use|don't use)\s+(?:my |the |all |previous |past |prior )*"
+    r"(?:history|memory|notes|conversations?|messages?|chats?)\b", re.I)
+
+
+def ignore_history(student):
+    return bool(isinstance(student, str) and _IGNORE_HISTORY.search(student))
+
+
+def study_notes(learner):
+    """The gateway supplies only consented, unexpired notes. No history-store fallback."""
+    uid = getattr(learner, "id", None)
+    if not isinstance(uid, str) or not re.fullmatch(r"u[0-9]+|web_[A-Za-z0-9_-]{1,100}", uid):
+        return ()
+    if getattr(learner, "_study_notes_owner", None) != uid:
+        return ()
+    items = getattr(learner, "_study_notes", None)
+    if not isinstance(items, list):
+        return ()
+    notes = []
+    for item in reversed(items[-3:]):
+        if not isinstance(item, str):
+            continue
+        value = " ".join(item[:720].split())
+        value = re.sub(r"[\w.+-]+@[\w.-]+|\d{7,}", "〔已省略〕", value)[:180]
+        if value and value not in notes:
+            notes.append(value)
+    return tuple(reversed(notes))
+
+
+def turn_preferences(student):
+    """Select mutually exclusive controls independently by dimension, latest clause wins."""
+    if not isinstance(student, str):
+        return {}
+    picked = {}
+    for part in re.split(r"[，,。！？；;!\n]", student):
+        if re.search(r"(?:不要?|不用|别|无需|不想|不喜欢|不需要|不再|去掉|取消|禁止|请勿).{0,5}(?:图|表格|对照表)|只用文字|纯文字", part):
+            picked["format"] = "plain"
+        elif re.search(r"(?:用|给我|喜欢|偏好|希望|请|想看|需要|画|做).{0,6}(?:图表|表格|对照表|示意图|一张图|个图|图解)", part):
+            picked["format"] = "draw"
+        if re.search(r"(?:不要|不用|别).{0,3}(?:长篇|展开|详细|太长)", part):
+            picked["length"] = "short"
+        elif re.search(r"(?:不要|不用|别).{0,3}(?:短句|简略|简短)|(?:详细|展开|细致|仔细)(?:地|一点|讲|说|解释|推导|分析|些|$)", part):
+            picked["length"] = "detail"
+        elif re.search(r"短句|简短|简洁|简明|少说|短一点|简略|长话短说|一句话", part):
+            picked["length"] = "short"
+        if re.search(r"只(?:想听|想要|给|提|问).{0,7}(?:问题|问句|提示|一问)|(?:不要?|不用|别|请勿).{0,6}(?:答案|结论)|让我自己(?:想|思考|推理|做)", part):
+            picked["interaction"] = "ask"
+        elif re.search(r"直接(?:给我|给出|讲|解释|告诉我|说)|(?:不要?|不用|别).{0,4}(?:提问|问我)", part):
+            picked["interaction"] = "tell"
+        if re.search(r"基础(?:很|比较)?(?:差|薄弱|弱)|零基础|从基础|从头讲|通俗一点", part):
+            picked["depth"] = "basic"
+        elif re.search(r"深入(?:讲|解释|分析|推导)|严格推导", part):
+            picked["depth"] = "derive"
+    return picked
+
+
 def recent(learner, subject, concept):
     """Use the latest actual result only for this learner on the current approved revision."""
+    from services import course_policy as courses, learning_evidence as scores
     uid = str(getattr(learner, "id", ""))
     db = scores.store()
     if not db or not db.path.exists() or not re.fullmatch(r"u[0-9]+|web_[A-Za-z0-9_-]{1,100}", uid):
@@ -72,7 +141,7 @@ def context_for(learner, subject, concept):
         if moves:
             ids.append("reviewed."+moves[0])
             chosen = moves if "due" in moves else moves + chosen
-    except (OSError, sqlite3.Error, ValueError):
+    except (ImportError, OSError, sqlite3.Error, ValueError):
         pass  # Missing, stale or unavailable records must not imply weakness.
     if chosen == ["due"]:
         return {"instruction":INSTRUCTIONS["due"],"source_ids":["reviewed.due"],"evidence":""}

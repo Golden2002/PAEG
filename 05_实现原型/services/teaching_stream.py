@@ -1542,7 +1542,7 @@ def _generate_turn(data, _rollout_id, services: TeachingServices, _generation):
         _remaining = _steps_all[len(_steps_this_round):]
         save_progress(remaining=_remaining)
         if (_remaining and not kernel.guide and not kernel.style and not kernel.note
-                and not kernel.memory.instruction and not kernel.memory.evidence
+                and not kernel.private_context and not kernel.memory.instruction and not kernel.memory.evidence
                 and "guidance" not in kernel.warnings and os.getenv("PAEG_PREGEN", "1") != "0"):
             _warm_cache(learner, _generation, _remaining,
                         [*_prev_presentations, *_fs_shared.history], tone_info, _topic, subject,

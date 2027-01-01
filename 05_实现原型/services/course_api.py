@@ -102,7 +102,10 @@ def strategy(subject):
     try:
         action = data.get("action", "list")
         if action == "propose":
-            policy.propose(subject, data["text"], actor=actor)
+            scope = {k: data[k] for k in ("grade_level", "course_id") if k in data}
+            if any(not isinstance(v, str) or not v.strip() for v in scope.values()):
+                return jsonify(error="请明确适用的课程或学段。"), 400
+            policy.propose(subject, data["text"], actor=actor, **scope)
         elif action != "list":
             pid = data["id"]
             if not policy.belongs_to(pid, subject):

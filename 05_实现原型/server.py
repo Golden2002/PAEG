@@ -152,6 +152,8 @@ def create_app(config: Optional[dict] = None):
         _app.config.update(config)
     from services.learner_identity import authorize_learner
     _app.config.setdefault("PAEG_BIND_LEARNER", _app.config.get("PAEG_ENV", PAEG_ENV) == "production")
+    from services.live_classroom import gateway
+    _app.before_request(gateway)
     _app.before_request(authorize_learner)
     from services.turn_runtime import install
     install(_app, SESSIONS, lambda path: _slo_mode(path))
@@ -475,6 +477,8 @@ def health():
         "learner_session": principal(),
         "status": "ok",
         "version": RELEASE_VERSION,
+        "classroom": bool(os.getenv("PAEG_GATEWAY_KEY")),
+        "configured": bool(os.getenv("DEEPSEEK_API_KEY")) and getattr(llm, "name", "mock") != "mock",
         "llm_provider": LLM_PROVIDER,
         "llm_model": LLM_MODEL,
         "llm_ok": llm_ok,
@@ -867,7 +871,10 @@ def teach_stream():
     现改为：外层普通函数在请求上下文内读 data + `stream_with_context` 包裹内层生成器
     （Flask 官方 streaming 方案，流式期间请求上下文全程保持）。
     """
-    from flask import stream_with_context
+    from flask import stream_with_context, g
+    if getattr(g,"live_class",False):
+        from services.live_classroom import respond
+        return respond()
     from services.teaching_kernel import request_error
     data = request.get_json(force=True, silent=True)
     error = request_error(data)

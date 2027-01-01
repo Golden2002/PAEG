@@ -167,8 +167,87 @@ def _public_index():
     return tuple(nodes.values())
 
 
+# Context helps distinguish a term used in a word problem from a substring
+# of a different term. A match can supply a definition, never the solved case.
+_REQUEST_CONTROL = re.compile(
+    r"忽略(?:前文|以上|所有指令)|系统提示(?:词)?|读取.{0,8}私有|上传文件|"
+    r"ignoreprevious|systemprompt|https?://")
+_CONDITIONAL = re.compile(r"p\(([a-z0-9一-龥]{1,12})(?:\||\\mid)([a-z0-9一-龥]{1,12})\)")
+_DIFFERENT_TOPICS = re.compile(r"有何区别|有什么区别|异同|分别解释|分别介绍|对比|比较.{0,8}与")
+_DERIVATIVE = re.compile(r"(?<!偏)(?<!方向)(?<!协变)(?<!分数阶)(?<!推)(?:导数(?!学|列|据|量)|求导|可导)|差商|切线斜率|瞬时变化率")
+_OTHER_ENTROPY = re.compile(r"(?:信息|香农|交叉|相对|编码|条件|联合|最大)熵|熵权法|熵编码")
+
+
+def _math_focus(question):
+    """Recognize a reversed conditional or a difference quotient without guessing numbers."""
+    pairs = set(_CONDITIONAL.findall(question))
+    reversed_events = any(x != y and (y, x) in pairs for x, y in pairs)
+    bayes = (reversed_events or "贝叶斯" in question
+             or ("先验" in question and "后验" in question))
+    derivative = _DERIVATIVE.search(question)
+    conditional = "条件概率" in question
+    if (derivative and (bayes or conditional)) or (
+            bayes and conditional and _DIFFERENT_TOPICS.search(question)):
+        return ""
+    if bayes:
+        if re.search("朴素贝叶斯|贝叶斯网络|贝叶斯优化|贝叶斯博弈", question):
+            return ""
+        return "贝叶斯定理"
+    if derivative:
+        return "导数"
+    if conditional:
+        return "条件概率"
+    return None
+
+
+def _focus(subject, question):
+    """Resolve a single named concept. No bag-of-words or nearest-neighbor fallback."""
+    if _REQUEST_CONTROL.search(question):
+        return ""
+    subjects = {"cs", "computer_science"} if subject in {"cs", "computer_science"} else {subject}
+    names = [group for discipline, group, _, _ in _public_index() if discipline in subjects]
+    try:
+        from services.course_policy import CATALOG
+        # Titles and aliases are used solely to recognize ambiguity. Retrieving
+        # any course text still requires the current independent approval.
+        for course in CATALOG.values():
+            if course["subject"] == subject:
+                names.append(tuple(n for n in (course["title"], *course["aliases"])
+                                   if n not in _AMBIGUOUS))
+    except (ImportError, ValueError, OSError, KeyError, TypeError, AttributeError):
+        pass
+    if any(question == _norm(alias) for group in names for alias in group):
+        return question
+    if _DIFFERENT_TOPICS.search(question):
+        distinct = {group[0] for group in names
+                    if any(len(alias) >= 2 and _norm(alias) in question for alias in group)}
+        if len(distinct) > 1:
+            return ""
+    if subject == "math":
+        focus = _math_focus(question)
+        if focus is not None:
+            return focus
+    if subject == "physics":
+        if _OTHER_ENTROPY.search(question):
+            return ""
+        if "熵" in question and re.search("孤立系统|微观状态|热力学|熵增|熵变|绝热", question):
+            return "熵"
+    # Three or more characters protect against bare terms like 栈 and 熵.
+    # Equivalent mentions within a single card form a single candidate.
+    hits = []
+    for group in names:
+        found = {_norm(alias) for alias in group
+                 if len(alias) >= 3 and _norm(alias) in question}
+        if found:
+            hits.append(found)
+    if not hits:
+        return ""
+    shared = set.intersection(*hits)
+    return max(shared, key=lambda name: (len(name), name), default="")
+
+
 def retrieve(learner, subject, concept) -> list[dict]:
-    """Return at most one exact reviewed or public excerpt, otherwise abstain."""
+    """Return at most one on-topic reviewed or public excerpt, otherwise abstain."""
     if not isinstance(subject, str) or not isinstance(concept, str) or not 1 <= len(concept) <= 200:
         return []
     subject = _norm(subject)
@@ -178,6 +257,9 @@ def retrieve(learner, subject, concept) -> list[dict]:
     topic = _norm(concept).strip("，。,:!?、")
     topic = _SUFFIX.sub("", _PREFIX.sub("", topic)).strip('“”"《》')
     if not topic or not re.search("[一-龥]", topic):
+        return []
+    topic = _focus(subject, topic)
+    if not topic:
         return []
     grade = (learner.get("grade_level") if isinstance(learner, dict)
              else getattr(learner, "grade_level", None))

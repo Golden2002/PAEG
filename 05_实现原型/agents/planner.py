@@ -79,6 +79,8 @@ class Planner:
             prefix, _, rest = PLANNER_SYSTEM_PROMPT.partition("## 学生上下文")
             _, sep, schema = rest.partition("## 策略知识库")
             base = (prefix + sep + schema).replace("{{", "{").replace("}}", "}")
+            if getattr(learner, "_live_classroom", False):
+                base = "本轮只规划一个完整的师生对话步骤，优先回应本轮提问，衔接最近的修正。只生成一个 step。\n" + base
             prompt = compose(
                 "planner", learner=learner, subject=subject, concept=concept, model=self.model, base=base,
                 task=(("grade", getattr(learner, "grade_level", ""), 40),

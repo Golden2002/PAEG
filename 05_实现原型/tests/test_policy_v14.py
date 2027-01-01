@@ -174,3 +174,173 @@ def test_review_keys_private_and_no_storage_session(env, monkeypatch):
     assert result["reviewed"] and result["mastery_delta"] > 0
     assert issue("first")["stem"] == BIO["items"][1]["stem"]
     assert issue("other")["stem"] == BIO["items"][0]["stem"]
+
+
+def _support(policy, pid):
+    for n in range(3):
+        policy.decide(pid, "support", f"reviewer-{n}", source=f"{pid}-{n}", confidence=.95)
+
+
+def _pairs(policy, pid):
+    for n in range(5):
+        policy.decide(pid, "observe", "auditor", source=f"pair-{pid}-{n}", before=.4, after=.7)
+
+
+def test_canonical_independence_including_launch_reviewer(env):
+    policy, _, _ = env
+    pid = policy.propose(SUBJECT, "请分别辨认两种过程。", actor="Author")
+    with pytest.raises(ValueError):
+        policy.decide(pid, "support", "Ａｕｔｈｏｒ", source="trial-a", confidence=1)
+    policy.decide(pid, "support", "Reader1", source="trial-a", confidence=1)
+    for person, origin in (("read\u200ber1", "trial-b"), ("r2", "ＴＲＩＡＬ－Ａ"),
+                           ("r3", "trial-\u200ba"), ("r4", "a b c")):
+        with pytest.raises(ValueError):
+            policy.decide(pid, "support", person, source=origin, confidence=1)
+    for n in (2, 3):
+        policy.decide(pid, "support", f"reader{n}", source=f"item-{n}", confidence=.8)
+    for person in ("author", "reader1", "READER2"):
+        with pytest.raises(ValueError):
+            policy.decide(pid, "start", person)
+    policy.decide(pid, "start", "chair")
+    for person in ("aUthor", "Reader2", "ＣＨＡＩＲ"):
+        with pytest.raises(ValueError):
+            policy.decide(pid, "observe", person, source="new-trial", before=.4, after=.8)
+    assert policy.records(SUBJECT)[0]["paired_count"] == 0
+
+
+@pytest.mark.parametrize("reader_first", [False, True])
+def test_safety_report_at_deadline_and_after_promotion(env, reader_first):
+    policy, now, _ = env
+    pid = start(policy)
+    _pairs(policy, pid)
+    now[0] += cp.WINDOW
+    if reader_first:
+        assert policy.active(SUBJECT)["state"] == "stable"
+    policy.decide(pid, "observe", "independent", source="safety-incident", unsafe=True)
+    assert policy.active(SUBJECT) is None
+    row = policy.records(SUBJECT)[0]
+    assert row["state"] == "reverted" and row["reason"] == "安全事件"
+    assert row["paired_count"] == 5 and row["paired_gain"] == pytest.approx(.3)
+    with policy.tx() as db:
+        decisions = [r[0] for r in db.execute("SELECT action FROM audit WHERE id=? ORDER BY seq", (pid,))]
+    assert decisions.count("promoted") == int(reader_first)
+    assert decisions.count("rolled_back") == 1
+
+
+def test_api_rejects_ambiguous_scope_and_cross_subject(env):
+    policy, _, client = env
+    def propose(**scope):
+        return client.post("/api/strategy/biology", headers={"X-Course-Key":"x"*32},
+                           json={"action":"propose", "text":"请核对细胞的两种反应。", **scope})
+    for invalid in ({"grade_level": ""}, {"course_id": None}, {"course_id": "math.slope"},
+                    {"course_id": BIO["id"], "grade_level": "middle_school"},
+                    {"course_id": "absent"}, {"grade_level": "unknown"}):
+        assert propose(**invalid).status_code in (400, 409)
+    assert policy.records(SUBJECT) == []
+    record = propose(course_id=BIO["id"]).json["records"][0]
+    assert (record["grade_level"], record["course_id"], record["course_revision"]) == (
+        "high_school", BIO["id"], BIO["revision"])
+    _support(policy, record["id"])
+    with pytest.raises(ValueError):
+        policy.decide(record["id"], "start", "chair")
+    assert policy.active(SUBJECT, grade_level="high_school", course_id=BIO["id"]) is None
+
+
+@pytest.mark.parametrize("end", ["unsafe", "withdrawal", "revision", "timeout"])
+def test_physics_trial_does_not_displace_unrelated_teaching(env, monkeypatch, end):
+    policy, now, _ = env
+    monkeypatch.setattr(cp, "Policy", lambda: policy)
+    topic = cp.CATALOG["physics.force"]
+    name = topic["title"]
+    def launch(text, **scope):
+        pid = policy.propose("physics", text, "author", **scope)
+        _support(policy, pid)
+        policy.decide(pid, "start", "chair")
+        return pid
+    def stabilize(pid):
+        _pairs(policy, pid)
+        now[0] += cp.WINDOW
+        policy.tick()
+    def guide(concept=name, grade="high_school"):
+        return cp.guidance("physics", concept, grade)
+    baseline = "请先选定研究对象。"
+    secondary = "请先标出坐标轴。"
+    trial = "请分别判断合力与速度的方向。"
+    stabilize(launch(baseline))
+    stabilize(launch(secondary, grade_level="高中"))
+    policy.review(topic["id"], topic["revision"], "synthetic", True, "隔离库中测试版本绑定")
+    pid = launch(trial, course_id=topic["id"])
+    assert trial in guide() and secondary not in guide()
+    assert secondary in guide("光的折射") and trial not in guide("光的折射")
+    assert baseline in guide(grade="undergraduate") and trial not in guide(grade="undergraduate")
+    assert not cp.guidance("biology", name, "high_school")
+    with pytest.raises(ValueError):
+        launch("试用中不得启动另一学段试验。", grade_level="middle_school")
+    if end == "unsafe":
+        policy.decide(pid, "observe", "independent", source="incident-sample", unsafe=True)
+    elif end == "withdrawal":
+        policy.review(topic["id"], topic["revision"], "synthetic", False, "模拟撤回教师核准")
+        policy.review(topic["id"], topic["revision"], "synthetic", True, "重新核准不能自动重启")
+    elif end == "revision":
+        monkeypatch.setitem(cp.CATALOG, topic["id"], dict(topic, revision="different"))
+        policy.tick()
+    else:
+        now[0] += cp.WINDOW
+    assert trial not in guide() and secondary in guide()
+    records = {r["id"]: r for r in policy.records("physics")}
+    assert records[pid]["state"] == "reverted"
+    assert sum(r["state"] == "stable" for r in records.values()) == 2
+
+
+def test_legacy_subject_policy_survives_scope_migration(env):
+    import sqlite3
+    from contextlib import closing
+    policy, _, _ = env
+    old = "先注明观察单位。"
+    pid = cp.digest([SUBJECT, old])
+    with closing(sqlite3.connect(policy.path)) as db, db:
+        db.executescript("""
+            CREATE TABLE proposal(id TEXT PRIMARY KEY, subject TEXT NOT NULL, text TEXT NOT NULL,
+                state TEXT NOT NULL, parent TEXT, opened REAL, decided REAL, reason TEXT);
+            CREATE UNIQUE INDEX current_policy ON proposal(subject) WHERE state IN ('observing','stable');
+        """)
+        db.execute("INSERT INTO proposal(id,subject,text,state) VALUES(?,?,?,'stable')", (pid,SUBJECT,old))
+    assert policy.propose(SUBJECT, old) == pid
+    assert policy.active(SUBJECT)["id"] == pid
+    scoped = policy.propose(SUBJECT, old, grade_level="high_school")
+    assert scoped != pid
+    _support(policy, scoped)
+    policy.decide(scoped, "start", "chair")
+    assert policy.active(SUBJECT, grade_level="高中")["id"] == scoped
+    assert policy.active(SUBJECT, grade_level="middle_school")["id"] == pid
+    assert len(policy.records(SUBJECT)) == 2
+
+
+def test_scoped_http_lifecycle_uses_server_identities_and_unscored_alarm(env, monkeypatch):
+    policy, _, client = env
+    staff = {name: {"subjects": ["physics"], "key": letter * 32}
+             for name, letter in zip(("writer", "first", "second", "third", "chair", "observer"), "abcdef")}
+    monkeypatch.setenv("PAEG_REVIEWERS", json.dumps(staff))
+    topic = cp.CATALOG["physics.force"]
+    policy.review(topic["id"], topic["revision"], "fixture", True, "仅在临时库中模拟课程已审")
+    def send(person, action, **data):
+        return client.post("/api/strategy/physics", json={"action":action, **data},
+                           headers={"X-Course-Key":staff[person]["key"]})
+    instruction = "请先比较速度方向和加速度方向。"
+    res = send("writer", "propose", text=instruction, grade_level="高中", course_id=topic["id"])
+    assert res.status_code == 200
+    pid = res.json["records"][0]["id"]
+    for person in ("first", "second", "third"):
+        assert send(person, "support", id=pid, source="lab-" + person, confidence=.9).status_code == 200
+    assert send("first", "start", id=pid, actor="chair").status_code == 409
+    assert send("chair", "start", id=pid).status_code == 200
+    assert instruction in cp.guidance("physics", topic["title"], "high_school")
+    assert instruction not in cp.guidance("physics", topic["title"], "undergraduate")
+    assert instruction not in cp.guidance("physics", "平面镜成像", "high_school")
+    assert send("chair", "observe", id=pid, actor="observer", source="lab-4",
+                before=.1, after=.8).status_code == 409
+    stopped = send("observer", "observe", id=pid, source="lab-emergency", unsafe=True)
+    assert stopped.status_code == 200
+    row = stopped.json["records"][0]
+    assert row["state"] == "reverted" and row["paired_count"] == 0 and row["paired_gain"] is None
+    assert instruction not in cp.guidance("physics", topic["title"], "high_school")

@@ -11,7 +11,7 @@ import os
 from typing import Iterator, Literal
 
 from world_view import select_tone
-from services import prompt_layers
+from services import learner_memory, prompt_layers
 
 
 log = logging.getLogger("paeg")
@@ -132,9 +132,12 @@ class TeachingKernel:
         self.session = session
         self.learner = session.learner
         self.student_input = student_input or session.concept
-        self.topic = teaching_topic or session.concept
+        self.ignore_history = learner_memory.ignore_history(self.student_input)
+        self.requests = learner_memory.turn_preferences(self.student_input)
+        self.private_context = bool(self.ignore_history or self.requests or learner_memory.study_notes(self.learner))
+        self.topic = self.student_input if self.ignore_history else teaching_topic or session.concept
         self.tone = select_tone(session.subject)
-        self.history = list(history or [])[-20:]
+        self.history = [] if self.ignore_history else list(history or [])[-20:]
         self.subtopic = subtopic
         self.free_form = free_form  # teach_concept is deliberately a pair of unplanned examples
         self.phase = "new"
@@ -261,8 +264,9 @@ class TeachingKernel:
             s.concept, self.paeg.model), "normal")
         self.learner._teaching_mode = s.teaching_mode
         from context_bundle import inject_user_model
-        self._optional("user_model", lambda: inject_user_model(
-            self.learner, self.history, getattr(self.learner, "self_description", "")))
+        if not self.ignore_history:
+            self._optional("user_model", lambda: inject_user_model(
+                self.learner, self.history, getattr(self.learner, "self_description", "")))
         return _invoke(self.paeg.diagnostor.run, dict(learner=self.learner,
                        question=prompt or s.concept, subject=s.subject), ("learner", "question", "subject"))
 
@@ -293,7 +297,7 @@ class TeachingKernel:
             return self.modeler.run(
                 model=self.paeg.model, learner=self.learner,
                 history=self.history + [{"role": "user", "content": self.student_input}], subject=s.subject)
-        self.individuality = self._optional("individuality", model, {}) or {}
+        self.individuality = {} if self.ignore_history else self._optional("individuality", model, {}) or {}
         def guidance():
             from services.course_policy import guidance
             return guidance(s.subject, self.topic, getattr(self.learner, "grade_level", "high_school"))
@@ -326,7 +330,10 @@ class TeachingKernel:
                 raise StageError("教学步骤超出计划")
         self.step = step
         control = ind.get("control") or {}
-        if cached and not (self.guide or self.style or self.note or retry
+        trace = (cached or {}).get("prompt_trace") or {}
+        if cached and not (self.guide or self.style or self.note or retry or self.private_context
+                           or "study_notes" in trace.get("sources", ())
+                           or "current_request" in trace.get("layers", ())
                            or self.memory.personalized
                            or self.memory.evidence and cached.get("prompt_trace")
                            or self.session.evaluations and self.session.evaluations[-1].get("reply_feedback")):
@@ -361,12 +368,17 @@ class TeachingKernel:
         subject = self.session.subject
         generated = presentation.get("llm_generated")
         refiner = getattr(self.paeg, "refiner", None)
-        if generated and refiner:
+        # Do not turn a single diagnostic question into a worked solution through
+        # automatic additions after generation. The language gate still runs.
+        compact = (self.requests.get("interaction") == "ask" or self.requests.get("length") == "short"
+                   or not self.ignore_history and "length" not in self.requests
+                   and learner_memory.INSTRUCTIONS["short"] in self.memory.instruction)
+        if generated and refiner and not compact:
             refined = self._optional("refiner", lambda: refiner.refine(
                 presentation["content"], context=f"教学：{subject} - {concept}"))
             if isinstance(refined, str) and refined.strip() and refined != presentation["content"]:
                 presentation.update(content=refined, refined=True)
-        if generated and os.environ.get("PAEG_GRADE_GATE", "1") != "0":
+        if generated and not compact and os.environ.get("PAEG_GRADE_GATE", "1") != "0":
             from services.grade_quality_gate import (
                 check_grade_features, refine_for_grade, check_content_depth, refine_content_depth)
             grade = getattr(self.learner, "grade_level", None) or "high_school"
