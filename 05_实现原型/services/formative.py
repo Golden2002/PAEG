@@ -64,6 +64,11 @@ def _proposal(text, raw):
     return kind, raw.get("related") is True, raw.get("check")
 
 
+def context_only(text):
+    """A context-free expression of difficulty belongs in the current exchange."""
+    return bool(_STUCK.fullmatch(re.sub(r"[，。！!,、\s.]", "", text)))
+
+
 def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
     """Use scoped history only. Neither summaries nor model output grant credit."""
     if wants_space(text):

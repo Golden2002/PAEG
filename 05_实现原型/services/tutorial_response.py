@@ -101,11 +101,15 @@ def respond(model, prompt, question):
     if stem:
         ask = False
     no_exam = re.search(r"(?:先不|别|不要|不用|请勿)(?:再)?(?:出|给|留|布置)(?:新|练习|变式)?题",question)
-    from services import formative
+    from services import formative, gas_exchange
     action_key = prompt.trace.get("teaching_decision", {}).get("move", "normal")
     if action_key in formative.GUIDES:
         ask = action_key == "probe"
     rules = []
+    carbon = (action_key != "wait" and intent in ("explain","feedback")
+              and gas_exchange.applies(question))
+    if carbon:
+        rules.append(gas_exchange.GUIDE)
     single = intent == "explain" and not ask and not stem and _one_example(question)
     if single:
         rules.append("学生只请求一个例子。围绕同一个例子解释清楚，说明它为何能回答原问题后结束。不要另举对比例、追加练习或反问。")
@@ -196,6 +200,10 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
+        if carbon:
+            issue = gas_exchange.issue(question, answer)
+            if issue:
+                errors.append(issue)
         issue = formative.issue(action_key, answer)
         if issue:
             errors.append(issue)

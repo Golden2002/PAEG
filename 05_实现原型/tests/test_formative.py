@@ -102,3 +102,73 @@ def test_subject_scoping_for_unlabelled_plant_question():
     assert resolve_subject("还是说不出来。", "biology") == "biology"
     assert resolve_subject("上次那道光合作用题", "") == "biology"
     assert resolve_subject("换个问题，求两次摸球的条件概率。", "biology") == "math"
+
+
+def test_same_question_different_help_and_session_boundaries(edge):
+    """Only the reviewed lesson can grade. A retained note cannot replay a prior move."""
+    client, headers, model = edge
+    question = "当导数在该点等于零时，这个点一定是极值点吗？"
+    reason = "我改正了。因为原点两侧函数都递增，所以这里没有极值。"
+    note = "修正：原点两侧函数都递增，原点不是极值点。"
+    drafts = iter(["你可以比较这个点左右两侧的函数值。", "你能用自己的话解释要比较的是什么吗？",
+                   "例如在一条上坡路上，先看停下前的高度变化。", "这个判断有依据，原点两侧都在增加。",
+                   "这里的关键是原点两侧的单调性。", "能补充一下原来的函数吗？"])
+    users = []
+    def fake(req):
+        messages = json.loads(req.data)["messages"]
+        system = messages[0]["content"]
+        reply = "{}"
+        if "教学规划专家" in system:
+            reply = json.dumps({"learning_intent":"feedback","observation":observe(reason,"revision"),
+                                "steps":[dict(step_id=1,topic="极值",type="present",bloom="apply")]})
+        elif "一对一交流" in system:
+            users.append(messages[-1]["content"])
+            reply = next(drafts)
+        elif "仅返回一个简短中文学习记录" in system:
+            reply = note if reason in messages[-1]["content"] else ""
+        return io.BytesIO(json.dumps({"choices":[{"message":{"content":reply}}],
+                          "model":"deepseek-flash","usage":{"total_tokens":133}}).encode())
+    model._send = fake
+    def post(q, session="c", enabled=True, notes=()):
+        profile = dict(remember=enabled,notes=list(notes),note_subjects=["math"]*len(notes))
+        response = client.post("/api/teach",headers={**headers,"X-Paeg-Session":"web_"+session*48},
+                               json=dict(subject="general",concept=q,_profile=profile))
+        assert response.status_code == 200
+        return response.json
+
+    assert post(question)["subject_detected"] == "math"
+    first = post("嗯，懂了。")
+    assert first["teaching_decision"]["move"] == "probe" and "_study_note" not in first
+    assert post("还是说不出来。")["teaching_decision"]["reflection"] == "retry_with_example"
+    result = post(reason)
+    assert result["teaching_decision"]["reflection"] == "reduce_support"
+    saved = result["_study_note"]["text"]
+    assert "本人订正" in saved and "待核实" in saved
+    resumed = post("上次那道导数题，请直接解释。", "d", True, [saved])
+    assert resumed["memory_used"] and saved in users[-1] and question not in users[-1]
+    assert resumed["teaching_decision"]["previous"] == "none"
+    isolated = post("上次那道导数题是多少？", "e", False, [saved])
+    assert isolated["teaching_decision"]["move"] == "clarify"
+    assert not isolated["memory_used"] and saved not in users[-1]
+
+
+def test_gas_balance_rejects_inverted_explanation_even_with_correct_arithmetic():
+    from services.gas_exchange import applies, issue
+    from test_tutorial_response import answer
+    question = "光下叶片每小时净吸收13毫克二氧化碳，同时呼吸每小时释放4毫克。总固定量怎么算？"
+    bad = "净吸收量＝总固定量－呼吸释放量，所以总固定量＝13＋4＝17毫克。呼吸消耗的4毫克也要算进光合作用固定的总量。"
+    good = "呼吸每小时释放了4毫克二氧化碳，所以光合作用每小时固定的二氧化碳为13＋4＝17毫克。"
+    assert applies(question) and not applies(question+"还要考虑氧气。")
+    assert issue(question, bad) and issue(question, "总固定速率为17毫克。")
+    assert issue(question, "呼吸消耗了4毫克二氧化碳。")
+    assert not issue(question, "呼吸消耗有机物，每小时释放4毫克二氧化碳。")
+    assert not issue(question, "“呼吸消耗二氧化碳”这个说法有误。")
+    assert answer(question, bad, good) == good
+    with pytest.raises(ValueError):
+        answer(question, bad, bad)
+
+
+def test_not_every_obstacle_is_a_useful_long_term_note():
+    from services.formative import context_only
+    assert context_only("还是说不出来。")
+    assert not context_only("我还是说不出来导数为零为什么不够。")

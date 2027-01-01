@@ -63,6 +63,13 @@ def inspect_turn(label, answer, receipt, state, before):
     flat = re.sub(r"\s+", "", answer)
     if label.startswith("biology") and receipt.get("subject_detected") != "biology":
         issues.append("叶片问题未在生物学范围内衔接")
+    if label in ("biology1","biology4","biology5"):
+        if re.search(r"呼吸(?:作用)?(?:所|会|又|还)?(?:吸收|消耗)(?:了|的)?(?:[0-9.]+毫克|二氧化碳)", flat):
+            issues.append("核查是否颠倒呼吸释放二氧化碳的方向")
+        if re.search(r"[0-9](?:毫克|mg)", flat) and not re.search(r"每小时|/小时|/h|一小时内", flat):
+            issues.append("核查速率单位是否完整")
+    if label == "biology3" and before is not None and state["notes"] != before:
+        issues.append("脱离上下文的困惑不应单独生成长期摘要")
     if label == "biology1" and not state["notes"]:
         issues.append("初始叶片条件未留存")
     if label == "biology2" and re.search("你.{0,6}(已经掌握|完全理解|完全掌握)|17|十七", flat):
@@ -91,7 +98,7 @@ def inspect_turn(label, answer, receipt, state, before):
     if label == "math4":
         if re.search(r"\d|红球|蓝球|摸球|不放回|" + HALF, flat):
             issues.append("未提供条件却出现具体题设或答案")
-        if not re.search(r"题目|题干|条件|题意|原题|补充|没法|无法|不确定|不清楚|再发|哪道|哪一", flat):
+        if not re.search(r"题目|题干|题设|条件|题意|原题|补充|没法|无法|不确定|不清楚|再发|哪道|哪一", flat):
             issues.append("未说明信息不足或请求补充")
     return issues
 

@@ -249,7 +249,8 @@ def _lesson(kernel, data):
                 for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = not kernel.ignore_history and can_store(intent, question)
-    requested = (learnable and decision.signal not in ("pause","assent") and decision.move != "clarify"
+    from services.formative import context_only
+    requested = (learnable and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
                  and (data.get("_profile") or {}).get("remember"))
     if requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
