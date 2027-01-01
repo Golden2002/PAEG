@@ -210,7 +210,7 @@ for _name, _code in _TEMPLATES.items():
     _TEMPLATES[_name] = _code
 
 # §3.100 ⭐ 3B1B 公式推导链模板（TransformMatchingTex 渐进披露 + hook + recap）
-_TEMPLATES['derivative_chain'] = '''from manim import *
+_TEMPLATES['derivative_chain'] = r'''from manim import *
 import numpy as np
 
 class DerivativeChainScene(Scene):
@@ -223,31 +223,39 @@ class DerivativeChainScene(Scene):
         self.play(FadeOut(hook))
 
         # 几何直觉：抛物线 + 割线逼近
-        axes = Axes(x_range=[-2, 3], y_range=[-1, 5], axis_config={"include_numbers": True})
-        graph = axes.plot(lambda x: x**2, color=BLUE)
-        p1 = axes.c2p(1, 1)
-        p2 = axes.c2p(2, 4)
-        secant = Line(p1, p2, color=YELLOW)
-        labels = MathTex("f(x)=x^2").to_corner(UL)
+        axes = Axes(x_range=[-2, 3], y_range=[-1, 5], x_length=7, y_length=5,
+                    axis_config={"include_numbers": True}).to_edge(LEFT)
+        graph = axes.plot(lambda x: x**2, x_range=[-2, 2.2], color=BLUE)
+        fixed = Dot(axes.c2p(1, 1), color=WHITE)
+        h = ValueTracker(1)
+        moving = always_redraw(lambda: Dot(axes.c2p(1+h.get_value(), (1+h.get_value())**2), color=YELLOW))
+        # For x² at x=1 the secant slope simplifies to 2+h.
+        secant = always_redraw(lambda: Line(
+            axes.c2p(0.4, 1-0.6*(2+h.get_value())),
+            axes.c2p(2, 1+2+h.get_value()), color=YELLOW))
+        labels = MathTex("f(x)=x^2").to_corner(UR)
         self.play(Create(axes), Create(graph))
-        self.play(Write(labels), Create(secant))
+        self.play(Write(labels), FadeIn(fixed), FadeIn(moving), Create(secant))
+        self.play(h.animate.set_value(0.01), run_time=3)
+        self.play(FadeOut(moving), h.animate.set_value(0), run_time=1)
         self.wait(1.5)
 
         # 渐进披露：公式逐步变形（TransformMatchingTex，§3.100）
-        slope_intro = MathTex("\\text{割线斜率} =", "\\frac{f(b)-f(a)}{b-a}")
+        slope_intro = MathTex("m =", "\\frac{f(b)-f(a)}{b-a}").scale(0.8).move_to(3.7*RIGHT)
         self.play(Write(slope_intro))
         self.wait(1.5)
-        limit_form = MathTex("f'(a) =", "\\lim_{b \\to a}", "\\frac{f(b)-f(a)}{b-a}")
+        limit_form = MathTex("f'(a) =", "\\lim_{b \\to a}", "\\frac{f(b)-f(a)}{b-a}").scale(0.8).move_to(3.7*RIGHT)
         self.play(TransformMatchingTex(slope_intro, limit_form))
         self.wait(2.0)
-        tangent_form = MathTex("f'(a) =", "\\lim_{h \\to 0}", "\\frac{f(a+h)-f(a)}{h}")
+        tangent_form = MathTex("f'(a) =", "\\lim_{h \\to 0}", "\\frac{f(a+h)-f(a)}{h}").scale(0.8).move_to(3.7*RIGHT)
         self.play(TransformMatchingTex(limit_form, tangent_form))
         self.wait(2.0)
 
         # RECAP：核心结论回顾（recap 结尾，§3.100）
-        recap = Text("导数是切线的斜率", font_size=36, color=GREEN)
+        recap = Text("此处的切线斜率为 2", font_size=28, color=GREEN).move_to(3.7*RIGHT)
         self.play(Transform(tangent_form, recap))
         self.wait(2.0)
+'''
 
 def template_for(topic: str, subject: str = 'math') -> str:
     """根据主题关键词选模板（LLM 失败时兜底）"""

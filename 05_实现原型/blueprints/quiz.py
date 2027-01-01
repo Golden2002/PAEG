@@ -20,7 +20,11 @@ def _learner(data):
     lid = str(data.get("learner_id") or "").strip()
     if not lid:
         lid = session.setdefault("quiz_learner", "web_" + uuid.uuid4().hex)
-    return ensure_learner_session(lid, {**data, "id": lid}, SESSIONS)
+    learner = ensure_learner_session(lid, {**data, "id": lid}, SESSIONS)
+    if request.path.endswith("/next"):
+        from utils import _hydrate_learner
+        _hydrate_learner(learner, data)
+    return learner
 
 
 @bp.route("/api/teach/quiz/next", methods=["POST"])

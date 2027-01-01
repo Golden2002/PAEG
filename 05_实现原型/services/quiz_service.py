@@ -124,6 +124,30 @@ def generate_choice(learner, subject: str, concept: str,
                 'undergraduate': '本科', 'graduate_exam': '考研'}.get(grade, grade)
     qid = 'qz_%s_%s' % (time.strftime('%Y%m%d%H%M'), uuid.uuid4().hex)
 
+    from services.course_policy import Policy, locate
+    course = locate(subject, concept, grade)
+    if course:
+        try:
+            if Policy().approved(course):
+                db = learning_evidence.store()
+                index = db.stage(str(learner.id), course) if db else 0
+                if not index:
+                    # Continue within this browser while a graded item is alive.
+                    # Only persistent evidence may make the retest available.
+                    with _lock:
+                        index = int(any(q.get("_answered") and q.get("_issuer") == issuer
+                                        and q.get("_owner") == str(learner.id)
+                                        and q.get("evidence_topic") == course["revision"]
+                                        and q["_expires"] > time.monotonic()
+                                        for q in QUIZ_STORE.values()))
+                item = course["items"][index]
+                data = {"quiz_id":qid, "stem":item["stem"], "options":list(item["options"]),
+                        "correct_idx":item["answer"], "explanation":item["why"],
+                        "concept":course["title"], "difficulty":difficulty, "retry_of":None,
+                        "evidence_topic":course["revision"], "course":course["id"]}
+                return _issue(learner, course["subject"], data, "teacher_reviewed", issuer)
+        except (sqlite3.Error, OSError):
+            logging.getLogger("paeg").warning("审校状态不可用，使用常规练习流程")
     prompt = (
         f"你是{grade_cn}{subject}老师。为概念「{concept}」出一道单项选择题。\n"
         "要求：\n"
@@ -222,6 +246,18 @@ def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, i
         q = _get_valid(quiz_id)
         if not q or not q["_owner"] or q["_owner"] != str(learner.id) or q["_issuer"] != issuer:
             return {"error": "quiz_expired"}
+        if q.get("source") == "teacher_reviewed":
+            from services.course_policy import CATALOG, Policy
+            row = CATALOG.get(q["course"])
+            try:
+                valid = row and row["revision"] == q["evidence_topic"] and Policy().approved(row)
+                if valid and not q["_answered"] and q["stem"] == row["items"][2]["stem"]:
+                    db = learning_evidence.store()
+                    valid = db is not None and db.stage(str(learner.id), row) == 2
+            except (sqlite3.Error, OSError):
+                valid = False
+            if not valid:
+                return {"error": "quiz_expired"}
         if q["_answered"]:
             return {"error": "already_answered"}
         q["_answered"] = True
@@ -235,7 +271,8 @@ def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, i
         delta = 0.0
         new_mastery = None
         sm = getattr(learner, "subjects_mastery", None)
-        if isinstance(sm, dict):
+        trusted = q["source"] == "teacher_reviewed"
+        if trusted and isinstance(sm, dict):
             entry = sm.get(concept)
             if not isinstance(entry, dict):
                 entry = {"mastery": entry} if isinstance(entry, (int, float)) else {}
@@ -246,9 +283,18 @@ def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, i
             prior = entry.get("count", 0)
             sm[concept] = {**entry, "mastery": new_mastery, "count": 1+(prior if type(prior) is int else 0)}
     review = None
-    if re.fullmatch(r"(?:u[0-9]+|web_[a-zA-Z0-9_-]{1,100})", str(learner.id)):
+    if trusted and re.fullmatch(r"(?:u[0-9]+|web_[a-zA-Z0-9_-]{1,100})", str(learner.id)):
         from services.srs_service import add_card
         review = add_card(str(learner.id), concept, q["subject"], quality=4 if correct else 2)
+    if trusted:
+        from infra.sessions import SESSIONS
+        SESSIONS.pop(f"teach_pregen_{learner.id}", None)
+        SESSIONS.pop(f"teach_generation_{learner.id}", None)
+        if re.fullmatch(r"u[0-9]+",str(learner.id)):
+            from infra.runtime import get_user_store
+            store = get_user_store()
+            if store is not None and store.get_user(learner.id):
+                store.save_learner(learner.id, learner)
     evidence_status = "disabled"
     try:
         db = learning_evidence.store()
@@ -261,6 +307,8 @@ def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, i
     feedback_zh = ("请试着解释其他选项为什么不成立。" if correct else
                    "请对照解析，找出你在判断时遗漏的条件，再试一道同类题。")
 
+    if not trusted:
+        feedback_zh = "练习题按参考答案判断，未经学科教师审校，不更新掌握度。"+feedback_zh
     # v0.67 ⭐ 衔接机制：判题结果写回 chat_hist → 下一次教学能引用（对话连贯）
     try:
         from infra.sessions import SESSIONS
@@ -278,7 +326,7 @@ def grade_answer(learner, quiz_id: str, selected_idx: int, confidence=None, *, i
         pass
 
     return {
-        'kind': 'objective', 'evidence_status': evidence_status,
+        'kind': 'objective', 'source': q['source'], 'reviewed': trusted, 'evidence_status': evidence_status,
         'review_due': (review or {}).get('due'),
         'correct': correct,
         'correct_idx': q.get('correct_idx', -1),

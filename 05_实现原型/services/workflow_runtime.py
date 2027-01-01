@@ -71,39 +71,25 @@ def execute(steps, run):
 
 
 def run_teaching_stage(agent, paeg, args, prompt, state):
-    """Preserve typed objects across stages. Never retry a TypeError as a new call."""
+    """The graph chooses the next node. The kernel owns the teaching state."""
     from paeg import LearnerProfile, SessionContext
-    if "session" not in state:
+    from services.teaching_kernel import TeachingKernel
+
+    if "kernel" not in state:
         learner = args.get("learner")
-        if learner is None or isinstance(learner, str):
+        if not isinstance(learner, LearnerProfile):
             learner = LearnerProfile("workflow", "学习者", args.get("grade_level") or "high_school", 16)
-        state["session"] = SessionContext(learner=learner, concept=args.get("concept") or
-                                         args.get("topic") or prompt, subject=args.get("subject") or "general")
-    session = state["session"]
-    learner, subject = session.learner, session.subject
-    if agent == "diagnostor":
-        session.diagnosis = paeg.diagnostor.run(learner=learner, question=prompt, subject=subject)
-        return session.diagnosis
-    if agent == "planner":
-        session.plan = paeg.planner.run(learner=learner, diagnosis=session.diagnosis or {},
-                                        subject=subject, concept=prompt)
-        return session.plan
-    if agent == "presenter":
-        steps = (session.plan or {}).get("steps") or []
-        step = dict(steps[0]) if steps and not session.history else {"topic": prompt, "step_id": 1+len(session.history)}
-        state["step"] = step
-        result = paeg.presenter.run(step=step, learner=learner, previous=list(session.history),
-                                    concept=prompt, subject=subject)
-        if not result.get("content"):
-            raise ValueError("空讲解")
-        session.history.append(result)
-        return result
-    if agent == "evaluator":
-        result = paeg.evaluator.run(state["step"], learner, session.history[-1])
-        session.evaluations.append(result)
-        return result
-    if agent == "adapter":
-        return paeg.adapter.run(session.evaluations[-1], learner, state["step"])
-    if agent == "reflection":
-        return paeg._reflect(session)
-    raise ValueError("未注册的教学阶段")
+        if agent == "planner" and state.get("workflow") in (None, "teach_materials"):
+            # The standalone materials outline has no diagnosis or subsequent teaching loop.
+            return paeg.planner.run(learner=learner, diagnosis={}, subject=args.get("subject") or "general",
+                                    concept=prompt)
+        session = SessionContext(learner=learner, concept=args.get("concept") or
+                                 args.get("topic") or prompt, subject=args.get("subject") or "general")
+        state["session"] = session
+        state["kernel"] = TeachingKernel(
+            paeg, session, history=getattr(learner, "recent_history", []),
+            subtopic=args.get("subtopic") or "", free_form=state.get("workflow") == "teach_concept")
+    kernel = state["kernel"]
+    if agent in ("diagnostor", "planner", "presenter"):
+        return kernel.advance(agent, prompt=prompt)
+    return kernel.advance(agent)

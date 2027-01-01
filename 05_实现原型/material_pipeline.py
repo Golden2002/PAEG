@@ -76,9 +76,11 @@ def language_refine(text: str, context: str = "") -> str:
 # 通用门控
 # ═══════════════════════════════════════════════════════════
 def gate_structure(spec: dict, required: List[str]) -> List[str]:
+    if not isinstance(spec, dict):
+        return ["规划必须为对象"]
     errors = []
     for k in required:
-        if k not in spec or not spec.get(k):
+        if not spec.get(k) or (isinstance(spec[k], str) and not spec[k].strip()):
             errors.append(f"缺必填字段: {k}")
     return errors
 
@@ -162,7 +164,11 @@ class MaterialPipeline:
                         result["spec"] = spec
             except Exception:
                 break
-        result["stages"]["gates"] = "ok" if not gate_structure(spec, self.required_fields) else "fail"
+        errors = gate_structure(spec, self.required_fields)
+        result["stages"]["gates"] = "fail" if errors else "ok"
+        if errors:
+            result["errors"].extend(errors)
+            return result
 
         # Phase 2 草稿
         try:
@@ -175,32 +181,9 @@ class MaterialPipeline:
             return result
         result["stages"]["draft"] = "ok"
 
-        # §3.89 v2.0 ⭐ 自定义 gates + fix_strategy（可插拔，不传则跳过）
-        if self.gates:
-            _ctx = {"material_type": self.material_type, "topic": topic,
-                    "subject": subject, "spec": spec}
-            for _gi, _gate in enumerate(self.gates):
-                try:
-                    _ok, _reason = _gate(draft, _ctx)
-                    if not _ok:
-                        result["errors"].append(f"自定义门{_gi}失败: {_reason}")
-                        if self.fix_strategy is not None:
-                            _fixed = self.fix_strategy("draft", draft, _ctx,
-                                                       [f"门{_gi}: {_reason}"])
-                            if _fixed and str(_fixed).strip():
-                                draft = _fixed
-                                result["stages"][f"gate{_gi}_fixed"] = "ok"
-                        else:
-                            result["stages"][f"gate{_gi}"] = "fail"
-                            return result
-                    else:
-                        result["stages"][f"gate{_gi}"] = "ok"
-                except Exception as _ge:
-                    result["errors"].append(f"自定义门{_gi}异常: {_ge}")
-
         # Phase 3 实现（含语言 refine + 修复回路）
         content = draft
-        for _r in range(MAX_FIX_ROUNDS):
+        for _r in range(MAX_FIX_ROUNDS if isinstance(content, str) else 0):
             # 语言规范门（纪律 23）
             lang_issues = language_gate(str(content)[:3000],
                                         context=f"{self.material_type}:{topic}")
@@ -216,13 +199,45 @@ class MaterialPipeline:
                     content = _raw
             except Exception:
                 break
-        content = language_refine(str(content), context=f"{self.material_type}:{topic}")
+        if isinstance(content, str):
+            content = language_refine(content, context=f"{self.material_type}:{topic}")
+        # A repair can invalidate a previously successful check. Re-run all
+        # checks after every rewrite and keep structured scenes as objects.
+        ctx = {"material_type": self.material_type, "topic": topic, "subject": subject,
+               "spec": spec, "llm": llm}
+        for attempt in range(MAX_FIX_ROUNDS + 1):
+            failures = {}
+            for i, gate in enumerate(self.gates):
+                try:
+                    ok, reason = gate(content, ctx)
+                except Exception:
+                    ok, reason = False, "校验器异常"
+                result["stages"][f"gate{i}"] = "ok" if ok else "fail"
+                if not ok:
+                    failures[i] = f"门{i}: {reason}"
+            if not failures:
+                break
+            if not self.fix_strategy or attempt == MAX_FIX_ROUNDS:
+                result["errors"].extend(failures.values())
+                return result
+            try:
+                repaired = self.fix_strategy("draft", content, ctx, list(failures.values()))
+            except Exception:
+                repaired = None
+            if not repaired or not isinstance(repaired, type(content)):
+                result["errors"].extend(failures.values())
+                return result
+            content = repaired
+            for i in failures:
+                # Legacy field records execution of the fixer, never its verdict.
+                result["stages"][f"gate{i}_fixed"] = "ok"
+            result["repair_count"] = attempt + 1
         try:
             impl = self.stages["implement"](llm, content, topic, subject, learner_id, **kw)
         except Exception as e:
             impl = None
             result["errors"].append(f"Phase3 实现失败: {e}")
-        if impl is None:
+        if not impl or (isinstance(impl, dict) and impl.get("ok") is False):
             result["errors"].append("Phase3 未产出成果")
             return result
         result["stages"]["implement"] = "ok"
@@ -236,16 +251,20 @@ class MaterialPipeline:
             try:
                 review = self.stages["review"](llm, impl, topic, **kw)
                 if review:
-                    result["stages"]["review"] = "ok" if not review else "issues"
+                    result["errors"].append("材料审查未通过")
             except Exception:
-                pass
+                result["errors"].append("材料审查未完成")
+        result["stages"]["review"] = "issues" if result["errors"] else "ok"
+        if result["errors"]:
+            result["output"] = None
+            return result
 
         # Phase 5 合成（落盘）
         try:
             _job = {
                 "material_type": self.material_type,
                 "topic": topic, "subject": subject,
-                "spec": spec, "output": str(impl)[:5000],
+                "spec": spec, "output": impl,
                 "stages": result["stages"],
                 "ts": time.time(),
             }
@@ -278,7 +297,7 @@ def handout_pipeline() -> MaterialPipeline:
         # 复用现有 file_generator 生成讲义
         from file_generator import FileGenerator
         fg = FileGenerator(llm)
-        md, html = fg.save_answer(topic, topic, subject)
+        md, _, _ = fg.generate_handout(kw.get("learner"), subject, topic)
         return md
 
     def _implement(llm, content, topic, subject, learner_id, **kw):
@@ -304,11 +323,9 @@ def script_pipeline() -> MaterialPipeline:
                 "learner_id": learner_id, "mode": "script"}
 
     def _draft(llm, spec, topic, subject, learner_id, **kw):
-        try:
-            from services.script_service import generate_full_script
-            return generate_full_script(topic, subject=subject) or f"（{topic}讲稿）"
-        except Exception:
-            return f"关于{topic}的讲稿（{subject}）。"
+        from material_router import _gen_script
+        result = _gen_script(llm, topic, subject, learner_id, **kw)
+        return result["content"] if result.get("ok") else None
 
     def _implement(llm, content, topic, subject, learner_id, **kw):
         return content
@@ -432,6 +449,8 @@ def video_pipeline() -> MaterialPipeline:
         scenes = content if isinstance(content, list) else None
         if not scenes or len(scenes) < 3:
             return False, f"镜数不足（{len(scenes) if scenes else 0}/3）"
+        if len(scenes) > 8 or any(not isinstance(s, dict) for s in scenes):
+            return False, "请提供 3 至 8 个完整的镜头"
         return True, ""
 
     def _gate_duration(content, ctx):
@@ -444,7 +463,8 @@ def video_pipeline() -> MaterialPipeline:
 
     def _gate_narration(content, ctx):
         scenes = content if isinstance(content, list) else []
-        silent = [s.get("id") for s in scenes if not s.get("narration")]
+        silent = [s.get("id") for s in scenes if not all(
+            isinstance(s.get(k), str) and s[k].strip() for k in ("narration", "visual_goal"))]
         if silent:
             return False, f"静音镜: {silent}"
         return True, ""

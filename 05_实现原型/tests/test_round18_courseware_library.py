@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import os
+from pathlib import Path
 import sys
 
 import pytest
@@ -29,10 +30,39 @@ def kl():
     return KnowledgeLibrary._get_instance()
 
 
+# Private author files are deliberately absent from public distributions.
+# In a school installation REQUIRE=1 makes a missing collection an error again.
+private_collection = pytest.mark.skipif(
+    os.getenv("PAEG_REQUIRE_PRIVATE_COURSEWARE") != "1" and not any(
+        f.suffix.lower() in {".pptx", ".pdf", ".txt"} for f in Path(ZYY_DIR).rglob("*")
+    ), reason="公开发行包不含私人课件。部署验收使用 PAEG_REQUIRE_PRIVATE_COURSEWARE=1。"
+)
+
+
+def test_public_collection_search_and_removal(tmp_path):
+    """Exercise real PPTX extraction and cold cache invalidation with original fixtures."""
+    from pptx import Presentation
+    source = tmp_path / "common" / "公开检索测试"
+    source.mkdir(parents=True)
+    for i in range(5):
+        deck = Presentation()
+        slide = deck.slides.add_slide(deck.slide_layouts[0])
+        slide.shapes.title.text = "生态位" if i == 2 else f"环境观察记录 {i}"
+        deck.save(str(source / f"例题{i}.pptx"))
+    kl = KnowledgeLibrary(str(tmp_path))
+    assert len([r for r in kl.raw_files if r.get("content")]) == 5
+    hits = kl.search_facts("生态位")
+    assert len(hits) == 1 and hits[0]["source"] == "公开检索测试/例题2.pptx"
+    assert hits[0]["kind"] == "courseware" and "生态位" in hits[0]["snippet"]
+    (source / "例题2.pptx").unlink()
+    assert not KnowledgeLibrary(str(tmp_path)).search_facts("生态位")
+
+
 class TestCoursewareIndexed:
     def test_zyy_dir_exists(self):
         assert os.path.isdir(ZYY_DIR), "张宇扬课件目录缺失（Library/common/张宇扬课件/）"
 
+    @private_collection
     def test_zyy_files_in_raw(self, kl):
         raw = kl.raw_files or []
         zyy = [f for f in raw
@@ -52,6 +82,7 @@ class TestCoursewareIndexed:
         hits = [h for h in r if h.get("kind") == "courseware"]
         assert hits, "课件检索未命中（search_facts 未接入 raw_files content）"
 
+    @private_collection
     def test_search_evolution_topic(self, kl):
         r = kl.search_facts("生态位", top_k=2)
         assert r, "生态位检索无结果（演化课件应含生态位内容）"

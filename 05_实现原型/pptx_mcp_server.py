@@ -9,7 +9,8 @@ v0.60 升级内容（依据维护手册 §18.6-18.9 + memo/022 沉淀经验）�
 5. 脚本资产化：可引用 assets/ppt_scripts/ 的生成脚本作为参考
 """
 import sys, io, os, json, re
-sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8', errors='replace')
+if __name__ == '__main__' and hasattr(sys.stdout, 'reconfigure'):
+    sys.stdout.reconfigure(encoding='utf-8', errors='replace')
 
 from pptx import Presentation
 from pptx.util import Inches, Pt, Emu

@@ -188,12 +188,18 @@ def _factory_anthropic(provider: str, model: Optional[str], **kwargs) -> Adapter
     return AdapterLLM(api, provider_label=provider)
 
 
+def _factory_local(provider: str, model: Optional[str], **kwargs) -> AdapterLLM:
+    from llm_api import LocalModelAPI
+    return AdapterLLM(LocalModelAPI(model), provider_label="local")
+
+
 def _factory_mock(provider: str, model: Optional[str], **kwargs) -> AdapterLLM:
     return AdapterLLM(MockModelAPI(), provider_label="mock")
 
 
 def _register_default_providers() -> None:
     """注册内置 provider（幂等）。"""
+    PROVIDER_REGISTRY.setdefault("local", _factory_local)
     if "deepseek" not in PROVIDER_REGISTRY:
         PROVIDER_REGISTRY["deepseek"] = _factory_deepseek
     if "openai" not in PROVIDER_REGISTRY:

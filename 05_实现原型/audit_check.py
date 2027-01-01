@@ -8,13 +8,14 @@
 退出码：0=全过 1=有 P0/P1 隐患 2=有 P2 隐患
 """
 import json
+import shutil
 import os
 import re
 import sys
 from collections import Counter
 from pathlib import Path
 
-BASE = Path(__file__).parent  # 05_实现原型
+BASE = Path(__file__).resolve().parent  # 05_实现原型
 ROOT = BASE.parent  # 项目根
 GUI = ROOT / "09_GUI前端" / "index.html"
 SRV = BASE / "server.py"
@@ -32,6 +33,8 @@ def _backend_route_src() -> str:
         for _bpf in sorted(BLUEPRINTS_DIR.glob("*.py")):
             _bsrc = _bpf.read_text(encoding="utf-8")
             src += "\n" + _bsrc.replace("@bp.route", "@app.route")
+    for api in sorted((BASE/"services").glob("*_api.py")):
+        src += "\n" + re.sub(r"@bp\.(get|post|route)\(", "@app.route(", api.read_text(encoding="utf-8"))
     return src
 
 REPORT = []
@@ -176,6 +179,14 @@ def audit_persistence():
         sys.path.insert(0, str(BASE))
         os.chdir(BASE)
         from reflection_store import ReflectionStore
+        if "--public" in sys.argv:
+            from tempfile import TemporaryDirectory
+            with TemporaryDirectory() as folder:
+                path = str(Path(folder)/"reflections.db")
+                ReflectionStore(path).append("fixture", {"name":"test"})
+                ok = ReflectionStore(path).count("fixture") == 1
+                record("持久化", "P0", "新库写入与重开读取", ok, "公开版不核对生产记录条数")
+            return
         cnt = ReflectionStore().count()
         record("持久化", "P0", "SQLite reflections 数据", cnt > 9000, f"{cnt} 条")
     except Exception as e:
@@ -195,7 +206,7 @@ def audit_security():
     bad = [k for k, v in checks.items() if not v]
     record("安全", "P1", "安全基线（防护/分级/校验）", not bad, f"缺失: {bad}" if bad else "")
     # 依赖扫描（可选，pip-audit 存在时）
-    record("安全", "P2", "依赖扫描可用", os.system("pip-audit --version >nul 2>&1") == 0, "")
+    record("安全", "P2", "依赖扫描可用", shutil.which("pip-audit") is not None, "")
 
 
 # ---------------------------------------------------------------------------
@@ -237,11 +248,9 @@ def audit_handler_completeness():
     else:
         record("处理器完整", "P0", "applyLogin 调用必备加载函数", False, "未找到 applyLogin")
     # 头像上传成功回调必须保存 STATE+localStorage
-    m2 = re.search(r'avatar-input.*?addEventListener.*?\{.*?\}', html, re.S)
-    if m2 and 'avatarUrl' in m2.group(0):
-        record("处理器完整", "P1", "头像上传保存 STATE+localStorage", 'localStorage.setItem' in m2.group(0), "")
-    else:
-        record("处理器完整", "P1", "头像上传保存 STATE+localStorage", True, "")
+    handler = html.partition("getElementById('avatar-input').addEventListener(")[2].partition("\n});")[0]
+    record("处理器完整", "P1", "头像上传保存 STATE+localStorage",
+           "STATE.avatarUrl =" in handler and "localStorage.setItem('paeg-avatar'" in handler, "")
 
 
 # ---------------------------------------------------------------------------
@@ -260,6 +269,9 @@ def audit_reflection_consistency():
         import json as _json
         import sqlite3
         db_path = BASE / "data" / "paeg.db"
+        if "--public" in sys.argv and not db_path.exists() and not (BASE / "users_data").exists():
+            print("未初始化的公开包没有教学记录，部署后需核对会话与反思对应关系。")
+            return
         if not db_path.exists():
             record("反思一致", "P0", "教学会话必有反思记录", False, "paeg.db 不存在")
             return
@@ -452,14 +464,11 @@ def audit_refactor_integrity():
     # `_teach_stream_gen(data)`（避免流式期间访问 request 上下文 → 500）。
     # 旧 regex 只匹配 `def teach_stream\(\):` → 函数体止于下一个 def →
     # subtopic 永远找不到 → P0 误报。现优先匹配真实函数体所在的位置。
-    m = (re.search(r'def _teach_stream_gen\(data\):(.*?)(?=\n@|\ndef )', srv, re.S)
-         or re.search(r'def teach_stream\(\):(.*?)(?=\n@|\ndef )', srv, re.S))
-    ok_subtopic = True
-    if m:
-        body = m.group(1)
-        ref_pos = body.find('if subtopic:')
-        def_pos = body.find('subtopic = ')
-        ok_subtopic = def_pos != -1 and (ref_pos == -1 or def_pos < ref_pos)
+    stream = (BASE/"services/teaching_stream.py").read_text(encoding="utf-8")
+    body = stream.partition("def generate_events(")[2]
+    def_pos = body.find('subtopic = ')
+    ref_pos = body.find('if subtopic:')
+    ok_subtopic = def_pos != -1 and (ref_pos == -1 or def_pos < ref_pos)
     record("重构完整", "P0", "teach_stream 定义 subtopic（防重构误删）",
            ok_subtopic, "" if ok_subtopic else "teach_stream 缺 subtopic 定义！")
     # 2) v0.41.8 ⭐ pyright 静态分析（核心升级）
@@ -478,15 +487,15 @@ def audit_refactor_integrity():
                   "blueprints/admin.py", "blueprints/conversations.py",
                   "blueprints/uploads.py", "blueprints/quiz.py"]
         _workdir = os.path.dirname(os.path.abspath(__file__))
-        _diags = []
-        for _f in _files:
-            try:
-                _r = _sp.run(["cmd", "/c", "pyright", "--outputjson", _f],
-                             capture_output=True, timeout=90, cwd=_workdir)
-                _out = _json.loads(_r.stdout.decode("utf-8", errors="replace") or "{}")
-                _diags += _out.get("generalDiagnostics", [])
-            except Exception:
-                continue  # 单文件失败跳过（如 utils.py 同名冲突）
+        _files.extend(["services/teaching_kernel.py", "services/teaching_stream.py",
+                       "services/course_policy.py", "services/course_api.py"])
+        _files = [name for name in _files if (BASE / name).exists()]
+        _r = _sp.run(["pyright", "--outputjson", *_files],
+                     capture_output=True, timeout=150, cwd=_workdir)
+        _out = _json.loads(_r.stdout.decode("utf-8", errors="replace"))
+        _diags = _out["generalDiagnostics"]
+        if not _out["summary"]["filesAnalyzed"]:
+            raise ValueError("未分析任何文件")
         # reportUnboundVariable = 真未定义（P0 级，如 subtopic 事故）
         # reportPossiblyUnboundVariable = 条件分支可能未定义（P1 提示，多为 try/except 兜底误报）
         _hard = [x for x in _diags if x.get("rule") == "reportUnboundVariable"]
@@ -573,17 +582,18 @@ def audit_dataflow_integrity():
     #    （chat 不读用户资料库 = 对称性缺失）
     ok_sym = False
     # 检查 chat_stream 是否也注入用户资料库（read_user_corpus 或 _user_corpus）
-    chat_has_uc = "chat_stream 用户资料注入" in srv or \
-                  ("read_user_corpus" in srv and "用户上传的资料" in srv)
+    chat = (BASE / "blueprints/chat.py").read_text(encoding="utf-8").partition("def general_chat_stream(")[2]
+    stream = (BASE / "services/teaching_stream.py").read_text(encoding="utf-8")
+    chat_has_uc = "get_user_library(learner_id)" in chat and '_dyn_ctx["user_library"]' in chat
     record("数据流", "P0", "chat_stream 注入用户资料库（与 teach 对称）",
            chat_has_uc, "" if chat_has_uc else "chat_stream 不读用户库（接线缺口）")
     # 2) 死代码检测：定义但从未被调用的关键函数（facts search_facts 教训）
     #    —— search_facts 应被 server.py 调用（teach 兜底接 facts）
-    ok_facts = "search_facts" in srv
+    ok_facts = ".search_facts(" in stream
     record("数据流", "P0", "facts/*.md 检索接通（search_facts 被调用）",
            ok_facts, "" if ok_facts else "facts 加载但从未接入检索（死代码）")
     # 3) 持久化完整性：教学路径必须落盘画像（掌握度教学后不丢）
-    ok_persist = "save_learner" in srv and "画像落盘失败" in srv
+    ok_persist = ".save_learner(" in stream and "画像落盘失败" in stream
     record("数据流", "P0", "教学后画像落盘（掌握度持久化）",
            ok_persist, "" if ok_persist else "掌握度只内存不落盘（刷新丢失）")
     # 4) 契约字段兼容：核心端点接受常见字段别名（question/text/concept）
@@ -596,8 +606,16 @@ def audit_dataflow_integrity():
     record("数据流", "P1", "每日一句可动态扩充（quotes_user.json）",
            ok_quote, "" if ok_quote else "quote 硬编码，无法追加")
     # 6) TTS 首请求稳定：重试机制存在
-    ok_tts = "指数退避" in (BASE / "voice_service.py").read_text(encoding="utf-8") or \
-             "重试" in (BASE / "voice_service.py").read_text(encoding="utf-8")
+    # Check the executable retry loop, irrespective of prose or comments.
+    import ast as voice_ast
+    voice_tree = voice_ast.parse((BASE / "voice_service.py").read_text(encoding="utf-8"))
+    ok_tts = any(
+        isinstance(fn, voice_ast.FunctionDef) and fn.name == "_speak_edge" and any(
+            isinstance(loop, voice_ast.For) and voice_ast.unparse(loop.iter) == "range(3)" and
+            any(isinstance(node, voice_ast.Call) and voice_ast.unparse(node.func) == "time.sleep"
+                for node in voice_ast.walk(loop))
+            for loop in voice_ast.walk(fn))
+        for fn in voice_tree.body)
     record("数据流", "P1", "TTS 首请求重试（防偶发 500）",
            ok_tts, "" if ok_tts else "TTS 无重试，首请求可能 500")
     # 7) 学段集合完整性（v0.41.9 十次反思：考研+法语误判——
@@ -693,7 +711,10 @@ def main():
     audit_data()
     audit_reflection_consistency()
     audit_display_quality()
-    audit_nickname_consistency()
+    if "--public" not in sys.argv:
+        audit_nickname_consistency()
+    else:
+        print("公开包不包含身份数据，三方昵称一致性留待部署时核对。")
     audit_refactor_integrity()
     audit_modular_health()
     audit_dataflow_integrity()

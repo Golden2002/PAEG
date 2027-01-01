@@ -284,28 +284,7 @@ def _safe_chat(llm, sys_p, user_p, max_tokens=2000):
 # ─────────────────────────────────────
 # §3.111 ⭐ RITL（Render-in-the-Loop）闭环增强
 # ─────────────────────────────────────
-def _extract_error_tail(error: str, n: int = 10) -> str:
-    """RITL：只取渲染错误最后 N 行 traceback（ManimTrainer 论文验证 N=10 最优）。"""
-    if not error:
-        return "NONE"
-    lines = str(error).splitlines()
-    return "\n".join(lines[-n:]) if len(lines) > n else str(error)
-
-def _classify_error(error: str) -> str:
-    """错误签名分类（决定修复策略）：
-    - syntax/import/API → 代码级（L1 修复）
-    - latex/tex → LaTeX 降级
-    - timeouts/resource → 渲染环境
-    """
-    e = str(error).lower()
-    if any(k in e for k in ("syntaxerror", "indentationerror", "nameerror",
-                            "attributeerror", "typeerror", "importerror")):
-        return "code_api"
-    if any(k in e for k in ("latex", "tex", "dvi", "missing package")):
-        return "latex"
-    if any(k in e for k in ("timeout", "out of memory", "killed", "segmentation")):
-        return "resource"
-    return "generic"
+from services.render_helpers import _extract_error_tail, _classify_error
 
 def _build_ritl_prompt(stage: str, artifact: Any, error: str, code: str = "") -> str:
     """RITL 修复提示：错误 tail + safety lint 反馈 + 上轮产物。"""

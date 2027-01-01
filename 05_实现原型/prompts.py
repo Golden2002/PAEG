@@ -464,9 +464,9 @@ def _build_questionnaire_block(learner) -> str:
         if not answers:
             return ""
         lines = [
-            "## 用户专属教学指令（来自注册问卷，v0.43 ⭐ 每次回答都必须遵守）",
-            "以下是这位用户在注册时填写的初始问卷——这些是**对 TA 的教学指令**，"
-            "请始终按此调整讲解方式、深度、语气与节奏：",
+            "## 用户专属教学偏好（来自问卷，本轮明确请求优先）",
+            "问卷记录的是学生自述的偏好，不能据此判定能力或固定学习类型。"
+            "在符合本轮目标时，参考以下建议调整讲解方式、深度、语气与节奏。",
             "",
         ]
         for k, v in answers.items():
@@ -483,10 +483,11 @@ def _build_questionnaire_block(learner) -> str:
                 lines.append(f"- {_cmds[v]}")
             elif isinstance(v, str) and v in _zh_cmds:
                 lines.append(f"- {_zh_cmds[v]}")
-            elif isinstance(v, list):
-                lines.append(f"- **{label}**：{'、'.join(str(x) for x in v)}")
-            else:
-                lines.append(f"- **{label}**：{v}")
+            elif isinstance(v,list) and k in {"weak_subjects","strong_subjects"}:
+                subjects = [x for x in v if x in ("语文","数学","英语","历史","地理","政治","生物","物理","化学")]
+                if subjects:
+                    lines.append(f"- **{label}**：{'、'.join(subjects)}")
+            # Never promote free text or unknown values into system instructions.
         if len(lines) <= 3:  # 无有效内容
             return ""
         return "\n".join(lines)

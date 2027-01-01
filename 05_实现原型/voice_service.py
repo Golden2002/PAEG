@@ -1,72 +1,142 @@
-# -*- coding: utf-8 -*-
-"""v0.36 ⭐ 语音服务（STT + TTS）——纯 I/O adapter，不进 subagent 调度。
-
-v1 方案（Oracle 评审）：免 key 双端
-  - TTS: edge-tts（免费，中文女声 zh-CN-XiaoxiaoNeural）→ 写 uploads/voice/<learner_id>/<sha1>.mp3
-  - STT: 浏览器 Web Speech API（前端完成，后端仅保留契约）
-未来 v2：替换 provider（讯飞 WS / Azure Speech）不改接口。
-"""
+"""TTS via a private local Mandarin synthesizer or Edge, plus the existing STT adapter."""
 from __future__ import annotations
-import hashlib, os, time
-from pathlib import Path
-from typing import Optional
 
+import asyncio
+import hashlib
 import logging
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from typing import Optional
+from urllib.parse import quote
+
 logger = logging.getLogger(__name__)
 
-# edge-tts 懒加载（未安装时优雅降级）
 try:
     import edge_tts
     EDGE_TTS_OK = True
 except ImportError:
     EDGE_TTS_OK = False
 
-_BASE_DIR = Path(__file__).parent
+_BASE_DIR = Path(__file__).resolve().parent
 _VOICE_DIR = _BASE_DIR / "uploads" / "voice"
+_LOCKS = [threading.Lock() for _ in range(32)]
+_MAX_MP3 = 16 * 1024 * 1024
 
-def _voice_path(learner_id: str, text_hash: str) -> Path:
-    d = _VOICE_DIR / str(learner_id)
-    d.mkdir(parents=True, exist_ok=True)
-    return d / f"{text_hash}.mp3"
 
-def tts_synthesize(text: str, voice: str = "zh-CN-XiaoxiaoNeural",
-                   learner_id: str = "anon") -> Optional[str]:
-    """文本转语音 → 返回可访问 URL（/uploads/voice/<id>/<hash>.mp3）或 None。
-    edge-tts 未安装 / 生成失败 → None（前端按钮变灰，不报错）。
-    v0.41.9 ⭐ 修复：首请求偶发 500——edge-tts 首次网络握手可能超时，
-    加指数退避重试（1s/2s/4s，最多 3 次），消除"第一次点朗读失败"。"""
-    if not EDGE_TTS_OK or not text:
-        return None
-    try:
-        text_hash = hashlib.sha1(text.encode("utf-8")).hexdigest()[:12]
-        path = _voice_path(learner_id, text_hash)
-        if path.exists():  # 缓存命中（同文本只生成一次）
-            return f"/uploads/voice/{learner_id}/{text_hash}.mp3"
-        import asyncio
-        async def _gen():
-            communicate = edge_tts.Communicate(text, voice)
-            await communicate.save(str(path))
-        import time as _time
-        _last_err = None
-        for _attempt in range(3):  # 指数退避：1s / 2s / 4s
-            try:
-                asyncio.run(_gen())
-                if path.exists():
-                    return f"/uploads/voice/{learner_id}/{text_hash}.mp3"
-                break
-            except Exception as _e:
-                _last_err = _e
-                if _attempt < 2:
-                    _time.sleep(1 << _attempt)  # 1, 2 秒
-        logger.warning("[tts] 生成失败（重试 3 次后）: %s", _last_err)
-        return None
-    except Exception:
-        return None
+def _local_tts() -> bool:
+    # Local LLM mode cannot silently disclose text to a cloud voice provider.
+    return any(os.getenv(k, "").strip().lower() == "local"
+               for k in ("PAEG_TTS_PROVIDER", "PAEG_LLM_PROVIDER"))
 
 
 def voice_available() -> bool:
-    """TTS 是否可用（edge-tts 已安装）。"""
+    if _local_tts():
+        return bool(shutil.which("espeak-ng") and shutil.which("ffmpeg"))
     return EDGE_TTS_OK
+
+
+def _voice_path(learner_id: str, text_hash: str) -> Path:
+    uid = str(learner_id)
+    if (not re.fullmatch(r"[\w-]{1,64}", uid)
+            or not re.fullmatch(r"[a-f0-9]{32}", text_hash)):
+        raise ValueError("语音文件标识无效")
+    folder = _VOICE_DIR / uid
+    path = folder / (text_hash + ".mp3")
+    if any(p.is_symlink() for p in (_VOICE_DIR.parent, _VOICE_DIR, folder, path)):
+        raise ValueError("不支持链接路径")
+    return path
+
+
+def _digest(path: Path) -> str:
+    """Check for a real MPEG Layer III frame after an optional ID3v2 tag."""
+    if path.is_symlink() or not path.is_file() or not 128 <= path.stat().st_size <= _MAX_MP3:
+        return ""
+    data = path.read_bytes()
+    offset = 0
+    if data[:3] == b"ID3":
+        offset = 10 + sum((v & 127) << shift for v, shift in zip(data[6:10], (21, 14, 7, 0)))
+    if offset + 100 > len(data) or data[offset] != 255 or data[offset+1] & 0xE6 != 0xE2:
+        return ""
+    return hashlib.sha256(data).hexdigest()
+
+
+def _speak_local(text: str, dest: Path):
+    synth, encoder = shutil.which("espeak-ng"), shutil.which("ffmpeg")
+    if not synth or not encoder:
+        raise RuntimeError("缺少本机语音组件")
+    # No user-controlled command arguments, SSML, URL inputs or shell. Temporary
+    # PCM is private and discarded even on process timeout.
+    with tempfile.TemporaryFile() as pcm:
+        subprocess.run([synth, "-v", "cmn", "-s", "165", "-b", "1", "--stdin", "--stdout"],
+                       input=text.encode("utf-8"), stdout=pcm, stderr=subprocess.DEVNULL,
+                       check=True, timeout=12)
+        pcm.seek(0)
+        with dest.open("wb") as mp3:
+            subprocess.run([encoder, "-nostdin", "-loglevel", "error", "-protocol_whitelist", "pipe",
+                            "-f", "wav", "-i", "pipe:0", "-t", "900", "-ac", "1", "-ar", "24000",
+                            "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", "pipe:1"],
+                           stdin=pcm, stdout=mp3, stderr=subprocess.DEVNULL,
+                           check=True, timeout=25)
+
+
+def _speak_edge(text: str, voice: str, dest: Path):
+    async def generate():
+        await asyncio.wait_for(edge_tts.Communicate(text, voice).save(str(dest)), timeout=20)
+
+    for attempt in range(3):
+        try:
+            asyncio.run(generate())
+            return
+        except Exception:
+            if attempt == 2:
+                raise
+            time.sleep(1 << attempt)
+
+
+def tts_synthesize(text: str, voice: str = "zh-CN-XiaoxiaoNeural",
+                   learner_id: str = "anon") -> Optional[str]:
+    """Return an MP3 URL. Both local selectors fail closed without Edge fallback."""
+    if not isinstance(text, str) or not text.strip() or len(text) > 2000 or "\x00" in text:
+        return None
+    local = _local_tts()
+    if not voice_available():
+        return None
+    try:
+        provider = "espeak-ng:cmn:165" if local else "edge:" + voice
+        key = hashlib.sha256((provider + "\0" + text).encode()).hexdigest()[:32]
+        path = _voice_path(learner_id, key)
+        url = f"/uploads/voice/{quote(str(learner_id), safe='')}/{key}.mp3"
+        checksum = path.with_suffix(".sha256")
+        with _LOCKS[int(key[:2], 16) % len(_LOCKS)]:
+            path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if (not checksum.is_symlink() and checksum.is_file() and checksum.stat().st_size == 64
+                    and _digest(path) == checksum.read_text(encoding="ascii", errors="replace")):
+                return url
+            with tempfile.TemporaryDirectory(prefix=".tts-", dir=path.parent) as tmp:
+                pending = Path(tmp) / "speech.mp3"
+                pending.touch(mode=0o600)
+                if local:
+                    _speak_local(text, pending)
+                else:
+                    _speak_edge(text, voice, pending)
+                digest = _digest(pending)
+                if not digest:
+                    return None
+                stamp = Path(tmp) / "digest"
+                stamp.write_text(digest, encoding="ascii")
+                os.replace(pending, path)
+                os.replace(stamp, checksum)
+            return url
+    except Exception as exc:
+        logger.warning("语音生成未完成 (%s)", type(exc).__name__)
+        return None
+
 
 # ============ STT (v0.38) ============
 # Faster-whisper local transcription (replaces Web Speech API blocked in CN)

@@ -177,31 +177,21 @@ class FileGenerator:
             content = lang_gate_content(content, context=f"handout:{subject}-{topic}")
         except Exception:
             pass
-        if not content or len(content.strip()) < 100:
-            # 兜底：结构化模板（保证 6 段存在）
-            content = (
-                f"# {topic} 讲义\n\n"
-                f"> 学习对象：{grade_cn}{subject} 学生\n\n"
-                f"## 一、教学目标\n- 知识目标：理解 {topic} 的核心概念\n"
-                f"- 能力目标：能应用 {topic} 解决基础问题\n"
-                f"- 素养目标：建立对 {subject} 的学习兴趣\n\n"
-                f"## 二、导入\n**情境**：请先想一想，你在生活中哪里会遇到 {topic}？\n"
-                f"**过渡**：带着这个问题，我们正式学习 {topic}。\n\n"
-                f"## 三、新课讲授\n### 3.1 {topic} 的定义\n"
-                f"- 定义：{topic} 是{subject}中的一个重要概念。\n"
-                f"- 直觉解释：（此处应补充直觉理解）\n"
-                f"- 例题：（此处应补充例题与解）\n\n"
-                f"## 四、巩固练习\n1. **基础**：…（答案：… 解析：…）\n"
-                f"2. **进阶**：…（答案：… 解析：…）\n\n"
-                f"## 五、课堂小结\n- 核心要点 1\n- 核心要点 2\n\n"
-                f"## 六、作业与拓展\n- 课后练习\n- 拓展思考\n"
-            )
+        from services.material_projection import offline_assets
+        from services.material_quality import check_handout
+        # A usable handout has a task and an actual example. Preserve genuine
+        # teacher terminology when running the common learner-facing validator.
+        normalized = (content or "").replace("教学目标", "学习目标").replace("新课讲授", "核心内容")
+        fallback = not check_handout(normalized)["passed"]
+        if fallback:
+            content = offline_assets(topic, subject, grade)["handout"].replace("## 学习目标", "## 教学目标", 1)
 
         # 结构化返回（供下游讲稿/PPT/视频复用）
         structured = {
             "content": content,
             "filename": f"讲义_{_safe_filename(subject)}_{_safe_filename(topic)}_{datetime.now().strftime('%Y%m%d%H%M')}.md",
             "sections": _parse_handout_sections(content),
+            "status": "draft", "fallback": fallback,
         }
         return content, structured["filename"], structured
 

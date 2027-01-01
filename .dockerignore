@@ -26,3 +26,16 @@ manim_env/
 归档_废弃副本/
 *.pptx
 *.pdf
+**/auth.json*
+**/*_token*.txt
+**/*_KEY*.txt
+**/*account_id*.txt
+**/.env*
+**/users.json*
+**/*.db*
+**/*.sqlite*
+**/.venv
+**/node_modules
+**/feedback/
+**/evolve_data/**/*.jsonl
+**/.pytest_cache/

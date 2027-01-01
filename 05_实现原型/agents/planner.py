@@ -25,6 +25,14 @@ class Planner:
         from pedagogy import choose_strategy, build_plan_steps, \
             PLANNER_SYSTEM_PROMPT, validate_plan
 
+        from services.prompt_layers import context, compose
+        if context().memory.due:
+            prompt = compose("planner", learner=learner, subject=subject, concept=concept,
+                             model=self.model, base="")
+            return {"planner_mode": "delayed_check", "prompt_trace": prompt.trace,
+                    "steps": [{"step_id": 1, "topic": "独立复测", "type": "guide",
+                               "bloom": "apply", "duration_min": 1}]}
+
         if tone_info is None:
             tone_info = select_tone(subject)
 
@@ -65,42 +73,21 @@ class Planner:
             from subagents import _safe_reason_chat
             from pedagogy import validate_plan as _validate_plan
 
-            # 打包完整上下文（用户批评的"信息没传给 LLM"——全部给到）
-            _grade = str(getattr(learner, "grade_level", ""))
-            _cog = str(getattr(learner, "cognitive_style", ""))
-            _mastery = str(getattr(learner, "self_description", ""))[:200]
-            _depth = diagnosis.get("recommended_depth", "moderate")
-            _gaps = "、".join(str(g) for g in (diagnosis.get("identified_gaps") or []))[:100]
-            _req = "续讲" if teach_state else "新主题"
-            _state_section = ""
-            if teach_state:
-                _state_section = (
-                    f"- 已讲进度：{teach_state.get('completed_step_ids', [])}\n"
-                    f"- 历史摘要：{str(teach_state.get('history_summary', ''))[:200]}\n"
-                    f"- 原始主题：{teach_state.get('original_concept', concept)}\n"
-                    f"- 上轮结尾：{str(teach_state.get('last_response_tail', ''))[:100]}")
-            _action_section = f"- 用户动作：{action}" if action else "- 用户动作：新提问"
-            _user = (
-                f"学生最新输入：{concept}\n"
-                f"当前主题：{teach_state.get('original_concept', concept) if teach_state else concept}\n"
-                f"学科：{subject}\n"
-                f"学段：{_grade}\n"
-                f"画像：认知={_cog} | {_mastery}\n"
-                f"诊断：depth={_depth}, gaps=[{_gaps}]\n"
-                f"请求类型：{_req}\n"
-                + _state_section + "\n" + _action_section)
-
-            _sys = system_prompt or PLANNER_SYSTEM_PROMPT
-            _sys = _sys.replace("{grade}", _grade).replace("{subject}", subject) \
-                .replace("{cognitive_style}", _cog or "未知") \
-                .replace("{mastery}", _mastery or "未知") \
-                .replace("{depth}", _depth).replace("{gaps}", _gaps or "无") \
-                .replace("{request_type}", _req) \
-                .replace("{teach_state_section}", _state_section or "- 无（新主题）") \
-                .replace("{action_section}", _action_section or "-")
-
-            r = _safe_reason_chat(self.model, _sys, _user, subject=subject,
-                                  max_tokens=2000, learner=learner, llm=self.model)
+            from services.prompt_layers import compose
+            # Keep the fixed planning schema and examples. All interpolated fields belong
+            # to the separate JSON user message, including model-produced diagnostics.
+            prefix, _, rest = PLANNER_SYSTEM_PROMPT.partition("## 学生上下文")
+            _, sep, schema = rest.partition("## 策略知识库")
+            base = (prefix + sep + schema).replace("{{", "{").replace("}}", "}")
+            prompt = compose(
+                "planner", learner=learner, subject=subject, concept=concept, model=self.model, base=base,
+                task=(("grade", getattr(learner, "grade_level", ""), 40),
+                      ("planning_request", concept, 350), ("action", action, 80),
+                      ("progress", teach_state, 380), ("diagnosis", diagnosis, 340)))
+            r = _safe_reason_chat(
+                self.model, prompt.system, prompt.user, subject=subject, max_tokens=2000,
+                include_kb=False, subagent="planner",
+                enable_reasoning=False if getattr(self.model, "name", "") == "reasoner" else None)
             if not r:
                 return None
             r = r.strip().strip("`")
@@ -111,6 +98,7 @@ class Planner:
             if not _validate_plan(plan):
                 return None
             plan["planner_mode"] = "dynamic"
+            plan["prompt_trace"] = prompt.trace
             return plan
         except Exception as _pe:
             print(f"[PAEG][Planner] 动态规划异常: {_pe}", file=sys.stderr)

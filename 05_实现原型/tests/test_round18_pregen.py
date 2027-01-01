@@ -70,11 +70,12 @@ class TestPregenCache:
         assert m, "失效条件注释缺失改变讲解方式指令清单"
 
     def test_cache_consumption_skips_presenter(self):
-        # 命中缓存分支存在：if _pregen_cache is not None ... presentation = _pregen_cache[i]
-        m = re.search(
-            r"if _pregen_cache is not None and i < len\(_pregen_cache\) and _pregen_cache\[i\]:",
-            SRV_SRC)
-        assert m, "缓存消费分支缺失"
+        # 检查缓存经由同一个教学内核消费，且命中时不调用真实生成。
+        import inspect
+        from services.teaching_kernel import TeachingKernel
+        assert "cached=_pregen_cache" in SRV_SRC
+        assert "cached[index]" in inspect.getsource(TeachingKernel.lesson)
+        assert "result = dict(cached)" in inspect.getsource(TeachingKernel._presenter)
 
     def test_background_thread_daemon(self):
         # 预生成线程必须是 daemon（不阻塞进程退出）

@@ -162,7 +162,8 @@ def test_answer_boundary(quiz):
     assert answer(selected_idx=8).status_code == 400
     assert answer(confidence=2).status_code == 400
     result = answer(confidence=0.75).get_json()
-    assert result["correct"] and result["review_due"] and result["evidence_status"] == "recorded"
+    assert result["correct"] and not result["review_due"] and result["evidence_status"] == "recorded"
+    assert not result["reviewed"] and result["mastery_delta"] == 0
     assert answer().status_code == 409
     assert le.report(30)["brier"] == 0.0625
 
@@ -183,7 +184,9 @@ def test_one_answer(quiz):
     with ThreadPoolExecutor(8) as pool:
         out = list(pool.map(lambda i: quiz.grade_answer(profile, q["quiz_id"], 2), range(16)))
     assert sum(bool(x.get("correct")) for x in out) == 1
-    assert profile.subjects_mastery["加法"]["count"] == le.report(30)["objective_n"] == 1
+    assert not profile.subjects_mastery
+    assert le.report(30)["objective_n"] == 1
+    assert le.report(30, reviewed_only=True)["objective_n"] == 0
 
 
 def test_delayed_observations(tmp_path):
@@ -347,3 +350,13 @@ def test_inventory_and_attached_input_preserved():
     prefix = "请解释速度和加速度的区别。" * 6
     assert not is_intent_with_material(prefix)
     assert is_intent_with_material(prefix + "以下是我的答案：\n速度越大，加速度一定越大。")
+
+def test_seen_before_report_period_is_not_new(tmp_path):
+    db = le.Evidence(tmp_path/"retained.db", b"y"*32)
+    for day, stem, y in [(1, "early", False), (50, "diagnosis", True), (80, "early", True)]:
+        q = {"quiz_id": str(day), "kind": "objective", "concept": "topic", "subject": "math",
+             "stem": stem, "source": "teacher_reviewed"}
+        db.record("fixture", q, y, now=day*le.DAY)
+    report = db.summary(30, 90*le.DAY, reviewed_only=True)
+    assert report["eligible_pairs"] == report["missing_pairs"] == 1
+    assert report["objective_n"] == 1 and report["delayed_accuracy"] is None

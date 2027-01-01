@@ -103,6 +103,15 @@ def ensure_learner_session(
 
     cache_key = f"learner_{learner_id}"
     learner = SESSIONS.get(cache_key)
+    if not learner and from_persistent_dict is None and re.fullmatch(r"u[0-9]+", str(learner_id)):
+        # A learner can resume by teaching immediately, without visiting the profile route.
+        from infra.runtime import get_user_store
+        store = get_user_store()
+        if store is not None and callable(getattr(store, "load_learner", None)):
+            restored = store.load_learner(learner_id)
+            if restored:
+                src = from_persistent_dict = dict(restored)
+                with_subjects_mastery = with_target_exam = True
     if not learner:
         # v0.41.7 ⭐ 稳定性根治：请求未带 nickname 时，注册用户（u+数字）
         # 从 USER_STORE 根昵称兜底，而不是落到默认"学生"——防止 SESSIONS
@@ -121,7 +130,7 @@ def ensure_learner_session(
         # cognitive_style 显式传 "visual" 默认（= LearnerProfile 内部默认）
         # 与 L2711 原代码省略 kwarg 行为完全等价（默认值一样）。
         kwargs = dict(
-            id=src.get("id", learner_id),
+            id=learner_id,
             nickname=_nickname or src.get("nickname", default_nickname),
             grade_level=src.get("grade_level", "high_school"),
             age=src.get("age", 17),
@@ -180,7 +189,7 @@ def ensure_learner_session(
             if _sd is not None and learner.self_description != _sd:
                 learner.self_description = _sd
             _qa = from_persistent_dict.get("questionnaire_answers")
-            if _qa and learner.questionnaire_answers != _qa:
+            if isinstance(_qa, dict) and learner.questionnaire_answers != _qa:
                 learner.questionnaire_answers = _qa
         except Exception as _e:
             print(f"[PAEG][_learner_session] 持久化水合失败: {_e}")

@@ -133,6 +133,9 @@ _LOGIN_FAILS: dict = {}
 # Flask 应用初始化
 # ─────────────────────────────────────
 
+RELEASE_VERSION = "1.4.0"
+
+
 def create_app(config: Optional[dict] = None):
     """v1.2.2 ⭐ Q2 App Factory（Oracle I1 渐进落地：行为不变，ratchet 铁律）。
 
@@ -147,6 +150,9 @@ def create_app(config: Optional[dict] = None):
     _app.secret_key = SECRET_KEY
     if config:
         _app.config.update(config)
+    from services.learner_identity import authorize_learner
+    _app.config.setdefault("PAEG_BIND_LEARNER", _app.config.get("PAEG_ENV", PAEG_ENV) == "production")
+    _app.before_request(authorize_learner)
     from services.turn_runtime import install
     install(_app, SESSIONS, lambda path: _slo_mode(path))
     # v0.51 ⭐ P0-1（Oracle）：CORS 白名单——开发默认 *，生产用 PAEG_CORS_ORIGINS 显式收敛
@@ -179,6 +185,10 @@ def create_app(config: Optional[dict] = None):
     # §3.46.2 Phase 3 ⭐（W10）：chat/teaching 蓝图注册
     _app.register_blueprint(_chat_bp)
     _app.register_blueprint(_teaching_bp)
+    from services.material_api import bp as materials
+    from services.course_api import bp as courses
+    _app.register_blueprint(materials)
+    _app.register_blueprint(courses)
     return _app
 
 
@@ -460,9 +470,11 @@ def health():
     except Exception as _e:
         db_ok = f"error:{_e}"
 
+    from services.learner_identity import principal
     return jsonify({
+        "learner_session": principal(),
         "status": "ok",
-        "version": "0.69.0",
+        "version": RELEASE_VERSION,
         "llm_provider": LLM_PROVIDER,
         "llm_model": LLM_MODEL,
         "llm_ok": llm_ok,
@@ -544,7 +556,7 @@ def metrics():
         _otel = {}
     return jsonify({
         "status": "ok",
-        "version": "0.74.0",
+        "version": RELEASE_VERSION,
         "uptime_seconds": round(time.time() - _METRICS_START_TS, 1),
         "metrics": _m,
         "events_count": _ev_count,
@@ -855,16 +867,21 @@ def teach_stream():
     现改为：外层普通函数在请求上下文内读 data + `stream_with_context` 包裹内层生成器
     （Flask 官方 streaming 方案，流式期间请求上下文全程保持）。
     """
-    data = request.get_json(force=True)
     from flask import stream_with_context
-    if not isinstance(data, dict):
-        return jsonify({"error": "请求必须为对象"}), 400
+    from services.teaching_kernel import request_error
+    data = request.get_json(force=True, silent=True)
+    error = request_error(data)
+    if error:
+        return jsonify(error=error), 400
     token = (request.headers.get("X-Attempt-Token") or str(data.get("attempt_token") or "")).strip()
     if len(token) > 256:
         return jsonify({"error": "提交标识过长"}), 400
     # duplicate_attempt is emitted by the iterator before any model work.
     learner = _anon_learner_id(data, request)
     data = dict(data, learner_id=learner)
+    from services.teaching_stream import valid_checkpoint
+    if not valid_checkpoint(data):
+        return jsonify(error="此课堂检查点已失效，请回到当前教学步骤。"), 409
     return Response(
         stream_with_context(teaching_events(_teach_stream_gen, data, learner, token)),
         mimetype="text/event-stream",
@@ -925,6 +942,7 @@ def profile(learner_id):
                     "subjects_mastery": learner.subjects_mastery,
                     "world_view_blend": learner.world_view_blend,
                     "self_description": learner.self_description,
+                    "questionnaire_answers": getattr(learner, "questionnaire_answers", {}) or {},
                 })
         except Exception as _e:
             print(f"[Server] profile 加载持久画像失败: {_e}")
@@ -977,10 +995,25 @@ def profile_questionnaire(learner_id):
                 "learning_rhythm", "time_preference", "personality_pref",
                 "weak_subjects", "strong_subjects", "study_goal", "extra_pref"}
     _clean = {k: v for k, v in answers.items() if k in _allowed}
+    if not re.fullmatch(r"[A-Za-z0-9_-]{1,100}", learner_id):
+        return jsonify(ok=False, error="账号格式无效。"), 400
+    for k, v in _clean.items():
+        if k in ("weak_subjects", "strong_subjects"):
+            valid = isinstance(v, list) and len(v) <= 20 and all(isinstance(x,str) and len(x)<=40 for x in v)
+        else:
+            valid = isinstance(v, str) and len(v) <= (500 if k=="extra_pref" else 80)
+        if not valid:
+            return jsonify(ok=False, error="请核对问卷选项。"), 400
     try:
         learner = ensure_learner_session(
             learner_id, {}, SESSIONS, default_nickname="学习者")
-        learner.questionnaire_answers = _clean  # type: ignore[attr-defined]
+        learner.questionnaire_answers = _clean
+        grades = {"初中":"middle_school", "高中":"high_school", "大学本科":"undergraduate",
+                  "考研":"graduate_exam", "通识素养":"all_grades"}
+        if _clean.get("grade_level") in grades:
+            learner.grade_level = grades[_clean["grade_level"]]
+        SESSIONS.pop(f"teach_pregen_{learner_id}", None)
+        SESSIONS.pop(f"teach_generation_{learner_id}", None)
         if str(learner_id).startswith('u') and USER_STORE is not None:
             USER_STORE.save_learner(learner_id, learner)
         else:
@@ -1015,6 +1048,11 @@ def profile_questionnaire(learner_id):
 def profile_update(learner_id):
     """更新学习者画像（v0.10：支持 self_description 等字段）。"""
     data = request.get_json(force=True)
+    if not isinstance(data, dict) or any(not isinstance(data[k],str) or len(data[k])>limit for k, limit in
+            (("self_description",800), ("nickname",60), ("grade_level",50)) if k in data):
+        return jsonify(ok=False,error="请核对个人资料的长度和格式。"), 400
+    SESSIONS.pop(f"teach_pregen_{learner_id}", None)
+    SESSIONS.pop(f"teach_generation_{learner_id}", None)
     # v0.22.2：按需创建（修复"告诉老师你是谁"保存失败——匿名用户首次保存 404）
     # v0.42 ⭐ 重构提取至 services/_learner_session.py（等价原 L2052 内联 — 默认昵称"学习者"）
     learner = ensure_learner_session(learner_id, data, SESSIONS, default_nickname="学习者")
@@ -1028,7 +1066,7 @@ def profile_update(learner_id):
         "self_description": "self_description",
         # v0.36 ⭐ 补：subjects_mastery 允许 PUT 持久化（此前只在 SESSIONS 内存，
         # 教学管线自动维护但前端主动改时无法落盘）——与 UserStore.save_learner 对齐
-        "subjects_mastery": "subjects_mastery",
+        **({} if app.config.get("PAEG_BIND_LEARNER") else {"subjects_mastery":"subjects_mastery"}),
     }
     for key, attr in editable.items():
         if key in data and data[key] is not None:
@@ -1041,7 +1079,7 @@ def profile_update(learner_id):
                 and learner_id[1:].isdigit():
             USER_STORE.save_learner(learner_id, learner)
     except Exception as _pe:
-        print(f"[Server] profile_update 持久化失败: {_pe}")
+        return jsonify(ok=False,error="画像未能持久保存，请稍后重试。"), 503
 
     return jsonify({
         "ok": True,
@@ -1688,6 +1726,14 @@ def download_vocab(filename):
 
 # ─── v0.14：用户注册/登录 ───
 
+@app.route("/api/logout", methods=["POST"])
+def end_login():
+    from flask import session
+    from services.learner_identity import principal
+    session.clear()
+    return jsonify(ok=True, learner_session=principal())
+
+
 @app.route("/api/register", methods=["POST"])
 def register():
     """注册（邮箱或手机号 + 密码）。"""
@@ -1698,6 +1744,9 @@ def register():
     password = data.get("password") or ""
     nickname = data.get("nickname") or ""
     result = USER_STORE.register(identifier, password, nickname)
+    if result.get("ok"):
+        from services.learner_identity import signed_in
+        signed_in(result["user_id"])
     code = 200 if result.get("ok") else 400
     return jsonify(result), code
 
@@ -1724,25 +1773,18 @@ def login():
             return jsonify({"ok": False, "error": "该账号尝试过于频繁，请 15 分钟后再试"}), 429
     result = USER_STORE.login(identifier, password)
     if result.get("ok"):
+        from services.learner_identity import signed_in
+        signed_in(result["user_id"])
         with _LOGIN_LOCK:
             _LOGIN_FAILS.pop(_lk, None)
             _LOGIN_FAILS.pop(_lk_user, None)
         # 加载该用户的持久化画像到 SESSIONS
         learner_dict = USER_STORE.load_learner(result["user_id"])
         if learner_dict:
-            from paeg import LearnerProfile
             try:
-                learner = LearnerProfile(
-                    id=learner_dict.get("id", result["user_id"]),
-                    nickname=learner_dict.get("nickname", result.get("nickname", "学生")),
-                    grade_level=learner_dict.get("grade_level", "high_school"),
-                    age=learner_dict.get("age", 17),
-                    cognitive_style=learner_dict.get("cognitive_style", "visual"),
-                    self_description=learner_dict.get("self_description", ""),
-                    target_exam=learner_dict.get("target_exam"),
-                    specialty_target=learner_dict.get("specialty_target"),
-                )
-                SESSIONS[f"learner_{result['user_id']}"] = learner
+                ensure_learner_session(result["user_id"], {}, SESSIONS,
+                                       from_persistent_dict=learner_dict,
+                                       with_target_exam=True, with_subjects_mastery=True)
             except Exception as _e:
                 print(f"[Server] 加载用户画像失败: {_e}")
         result["nickname"] = USER_STORE.get_user(result["user_id"]).get("nickname", "学生")

@@ -97,6 +97,11 @@ def install(app, sessions, mode_for):
     @app.before_request
     def begin():
         g._turn_start = time.monotonic()
+        # Avoid parsing unbounded documents before blueprint size checks.
+        if request.path.startswith(("/api/strategy/", "/api/courses/", "/api/lesson_prep/")):
+            limit = 192 * 1024 if request.path.startswith("/api/lesson_prep/") else 8192
+            if (request.content_length or 0) > limit:
+                return {"error": "请求内容过长"}, 413
         data = request.get_json(silent=True) if request.is_json else None
         data = data if isinstance(data, dict) else {}
         learner = str(data.get("learner_id") or request.args.get("learner_id") or "").strip()

@@ -27,12 +27,24 @@ import time
 from typing import Any, Dict, List, Optional
 
 
+from functools import wraps
+
+
+def _serialized(fn):
+    @wraps(fn)
+    def guarded(self, *args, **kwargs):
+        with self._update_lock:
+            return fn(self, *args, **kwargs)
+    return guarded
+
+
 class UserStore:
     """用户存储：注册/登录/画像持久化。"""
 
     def __init__(self, data_path: Optional[str] = None):
         base = os.path.dirname(os.path.abspath(__file__))
         self.data_path = data_path or os.path.join(base, 'users.json')
+        self._update_lock = threading.RLock()
         self._load()
 
     def _load(self):
@@ -116,6 +128,7 @@ class UserStore:
             return True
         return False
 
+    @_serialized
     def register(self, identifier: str, password: str,
                  nickname: str = "") -> Dict[str, Any]:
         """注册新用户。identifier 为邮箱或手机号。"""
@@ -154,6 +167,7 @@ class UserStore:
         self._save()
         return {"ok": True, "user_id": user_id, "nickname": root_nick}
 
+    @_serialized
     def login(self, identifier: str, password: str) -> Dict[str, Any]:
         """登录。identifier 为邮箱或手机号。"""
         identifier = identifier.strip().lower()
@@ -172,6 +186,7 @@ class UserStore:
                 return u
         return None
 
+    @_serialized
     def save_learner(self, user_id: str, learner: Any) -> None:
         """持久化学习者画像（dataclass → dict）。"""
         from dataclasses import asdict
@@ -185,6 +200,7 @@ class UserStore:
                 self._save()
                 return
 
+    @_serialized
     def load_learner(self, user_id: str) -> Optional[Dict[str, Any]]:
         """加载学习者画像。"""
         u = self.get_user(user_id)

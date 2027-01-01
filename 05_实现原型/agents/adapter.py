@@ -43,7 +43,10 @@ class Adapter:
         elif confused:
             style_hint = "example_first"
 
-        if score < 0.55 or confused and mastery_low:
+        # A supported transfer prompt is a follow-up activity, never a grade.
+        transfer = (evaluation.get("reply_feedback") or {}).get("move") == "transfer"
+        transfer = transfer and evaluation.get("ready_to_advance") is True
+        if not transfer and (score < 0.55 or confused and mastery_low):
             return {
                 "decision": "switch_style",
                 "action": {
@@ -58,7 +61,11 @@ class Adapter:
                 "score": score,
                 "learner_state": ls,
             }
-        if score < 0.7:
+        answered = bool(step.get("student_reply") or ls.get("student_text_len")
+                        or ls.get("has_student_data") and ls.get("data_quality") != "metadata_only"
+                        or ls.get("data_quality") in ("normal", "low")
+                        or evaluation.get("reply_feedback"))
+        if not transfer and (score < 0.7 or answered and evaluation.get("ready_to_advance") is False):
             return {
                 "decision": "reinforce",
                 "action": {
@@ -76,7 +83,7 @@ class Adapter:
         return {
             "decision": "continue",
             "action": {"type": "continue",
-                       "details": "学生状态良好，按计划继续",
+                       "details": "按计划继续，保留后续独立作答机会",
                        "parameters": {"difficulty_delta": 0}},
             "score": score,
             "learner_state": ls,

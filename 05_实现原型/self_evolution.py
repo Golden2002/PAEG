@@ -9,7 +9,7 @@ PAEG 自进化核心模块（v0.19.22 ⭐ SelfEvolution）
 
 四路输出：
   1. 知识库更新   → Library/KnowledgeBase/subjects/evolved_*.json（library_loader 重启自动注册）
-  2. 学科提示词   → memory/subject_patches.md（teaching_memory 注入 system）
+  2. 学科提示词   → 仅提交候选，独立评审后才进入观察期
   3. 工具经验     → memory/tool_lessons.md（注入工具使用提示）
   4. 教学洞察     → evolve_data/insights.json（SelfEvolver 已有，合并策略）
 """
@@ -372,8 +372,7 @@ class SelfEvolution:
     def evolve_prompt(self, subject: str, failure_note: str, strategic: bool = False) -> Dict[str, Any]:
         """从一次教学反思提炼提示词改进建议。
 
-        战术级（tactical）：立刻纠正具体错误 → 写入 subject_patches.md（下次注入 system）
-        战略级（strategic）：长期原则 → 同样写入但标记为原则
+        战术与战略建议均先进入候选队列。单次反思不能修改后续教学策略。
         """
         if not failure_note or len(failure_note) < 15:
             return {"evolved": 0, "rejected": ["反思过短"]}
@@ -390,9 +389,14 @@ class SelfEvolution:
         if not verdict.get("pass"):
             return {"evolved": 0, "rejected": verdict["reasons"]}
 
-        self._append_prompt_patch(subject, patch, strategic)
-        self._log(f"提示词更新({('战略' if strategic else '战术')}): {subject} +1 条")
-        return {"evolved": 1, "patch": patch, "rejected": []}
+        # A generated suggestion can never sign a teacher decision or modify its own gate.
+        from services.course_policy import Policy
+        import sqlite3
+        try:
+            pid = Policy().propose(subject, patch)
+        except (ValueError, sqlite3.Error, OSError):
+            return {"evolved": 0, "rejected": ["建议未能安全进入候选队列"]}
+        return {"evolved": 0, "proposal_id": pid, "submitted": True, "rejected": []}
 
     def _extract_prompt_patch(self, subject: str, failure_note: str, strategic: bool) -> Optional[str]:
         try:
@@ -411,13 +415,6 @@ class SelfEvolution:
         except Exception:
             pass
         return None
-
-    def _append_prompt_patch(self, subject: str, patch: str, strategic: bool):
-        """追加到 memory/subject_patches.md（teaching_memory 注入 system）。"""
-        fpath = os.path.join(self.memory_dir, 'subject_patches.md')
-        kind = "战略原则" if strategic else "战术改进"
-        with open(fpath, 'a', encoding='utf-8') as f:
-            f.write(f"\n## [{datetime.now().strftime('%Y-%m-%d')}] {kind} · {subject}\n- {patch}\n")
 
     # ─────────────────────────────────────
     # 3. 工具使用学习

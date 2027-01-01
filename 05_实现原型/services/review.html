@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程审校 · PAEG</title>
+<style>
+*{box-sizing:border-box}body{font:16px/1.75 "Noto Sans CJK SC","Microsoft YaHei",sans-serif;color:#1c3148;background:#faf9f5;margin:0}main{max-width:1080px;margin:auto;padding:32px 5% 8em}header{display:flex;align-items:center;justify-content:space-between;gap:18px;border-bottom:1px solid #c2ced8;padding-bottom:12px}h1,h2,h3{font-family:"Noto Serif CJK SC",serif;line-height:1.4}h1{font-size:30px;margin:0}h2{font-size:26px;margin:8px 0 16px}h3{font-size:19px}select,input,button,textarea{font:inherit;border:1px solid #bac8d6;border-radius:6px;color:inherit;background:white;padding:8px 13px;max-width:100%}button{cursor:pointer}button[type=submit]{color:white;background:#194a89}button:hover{outline:2px solid #94b2db}small,a,.blue{color:#235b9e}p{margin:8px 0}.intro{margin:20px 0 27px;color:#4c6072}.layout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:38px}nav{display:flex;flex-direction:column;gap:7px}nav button{display:flex;align-items:center;justify-content:space-between;text-align:left;border-color:transparent;background:transparent}nav button.on{color:#173f74;background:#e4edf8;font-weight:bold}#unit{font-size:15px;color:#6c614e}details{margin:14px 0;border-top:1px solid #cdd6dc;padding:13px 0 0}summary{cursor:pointer;font-weight:bold}ol{margin:7px 0}label{display:block;margin-top:9px}textarea{width:100%;height:102px;resize:vertical}input[type=checkbox]{margin-right:10px}footer{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:13px}#result{color:#754021}.sign{background:#eef3f7;padding:14px 18px;margin-top:15px}.sign input{width:100%;margin:6px 0}[hidden]{display:none!important}article{overflow-wrap:anywhere}a{overflow-wrap:anywhere}@media(max-width:705px){.layout{display:block}nav{flex-direction:row;overflow:auto;margin-bottom:20px}nav button{flex-shrink:0;gap:12px}h1{font-size:24px}main{padding-top:18px}header{flex-wrap:wrap}}@media print{nav,footer,.sign,header button{display:none}.layout{display:block}details{break-inside:avoid}}
+</style></head><body><main>
+<header><h1>课程审校</h1><span class="blue">PAEG　教师工作台</span></header>
+<p class="intro" id="notice">正在加载课程与诊断题。</p>
+<div class="layout"><nav id="nav" aria-label="课程"></nav><article>
+<form id="unlock" hidden><label for="access">使用学科教师凭据查看题目与解析</label><input type="password" id="access" autocomplete="off" required> <button type="submit">查看题目</button></form>
+<div id="unit"></div><h2 id="title"></h2><div id="summary"></div>
+<form id="review" hidden><h3>教师核对记录</h3>
+<label><input type="checkbox" id="source_checked">已核对资料来源、内容准确性和适用条件。</label>
+<label><input type="checkbox" id="questions_checked">已复核三道题的答案、干扰项、难度与迁移要求。</label>
+<label><input type="checkbox" id="scope_checked">已对照所教学段和本地教材，确认教学范围。</label>
+<label for="note">审校意见及需要修订的内容</label><textarea id="note" maxlength="800" placeholder="请记录具体依据，例如教材版本、页码和可能引发误解的表述。"></textarea>
+<div id="full" class="sign" hidden><label>教师审校凭据<input id="key" type="password" autocomplete="off" placeholder="仅分配给指定学科的审核教师"></label><small>凭据仅用于本次提交。请勿将其写入审校意见或导出文件。</small>
+<footer><button type="submit" value="approve">通过这一版本</button><button type="submit" value="reject">退回修订或撤销</button></footer></div>
+<footer><button type="button" id="download">下载本课核对记录</button><button type="button" id="print">打印审校表</button></footer>
+</form><p id="result" role="status"></p>
+</article></div></main>
+<script>
+const el=id=>document.getElementById(id), add=(p,k,t)=>{const a=document.createElement(k);a.textContent=t;p.append(a);return a};
+const checks=['source_checked','questions_checked','scope_checked'], localRecords=new Map();
+let current,preview=true,items=[];
+function values(){return Object.fromEntries(checks.map(k=>[k,el(k).checked]))}
+function openItem(c){
+ if(current)localRecords.set(current.id,{note:el('note').value,...values()});
+ current=c;const saved=localRecords.get(c.id)||{};
+ el('key').value='';el('note').value=saved.note||'';checks.forEach(k=>el(k).checked=!!saved[k]);el('result').textContent='';
+ el('nav').replaceChildren();for(const item of items){const b=add(el('nav'),'button',item.title);b.type='button';b.classList.toggle('on',item===c);b.onclick=()=>openItem(item);add(b,'small',item.approved?'已审':'待审')}
+ el('unit').textContent='高中 · '+({math:'数学',physics:'物理',biology:'生物学'}[c.subject])+'　版本 '+c.revision.slice(0,10);
+ el('title').textContent=c.title;const zone=el('summary');zone.replaceChildren();
+ add(zone,'p','学习目标　'+c.goal);add(zone,'p','先修知识　'+c.requires.join('、'));add(zone,'p','起始问题　'+c.ask);
+ add(zone,'h3','讲解依据与课堂迁移');add(zone,'p',c.explain);add(zone,'p',c.example);add(zone,'p',c.misconception);add(zone,'p','追问　'+c.scaffold);add(zone,'p','迁移　'+c.transfer);
+ const a=add(zone,'a','核对公开教材原文 · OpenStax');a.href=c.source;a.rel='noreferrer noopener';a.target='_blank';
+ add(zone,'h3','诊断、应用与延迟复测');
+ if(!c.items)add(zone,'p','本课有 '+c.item_count+' 道题。请先完成本学科的教师身份核验。');
+ el('unlock').hidden=preview||!!c.items;
+ for(const [i,q] of (c.items||[]).entries()){
+  const d=add(zone,'details',''); d.open=true;add(d,'summary',['诊断','应用','复测'][i]+'　'+q.stem);
+  const ol=add(d,'ol','');ol.type='A';q.options.forEach(x=>add(ol,'li',x));
+  add(d,'p','答案 '+('ABCD'[q.answer])+'　'+q.why).className='blue';
+ }
+ el('review').hidden=!c.items;el('full').hidden=preview;
+}
+el('download').onclick=()=>{
+ const data={type:'teacher_checklist',version:1,course:current,checks:values(),note:el('note').value,authorization:'not_signed'};
+ const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));a.download=current.title+'-审校记录.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+};
+el('print').onclick=()=>{document.querySelectorAll('details').forEach(d=>d.open=true);window.print()};
+el('review').onsubmit=async e=>{
+ e.preventDefault();if(preview||!e.submitter)return;
+ const c=current,key=el('key').value;el('key').value='';
+ if(!checks.every(k=>el(k).checked)||el('note').value.trim().length<4){el('result').textContent='请逐项核对，并写明审校依据。';return}
+ const approve=e.submitter.value==='approve';
+ if(!confirm((approve?'通过':'退回')+'《'+c.title+'》的本次版本？'))return;
+ try{
+  const r=await fetch('/api/courses/decision',{method:'POST',headers:{'Content-Type':'application/json','X-Course-Key':key},body:JSON.stringify({id:c.id,revision:c.revision,approved:approve,note:el('note').value,...values()})});
+  const j=await r.json();if(!r.ok)throw new Error(j.error);
+  c.approved=j.approved;if(current===c)openItem(c);
+  el('result').textContent='已记录《'+c.title+'》的审校决定。';
+ }catch(err){el('result').textContent=err.message||'未能确认提交结果，请重新查看状态。'}
+};
+el('unlock').onsubmit=async e=>{
+ e.preventDefault();
+ const key=el('access').value,c=current;el('access').value='';
+ try{
+  const r=await fetch('/api/courses',{cache:'no-store',headers:{'X-Course-Key':key}});
+  const j=await r.json();if(!j.courses?.some(x=>x.id===c.id && x.items))throw Error();
+  items=j.courses;
+  openItem(items.find(x=>x.id===current.id));
+ }catch{el('result').textContent='无法读取题目。请核对凭据和学科权限。'}
+};
+fetch('/api/courses',{cache:'no-store'}).then(r=>r.json()).then(data=>{
+ preview=data.preview;items=data.courses;
+ el('notice').textContent=(preview?'公开试用仅供核对和下载，不向服务器提交教师意见。':'经授权的学科教师可签核当前版本。')+' 请按班级实际情况复查教学范围与难度。公开教材用于概念核对，不能替代本地课程标准。';
+ openItem(items[0])
+}).catch(()=>{el('notice').textContent='课程加载失败，请稍后重试。'});
+</script></body></html>

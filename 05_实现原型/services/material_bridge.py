@@ -20,16 +20,10 @@ _plugin = None
 _plugin_ready = False
 _tried = False
 
-# 灰度开关（§3.112 ⭐）：PAEG_USE_MATERIAL_PLUGIN 默认 1，0 走旧路径
-_USE_PLUGIN_CACHE = None
-
 
 def _use_plugin() -> bool:
-    """读取灰度开关（缓存）。"""
-    global _USE_PLUGIN_CACHE
-    if _USE_PLUGIN_CACHE is None:
-        _USE_PLUGIN_CACHE = os.environ.get("PAEG_USE_MATERIAL_PLUGIN", "1") == "1"
-    return _USE_PLUGIN_CACHE
+    """Read the live switch before every call, including after a plugin was loaded."""
+    return os.getenv("PAEG_USE_MATERIAL_PLUGIN", "1") == "1"
 
 
 class BridgeError(Exception):
@@ -174,6 +168,17 @@ def execute_typed(name: str, arguments: dict = None) -> dict:
         raise BridgeError(f"插件执行失败: {str(e)[:200]}")
 
 
+def public_result(result):
+    """Only forward web download URLs. Plugin audit paths are server-local."""
+    output = result.get("output") or result.get("summary_md")
+    url = result.get("url") or ""
+    if not isinstance(url, str) or not url.startswith(("/api/download/", "https://")):
+        url = ""
+    if not isinstance(output, (str, dict, list)) or not output:
+        output = ""
+    return str(output).strip(), url
+
+
 def execute_generator(name: str, arguments: dict = None):
     """SSE 生成器适配（§3.112 ⭐）：插件结果 → SSE 事件流（与旧 _gen_* 契约一致）。
 
@@ -190,13 +195,14 @@ def execute_generator(name: str, arguments: dict = None):
     except Exception:
         fmt_done = fmt_presentation = None
     if result.get("ok"):
-        _output = result.get("output") or result.get("summary_md") or ""
+        _output, url = public_result(result)
+        if not _output and not url:
+            raise BridgeError("物料插件未返回可用内容。")
         if fmt_presentation is not None:
-            yield fmt_presentation(1, str(_output)[:2000],
+            yield fmt_presentation(1, _output or "已生成可下载的教学材料。",
                                    name.replace("generate_", ""))
         if fmt_done is not None:
-            yield fmt_done(name.replace("generate_", ""),
-                           result.get("url") or result.get("path") or "")
+            yield fmt_done(name.replace("generate_", ""), url)
     else:
         # 失败 → 抛 BridgeError 触发回退
         raise BridgeError(f"插件生成失败: {result.get('error', '')}")

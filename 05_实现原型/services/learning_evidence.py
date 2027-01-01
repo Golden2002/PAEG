@@ -33,7 +33,7 @@ class Evidence:
             db.execute("CREATE INDEX IF NOT EXISTS by_ts ON evidence(ts)")
             db.execute("DELETE FROM evidence WHERE ts < ?", (ts - MAX_DAYS * DAY,))
             row = (self.tag("event", q["quiz_id"]), self.tag("learner", learner),
-                   self.tag("topic", q["subject"].strip(), q["concept"].strip()),
+                   self.tag("topic", q["subject"].strip(), q.get("evidence_topic", q["concept"]).strip()),
                    self.tag("item", "".join(q["stem"].split())), ts, int(correct), confidence, q["source"])
             return db.execute("INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?,?)", row).rowcount == 1
 
@@ -42,19 +42,60 @@ class Evidence:
             with closing(sqlite3.connect(self.path)) as db, db:
                 db.execute("DELETE FROM evidence WHERE learner=?", (self.tag("learner", learner),))
 
-    def summary(self, days=30, now=None):
+    def waive(self, learner, course, now=None):
+        """Retire this parallel item for the current revision without a grade."""
+        now = time.time() if now is None else now
+        if self.stage(learner, course, now) != 2:
+            return
+        with closing(sqlite3.connect(self.path, timeout=1)) as db, db:
+            db.execute("DELETE FROM evidence WHERE ts < ?", (now - MAX_DAYS * DAY,))
+            db.execute("INSERT OR IGNORE INTO evidence VALUES(?,?,?,?,?,?,?,?)", (
+                self.tag("waive", learner, course["revision"]), self.tag("learner", learner),
+                self.tag("topic", course["subject"], course["revision"]),
+                self.tag("item", "".join(course["items"][2]["stem"].split())),
+                now, 0, None, "retest_waived"))
+
+    def stage(self, learner, course, now=None):
+        """Reserve an unseen parallel item for the delayed assessment, never reuse it early."""
+        if not self.path.exists():
+            return 0
+        now = time.time() if now is None else now
+        key = self.tag("topic", course["subject"], course["revision"])
+        uid = self.tag("learner", learner)
+        with closing(sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
+            rows = db.execute("SELECT ts,correct,item FROM evidence WHERE learner=? AND topic=? "
+                              "AND source IN ('teacher_reviewed','retest_waived') AND ts>=? AND ts<=? ORDER BY ts,rowid",
+                              (uid, key, now - 120 * DAY, now)).fetchall()
+        if not rows:
+            return 0
+        first = next((t for t,y,_ in rows if y), None)
+        if first is not None and 30*DAY <= now-first < 37*DAY:
+            parallel = self.tag("item", "".join(course["items"][2]["stem"].split()))
+            if not any(item == parallel for _,_,item in rows):
+                return 2
+        return 1
+
+    def summary(self, days=30, now=None, *, reviewed_only=False):
         days = min(83, max(1, int(days)))
         now = time.time() if now is None else now
         start = now - days * DAY
-        anchors, observed, sources = {}, {}, {}
+        anchors, observed, sources, seen = {}, {}, {}, {}
+        waived = set()
         n = count = correct = 0
         loss = 0.0
         if self.path.exists():
             with closing(sqlite3.connect(self.path.resolve().as_uri()+"?mode=ro", uri=True)) as db:
                 rows = db.execute("""SELECT learner, topic, item, ts, correct, confidence, source
                                      FROM evidence WHERE ts >= ? AND ts <= ? ORDER BY ts, rowid""",
-                                  (start - 37 * DAY, now))
+                                  (now - MAX_DAYS * DAY, now))
                 for uid, topic, item, ts, y, prediction, source in rows:
+                    if source == "retest_waived":
+                        pair = (uid, topic)
+                        if pair in anchors and 30 * DAY <= ts - anchors[pair][0] < 37 * DAY:
+                            waived.add(pair)
+                        continue
+                    if reviewed_only and source != "teacher_reviewed":
+                        continue
                     if ts >= start:
                         n += 1
                         correct += y
@@ -63,11 +104,14 @@ class Evidence:
                             count += 1
                             loss += (prediction - y) ** 2
                     pair = (uid, topic)
-                    if y and ts < now - 37 * DAY:
+                    prior = seen.setdefault(pair, set())
+                    fresh = item not in prior
+                    prior.add(item)
+                    if y and start - 37 * DAY <= ts <= now - 37 * DAY:
                         anchors.setdefault(pair, (ts, item))
-                    if pair in anchors and pair not in observed:
+                    if pair in anchors and pair not in observed and pair not in waived:
                         origin, original = anchors[pair]
-                        if 30 * DAY <= ts-origin < 37 * DAY and item != original:
+                        if 30 * DAY <= ts-origin < 37 * DAY and fresh and item != original:
                             observed[pair] = y
         return {"status": "active", "window_days": days, "objective_n": n, "by_source": sources,
                 "accuracy": correct/n if n else None, "confidence_n": count,
@@ -83,9 +127,9 @@ def store():
         return Evidence(path, key)
 
 
-def report(days):
+def report(days, *, reviewed_only=False):
     try:
         db = store()
-        return db.summary(days) if db else {"status": "disabled"}
+        return db.summary(days, reviewed_only=reviewed_only) if db else {"status": "disabled"}
     except (OSError, sqlite3.Error, ValueError):
         return {"status": "unavailable"}

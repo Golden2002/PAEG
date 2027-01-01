@@ -381,6 +381,7 @@ def compute_effect_metrics(window_days: int = 30) -> Dict[str, Any]:
     """四指标汇总（端点 /api/metrics/effects 数据源）。"""
     return {
         "quiz_evidence": evidence_report(window_days),
+        "teacher_reviewed": evidence_report(window_days, reviewed_only=True),
         "metrics": {
             "persistence_rate": compute_persistence_rate(window_days),
             "retention_rate": compute_retention_rate(window_days),
@@ -429,6 +430,9 @@ def export_monthly_report(window_days: int = 30) -> Dict[str, Any]:
         _lines.append(
             f"| {_k} | ≥{_m.get('target', '?')} | {_v_s} | {_m.get('status', '')} | {_m.get('note', '')} |"
         )
+    checked = _res["teacher_reviewed"]
+    _lines += ["", "## 教师审核题目", "", "按同一课程版本单独统计，不与模型出题合并。", ""]
+    _lines.extend(f"- {k}  {v if v is not None else '无数据'}" for k, v in checked.items())
     quiz = _res["quiz_evidence"]
     _lines += ["", "## 客观题证据", "", f"记录状态为 {quiz['status']}。"]
     if quiz["status"] == "active":

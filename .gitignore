@@ -92,3 +92,10 @@ Library/.courseware_cache.json
 paeg-lang-style-plugin/
 paeg-teaching-materials/
 paeg-vocabulary-plugin/
+# Local deployment credentials must never be staged.
+**/*_token*.txt
+**/*account_id*.txt
+**/*_KEY*.txt
+**/.wrangler/
+**/*.sqlite3*
+**/*.bundle

@@ -1,0 +1,85 @@
+--- a/app/studio.tsx
++++ b/app/studio.tsx
+@@ -1399,6 +1399,48 @@
+       if (s) openSlide(s);
+     },
+   };
++  const acceptedRequests = useRef(new Set<string>());
++  const receive = useRef<(event: MessageEvent) => void>(() => {});
++  receive.current = (event: MessageEvent) => {
++    if (window.parent === window || event.source !== window.parent ||
++        event.origin !== location.origin || !ready) return;
++    const msg = event.data;
++    if (msg?.type !== "paeg:lesson-draft" || msg.version !== 1 ||
++        typeof msg.requestId !== "string" || !msg.requestId || msg.requestId.length > 150 ||
++        typeof msg.draft !== "string" || msg.draft.length > 4000 ||
++        typeof msg.topic !== "string" || msg.topic.length > 120) return;
++    const acknowledge = () => window.parent.postMessage({
++      type: "paeg:studio-received", version: 1, requestId:msg.requestId
++    }, location.origin);
++    if (acceptedRequests.current.has(msg.requestId)) return acknowledge();
++    if (dialog) return;
++    acceptedRequests.current.add(msg.requestId);
++    setDialog({
++      title: "从教学对话开始备课", large: true,
++      description: "核对题目与材料，删除任何可识别学生身份的信息。保存时创建独立课时，原有课时保持不变。",
++      inputs: [
++        {key:"title",label:"课题",value:msg.topic.trim(),required:true},
++        chapterField(),
++        {key:"goal",label:"希望学生能独立完成什么？",area:true},
++        {key:"design",label:"待核对的教学草稿",value:msg.draft,area:true}
++      ],
++      submit:"保存为独立课时",
++      onSubmit:v=>{
++        const next = blank(v.title, "备课");
++        next.goal = v.goal; next.design = v.design;
++        update(d=>insertWork(d,next,v.chapter));
++        openLesson(next.id);
++      }
++    });
++    acknowledge();
++  };
++  useEffect(()=>{
++    if(!ready || window.parent === window) return;
++    const listener = (e:MessageEvent)=>receive.current(e);
++    window.addEventListener("message",listener);
++    window.parent.postMessage({type:"paeg:studio-ready",version:1},location.origin);
++    return ()=>window.removeEventListener("message",listener);
++  },[ready]);
+   const draftLabel = activeDraft.current?.stamp ? (
+     <small className="draftstatus">
+       {unsafe.current ? "尚未提交 · 本地暂存失败" : "尚未提交 · 本浏览器可恢复"}
+@@ -1417,6 +1459,7 @@
+           </div>
+         </div>
+         <div className="nav-group">
++          {window.parent !== window && <button type="button" onClick={()=>window.parent.postMessage({type:"paeg:studio-close",version:1},location.origin)}>返回教学对话</button>}
+           {nav("desk", "继续工作", LayoutDashboard)}
+           {nav("home", "课程与资料", FolderOpen)}
+           {nav("principles", "通用教学原则", BookOpen)}
+--- a/app/model-tools.tsx
++++ b/app/model-tools.tsx
+@@ -18,6 +18,7 @@
+ import type { Passage, Batch } from "./evidence";
+ import { uid } from "./model";
+ import { Settings2 } from "lucide-react";
++const publicTrial = Boolean(document.querySelector('meta[name="paeg-trial"]'));
+ const listeners = new Set<() => void>();
+ let current = defaults;
+ const subscribe = (fn: () => void) => {
+@@ -92,6 +93,7 @@
+       B(false);
+     }
+   }
++  if (publicTrial) return null;
+   return (
+     <>
+       <button
+@@ -307,6 +309,7 @@
+       ac.current = null;
+     }
+   }
++  if (publicTrial) return <small>公开试用仅支持手动编辑。模型分析须在独立部署中启用。</small>;
+   return (
+     <div className="modelPrompt">
+       <div className="notebar">

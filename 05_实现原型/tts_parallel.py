@@ -108,7 +108,7 @@ class ParallelTTSSynthesizer:
         if audio_path is None and narration:
             # 降级：即时合成（串行兜底）
             try:
-                from manim_extensions import tts_mux
+                from services.render_helpers import tts_mux
                 return tts_mux(manim_video, narration, out_path, self.voice)
             except Exception:
                 return None

@@ -247,7 +247,7 @@ def build_doc_block(code: str, max_apis: int = 12) -> str:
 
 def build_ritl_doc_prompt(code: str, error: str) -> str:
     """RITL-DOC 完整反馈：错误 tail + API 文档注入（供 LLM 修复）。"""
-    from manim_pipeline import _extract_error_tail, _classify_error
+    from services.render_helpers import _extract_error_tail, _classify_error
     tail = _extract_error_tail(error)
     cls = _classify_error(error)
     doc = build_doc_block(code)

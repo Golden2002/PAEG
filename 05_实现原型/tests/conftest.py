@@ -223,3 +223,12 @@ def isolated_subagents(monkeypatch):
     monkeypatch.setattr(_sa, "Individuality", _ORIG_INDIVIDUALITY)
     monkeypatch.setattr(_sa, "_is_leaky_reply", _ORIG_IS_LEAKY)
     return _sa
+
+
+@pytest.fixture(scope="module", autouse=True)
+def isolate_http_limits():
+    """Do not charge a module for earlier modules' Flask test-client requests."""
+    import sys
+    loaded = sys.modules.get("server")
+    if loaded is not None and hasattr(loaded, "_LIMIT_BUCKETS"):
+        loaded._LIMIT_BUCKETS.clear()

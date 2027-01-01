@@ -23,7 +23,7 @@ def voice_tts():
         return jsonify({"ok": False, "error": "空文本"}), 400
     from voice_service import tts_synthesize, voice_available
     if not voice_available():
-        return jsonify({"ok": False, "error": "语音暂不可用（edge-tts 未安装）"}), 503
+        return jsonify({"ok": False, "error": "语音暂不可用，请检查所选语音引擎及其依赖。"}), 503
     url = tts_synthesize(text, learner_id=learner_id)
     if url:
         return jsonify({"ok": True, "url": url})

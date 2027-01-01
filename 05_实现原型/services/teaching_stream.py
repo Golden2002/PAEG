@@ -11,7 +11,10 @@ import time
 from dataclasses import dataclass
 from typing import Any
 
-from infra.sessions import SESSIONS
+from uuid import uuid4
+from infra.sessions import SESSIONS, _LOCK, append_chat_hist, session_touch, SESSIONS_TTL
+from services.teaching_kernel import TeachingKernel, StageError
+from services.turn_runtime import Turn, current
 from services._learner_session import _is_registered, ensure_learner_session
 from services.file_operation import _try_file_operation
 from services.handlers.keyword_doc import handle_keyword_doc as _handle_keyword_doc
@@ -38,14 +41,82 @@ class TeachingServices:
     periodic: Any
 
 
+_PREGEN_LIMIT = _lt_mod.BoundedSemaphore(2)
+_CONTINUE = {"继续", "继续讲", "请继续", "继续学习", "下一步", "下一题", "下一个", "跳过"}
+
+
+def valid_checkpoint(data):
+    """Cheap route check. Rechecked atomically when the stream claims its turn."""
+    token = data.get("checkpoint_id")
+    if token is None:
+        return True
+    with _LOCK:
+        state = SESSIONS.get(f"teach_state_{data.get('learner_id')}") or {}
+        return bool(token and isinstance(token, str) and state.get("checkpoint_id") == token
+                    and state.get("subject") == data.get("subject")
+                    and state.get("subtopic", "") == (data.get("subtopic") or "").strip()
+                    and (not data.get("grade_level") or data["grade_level"] == state.get("grade_level"))
+                    and time.time() - state.get("updated_at", 0) < SESSIONS_TTL
+                    and state.get("waiting") is not None)
+
+
+def _warm_cache(learner, generation, steps, previous, tone_info, concept, subject, model, kb, ind):
+    """Speculate only on normal turns. Discard work invalidated by a newer lesson."""
+    learner_id = learner.id
+    import copy as _copy_mod
+    _lk_copy = _copy_mod.copy(learner)
+    parent = current.get()
+    turn = Turn(parent.deep, parent.preset) if parent else Turn()
+    def still_current():
+        return (SESSIONS.get(f"teach_generation_{learner_id}") == generation
+                and not SESSIONS.get(f"teach_busy_{learner_id}"))
+
+    def _pregen_worker():
+        token = current.set(turn)
+        try:
+            import time as _pg_time
+            from subagents import Presenter
+            _pg_time.sleep(2.0)
+            provider = Presenter(model, kb)
+            results = []
+            for step in steps:
+                if not still_current():
+                    return
+                provider.set_pending_overrides(individuality_control=ind.get("control"),
+                                               individuality_profile_prompt=ind.get("profile_prompt"))
+                value = provider.run(step=dict(step), learner=_lk_copy, previous=list(previous),
+                                     tone_info=tone_info, concept=concept, subject=subject)
+                if not value or not value.get("content"):
+                    return
+                results.append(value)
+                previous.append(value)
+                _pg_time.sleep(1.5)
+            with _LOCK:
+                if still_current():
+                    key = f"teach_pregen_{learner_id}"
+                    SESSIONS[key] = results
+                    session_touch(key)
+        except Exception as exc:
+            logger.warning("后续讲解预生成已停止 %s", type(exc).__name__)
+        finally:
+            current.reset(token)
+            _PREGEN_LIMIT.release()
+
+    if _PREGEN_LIMIT.acquire(blocking=False):
+        try:
+            _lt_mod.Thread(target=_pregen_worker, daemon=True).start()
+        except Exception:
+            _PREGEN_LIMIT.release()
+            logger.warning("无法启动后续讲解预生成")
+
+
 def _build_remediation(steps, student_answer):
     """v0.69+ §3.20 深入版互动：困惑时在剩余步骤前插入回应+换个方式重讲引导步骤。"""
     try:
-        _resp = str(student_answer or "")[:100]
         _lead = {
             "type": "present",
             "topic": "回应学生理解检查（温柔回应 + 换个方式重讲核心）",
-            "subtopic": ("学生说：" + _resp + "——先肯定其回答中合理的部分，再用更简单的例子或类比重讲刚才的核心概念，然后温和确认是否清楚"),
+            "subtopic": "先回应学生作答中合理的部分，再用更简单的例子或类比重讲关键关系，邀请学生重新解释。",
             "duration_min": 2,
             "is_remediation": True,
             "bloom": "understand",
@@ -55,6 +126,30 @@ def _build_remediation(steps, student_answer):
         return list(steps or [])
 
 def generate_events(data, _rollout_id, services: TeachingServices):
+    """One active stream per learner. Never hold the shared lock across a yield."""
+    learner_id = data.get("learner_id") or _anon_learner_id(data)
+    data = dict(data, learner_id=learner_id)
+    generation = uuid4().hex
+    busy = f"teach_busy_{learner_id}"
+    with _LOCK:
+        reserved = not SESSIONS.get(busy) and valid_checkpoint(data)
+        if reserved:
+            SESSIONS[busy] = generation
+    if not reserved:
+        yield 'event: done\ndata: {"status":"failed","error":"当前教学仍在进行或检查点已失效。"}\n\n'
+        return
+    try:
+        yield from _generate_turn(data, _rollout_id, services, generation)
+    except Exception as exc:
+        logger.warning("教学流程未完成 %s", type(exc).__name__)
+        yield 'event: done\ndata: {"status":"failed","error":"教学阶段未完成，请重试。"}\n\n'
+    finally:
+        with _LOCK:
+            if SESSIONS.get(busy) == generation:
+                SESSIONS.pop(busy, None)
+
+
+def _generate_turn(data, _rollout_id, services: TeachingServices, _generation):
     """teach_stream 流式生成器（原函数体；data 由外层传入，不再在流式期间访问 request）。"""
 
     paeg, llm, kb = services.paeg, services.model, services.knowledge
@@ -70,7 +165,8 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         pass
 
     # v0.69+ §3.20 ⭐ 深入版互动：strict_checkpoint 模式（交互式教学请求启用——每步后挂起等学生回答）
-    _strict_checkpoint = bool(data.get("strict_checkpoint")) or bool(data.get("interactive"))
+    _checkpoint_id = data.get("checkpoint_id")
+    _strict_checkpoint = bool(data.get("strict_checkpoint") or data.get("interactive") or _checkpoint_id)
 
     # v0.68+ P0-2（Step4）：hooks 事件触发（session.start / message.before_user），永不阻断
     try:
@@ -107,7 +203,12 @@ def generate_events(data, _rollout_id, services: TeachingServices):
     subject = data["subject"]
     # §3.62 ⭐ 学生原始输入统一保留（任何分支都携带）——LLM 既能理解结构化指令，
     # 也能从学生原话自行推理（用户洞察：不仅 followup，所有场景都应保留原话）
-    _student_raw = str(concept).strip()[:200]
+    _student_raw = str(concept).strip()
+    _base_concept = concept
+    # Intent and retrieval hints are consumed on this turn only.
+    for hint in ("_follow_instruction", "_detour_note", "_revisit_note", "_teach_web_ctx",
+                 "_teach_res_block", "_off_topic_hint"):
+        setattr(learner, hint, "")
     # v0.41.7 ⭐ 修复：重构时 subtopic 定义被误删（同步 teach 端点 L413 有，stream 版丢失）
     # → NameError: subtopic 未定义 → SSE 中途中断 → 教学模式不输出内容
     subtopic = (data.get("subtopic") or "").strip()
@@ -136,7 +237,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                 except Exception:
                     _topic_meta = None
                 _cid = CONV_STORE.add_message(
-                    learner_id, mode, str(concept)[:60], "user", concept,
+                    learner_id, mode, data["concept"][:60], "user", data["concept"],
                     conv_id=_cid, topic_meta=_topic_meta)
                 _full = str(reply_text or "").strip()[:2000] or f"（{mode}：已回复 {concept}）"
                 _cid = CONV_STORE.add_message(
@@ -189,10 +290,12 @@ def generate_events(data, _rollout_id, services: TeachingServices):
     try:
         from meta_router import rule_fallback_intent as _rfi, _extract_lesson_topic as _elt
         from magic_intent import match_magic as _mm
-        _rfi_res = _rfi(str(concept)[:120])
+        # A checkpoint is an answer, even when it contains a command or a pending
+        # lesson-preparation field. Only the preceding emotion/safety gate can preempt it.
+        _rfi_res = {} if _checkpoint_id else _rfi(str(concept)[:120])
         # §3.87 ⭐ 物料魔法关键词早退（零正则·精确关键词——用户设计）
         # 优先级：magic 物料词 > rule_fallback > 其他。按钮点击 = 发送"生成PPT：主题"等。
-        _magic = _mm(str(concept)[:120])
+        _magic = None if _checkpoint_id else _mm(str(concept)[:120])
         _magic_intent = _magic.get("intent") if _magic else None
         # 物料关键词 → 生成路径映射（topic 从关键词后缀提取）
         _material_topic = None
@@ -225,7 +328,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         # §3.91 ⭐ 旧 6 物料早退分支已删除——由 material_router.route_material 统一调度（ROUTER 表数据驱动）
         # 灰度开关 PAEG_USE_MATERIAL_ROUTER=0 可回退；SSE 契约字节级不变（sse_presenter 14 单测锚定）
         _lp_pending_key = f"lesson_prep_pending_{learner_id}"
-        _pending = SESSIONS.get(_lp_pending_key)
+        _pending = None if _checkpoint_id else SESSIONS.get(_lp_pending_key)
         # ── 引导后补充合并：pending 标记 + 确定性短路（A+ 方案：结构化 intent_frame）──
         # §3.73/Oracle A+：不拼接"备课需求："字符串，不用 LLM followup 判定——
         # 用结构化 frame {intent, pending} + 字段正则短路（命中即补充，零 LLM）
@@ -245,7 +348,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
 
         # ── §3.75 ⭐ 多轮修改识别（独立于 rfi intent）：上一轮产出 lesson_plan → 本轮修改指令 ──
         _last_lp_key = f"lesson_prep_last_{learner_id}"
-        _last_lp = SESSIONS.get(_last_lp_key)
+        _last_lp = None if _checkpoint_id else SESSIONS.get(_last_lp_key)
         _MODIFY_RE = re.compile(r'(改|调整|修改|重写|突出|加重|把.{0,15}改成|重点讲|删除|删掉|不要|换一个|重新|再讲|换成|加上|添加|去掉|补充)')
         _is_modify = bool(_last_lp) and _MODIFY_RE.search(str(concept)[:200]) and not _mm(str(concept))
         if _is_modify and paeg.lesson_prep is not None:
@@ -360,16 +463,21 @@ def generate_events(data, _rollout_id, services: TeachingServices):
     # v0.43 ⭐ P0-D 文件能力扩展：教学模式同样支持用户文件 4 能力
     # （找答案/讲解/输出原文/重组结构——"按我上传的讲义讲X"等触发）。
     # 优先级：危机/情绪 > 备课 > 文件操作 > 学科 Steering > 常规教学。
-    _file_resp = _try_file_operation(learner_id, concept, llm)
+    _file_resp = None if _checkpoint_id else _try_file_operation(learner_id, concept, llm)
     if _file_resp is not None:
-        return _file_resp
+        try:
+            yield from _file_resp.response
+        finally:
+            _file_resp.close()
+        return
 
     # v0.19.26：Agent Steering — 自动识别学科并覆盖用户设定（流式版本）
     # v0.41.8 ⭐ 修复：_steer 在 try 内定义但被 generate() 闭包引用——
     # 若 _steer_subject 抛异常 → NameError（pyright reportPossiblyUnbound 核查发现）
     _steer = {}
     try:
-        _steer = _steer_subject(concept, subject, learner, learner_id, llm=llm, evolver=EVOLVER)
+        if not _checkpoint_id:
+            _steer = _steer_subject(concept, subject, learner, learner_id, llm=llm, evolver=EVOLVER)
         # v0.25 学段-学科联动：跨学段学科 → SSE 推"需切换学段"反馈
         if _steer.get("grade_blocked"):
             _gb = _steer.get("response")
@@ -469,7 +577,12 @@ def generate_events(data, _rollout_id, services: TeachingServices):
     _llm_intent = None  # §3.58 ⭐ 显式初始化（此前首轮/异常路径未赋值 → UnboundLocalError 500）
     _llm_conf = 0.0
     _follow = None
-    if (_prev_intent in ("teach", "material") and _prev_concept and _can_continue):
+    if _checkpoint_id:
+        state = SESSIONS.get(f"teach_state_{learner_id}") or {}
+        _base_concept = concept = state.get("original_concept") or concept
+        _llm_intent, _llm_conf = "teach", 1.0
+        _follow = {"relation": "followup", "action": "continue_step"}
+    elif (_prev_intent in ("teach", "material") and _prev_concept and _can_continue):
         try:
             from meta_router import classify_topic_relation, ACTION_INSTRUCTIONS
             from services.topic_stack import push as _stack_push, recover as _stack_recover
@@ -494,14 +607,12 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                 # 追问：复用上轮主题 + 注入 action 指令
                 # §3.62 ⭐ 保留学生原话（_student_raw）+ action 指令双注入（LLM 明确执行）
                 _orig_user_input = _student_raw or str(concept).strip()[:120]
-                concept = str(_prev_concept)
+                _base_concept = concept = str(_prev_concept)
                 if _orig_user_input and _orig_user_input not in concept:
                     concept = f"{concept}——学生追问：{_orig_user_input}"
                 _inst = ACTION_INSTRUCTIONS.get(_follow.get("action", ""), "")
                 if _inst:
                     setattr(learner, "_follow_instruction", _inst)
-                    # §3.62 ⭐ 双保险：action 指令也拼入 concept（Presenter 一定看到）
-                    concept = f"{concept}\n[{_inst}]"
                 _llm_intent = _prev_intent
                 _llm_conf = _follow.get("confidence", 0.5)
             elif _rel == "detour":
@@ -540,10 +651,9 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                 _hit = _stack_find(_hist, _target)
                 if _hit:
                     # §3.62 ⭐ 恢复主题 + 保留学生原话（绕回时 LLM 也需看到学生说了什么）
-                    concept = str(_hit.get("concept"))
+                    _base_concept = concept = str(_hit.get("concept"))
                     if _student_raw and _student_raw not in concept:
                         concept = f"{concept}——学生追问：{_student_raw}"
-                    concept = _hit.get("concept")
                     # §3.79 Round 10 ⭐ 增强：revisit 接续指令（上次主题摘要注入 LLM）
                     _prev_summary = str(_hit.get("summary") or "")[:30]
                     try:
@@ -614,9 +724,9 @@ def generate_events(data, _rollout_id, services: TeachingServices):
     # 追问分支已把 concept 设为 prev_concept，写回保持同一主题；新主题写回新值。
     if _llm_intent is not None:
         SESSIONS[f"current_intent_{learner_id}"] = _llm_intent
-        SESSIONS[f"current_concept_{learner_id}"] = concept
+        SESSIONS[f"current_concept_{learner_id}"] = _base_concept
         # v0.41.9 ⭐ 补存 subject——供下一轮"学科变化不延续"边界判断
-        SESSIONS[f"current_subject_{learner_id}"] = data.get("subject", "")
+        SESSIONS[f"current_subject_{learner_id}"] = subject
 
     # v0.19.27：界面自指涉拦截（流式版本）——v0.35 ⭐ LLM 优先（LLM 判 interface → 跳过规则）
     try:
@@ -955,15 +1065,34 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                 return
             except Exception as _oe:
                 print(f"[PAEG][teaching_stream] off_topic 提示异常: {_oe}")
-        # v0.20.3：补 user_model/BDI 推断（原漏洞——手动教学循环没走 paeg.teach 的注入）
-        try:
-            from context_bundle import inject_user_model
-            # v0.22.1：用完整对话历史推 user_model（原只用当前 concept 单条，质量差——Presenter/Diagnostor 依赖）
-            inject_user_model(learner, SESSIONS.get(f"chat_hist_{learner_id}", []),
-                              getattr(learner, "self_description", ""))
-        except Exception as _e:
-            print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
-            pass
+        from paeg import SessionContext
+        _fs_shared = SessionContext(learner=learner, concept=concept, subject=subject)
+        _chat = SESSIONS.get(f"chat_hist_{learner_id}", [])
+        _state = SESSIONS.get(f"teach_state_{learner_id}") or {}
+        _relation = (_follow or {}).get("relation")
+        _action = (_follow or {}).get("action")
+        _grade = learner.grade_level
+        _explicit_continue = _student_raw.rstrip("。！! ") in _CONTINUE
+        _same_topic = (
+            _state.get("subject") == subject and _state.get("grade_level") == _grade
+            and _state.get("subtopic", "") == subtopic
+            and time.time() - _state.get("updated_at", 0) < SESSIONS_TTL
+            and (_checkpoint_id or _can_continue and (
+                _explicit_continue or _relation == "followup"
+                and _state.get("original_concept") == _base_concept)))
+        if _checkpoint_id and not _same_topic:
+            raise StageError("教学检查点已失效")
+        _pending_steps = SESSIONS.get(f"teach_plan_{learner_id}") or []
+        if not _same_topic:
+            _pending_steps = []
+        _waiting = _state.get("waiting") if _same_topic else None
+        _is_continuation = bool(_pending_steps) or _waiting is not None
+        _topic = _state["original_concept"] if _is_continuation else _base_concept
+        _fs_shared.concept = _topic if _waiting else concept
+        kernel = TeachingKernel(paeg, _fs_shared, history=_chat, subtopic=subtopic,
+                                student_input=data["concept"], teaching_topic=_topic)
+        tone_info = kernel.tone
+
         # §3.79 ⭐ SRS 复习提醒注入（间隔重复教学闭环：到期卡温和提醒，不打断）
         try:
             from services.srs_service import build_reminder
@@ -1057,71 +1186,39 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         except Exception as _e:
             print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
             pass
-        # v0.27 ⭐ 需求A：教学模式一次识别（入口用原句，存 learner 供 Presenter 全程消费）
-        try:
-            from subagents import _detect_teaching_mode
-            learner._teaching_mode = _detect_teaching_mode(concept, llm)  # type: ignore[attr-defined]
-        except Exception as _e:
-            print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
-            pass
-        diagnosis = paeg.diagnostor.run(learner, concept, subject)
-        yield f"event: diagnosis\ndata: {json.dumps(diagnosis, ensure_ascii=False)}\n\n"
-
-        # 计划
-        yield f"event: plan\ndata: {json.dumps({'status': 'planning'})}\n\n"
-        from world_view import select_tone
-        tone_info = select_tone(subject)
-        # v0.46.1 ⭐ 单步教学续讲：若上一轮有剩余 steps（学生回答了上一步的提问），
-        # 直接继续讲下一步（不再重新诊断/计划——保持教学连续性）
-        _pending_steps = SESSIONS.get(f"teach_plan_{learner_id}") or []
-        # v1.2.23 ⭐ P0 修复（Round 11 后台预生成联动发现）：续讲轮判定必须在 pop 之前
-        # 定格——此前 L1969 重新读 SESSIONS.get("teach_plan_done_")，但 L1795-1796 已
-        # pop 该标志 → 续讲轮恒被判为新 plan（只讲 1 步、剩余又存回）→ 多步永远讲不完，
-        # 学生只能反复追问才能推进。本变量在 pop 前定格，供步骤循环复用。
-        _is_continuation = bool(_pending_steps)
-        if _pending_steps:
-            plan = {"steps": _pending_steps}
-            SESSIONS.pop(f"teach_plan_{learner_id}", None)  # 取走即清（本轮再存新的）
-            SESSIONS.pop(f"teach_plan_done_{learner_id}", None)  # v0.46.2 修复：同步清 done 标志
-            # v0.69+ §3.20 ⭐ 深入版互动：续讲轮评估学生回答（concept=学生对上一步检查问题的回答）
-            # ——用 Evaluator._student_signal 判断理解度，困惑/部分时注入"回应+重讲引导"，
-            #   让 Presenter 在续讲前先温和回应学生，而非直接讲下一步
-            try:
-                _stu_signal = None
-                from subagents import Evaluator as _Ev
-                _sig = _Ev._student_signal(str(concept)[:200])
-                if _sig.get("quality") == "none":
-                    pass  # 无回答文本（学生新提问），正常续讲
-                elif _sig.get("confusion", 0) >= 0.3 or _sig.get("understanding", 0) < 0.4:
-                    _stu_signal = "confused"
-                    plan["steps"] = _build_remediation(plan.get("steps") or [], concept)
-                elif _sig.get("understanding", 0) >= 0.7:
-                    _stu_signal = "understood"
-                else:
-                    _stu_signal = "partial"
-                if _stu_signal:
-                    plan["_student_signal"] = _stu_signal
-                    plan["_student_answer"] = str(concept)[:200]
-            except Exception:
-                logger.warning(f"[server] generate 静默异常已记录 (L1805)")
-                pass
-            # 续讲轮：不重复诊断（诊断已在首轮完成），只推进剩余步骤
-            yield f"event: plan\ndata: {json.dumps({'status': 'continuing', 'steps_left': len(_pending_steps)}, ensure_ascii=False)}\n\n"
+        _feedback = {}
+        if _waiting:
+            kernel.resume(_waiting, "" if _explicit_continue else _student_raw)
+            for event in kernel.feedback():
+                if event.kind == "evaluation":
+                    _feedback = event.value.get("reply_feedback") or {}
+                yield f"event: {event.kind}\ndata: {json.dumps(event.value, ensure_ascii=False)}\n\n"
         else:
-            # §3.62 ⭐ LLM 动态规划：传 teach_state（进度）+ action（§3.58 分类）
-            _planner_state = None
-            try:
-                _planner_state = SESSIONS.get(f"teach_state_{learner_id}")
-            except Exception:
-                _planner_state = None
-            _planner_action = None
-            try:
-                if _follow and isinstance(_follow, dict):
-                    _planner_action = _follow.get("action") or _follow.get("relation")
-            except Exception:
-                _planner_action = None
-            plan = paeg.planner.run(learner, diagnosis, subject, concept, tone_info,
-                                    teach_state=_planner_state, action=_planner_action)
+            diagnosis = kernel.advance("diagnostor")
+            yield f"event: diagnosis\ndata: {json.dumps(diagnosis, ensure_ascii=False)}\n\n"
+        if _is_continuation:
+            plan = {"steps": list(_pending_steps)}
+            if not _explicit_continue:
+                from subagents import Evaluator
+                signal = Evaluator._student_signal(_student_raw[:200])
+                if (_feedback.get("move") in ("clarify", "probe")
+                        or _waiting and not _fs_shared.evaluations[-1]["ready_to_advance"]
+                        or signal.get("confusion", 0) >= 0.3 or signal.get("understanding", 0.5) < 0.4
+                        or _action in ("re_explain", "switch_angle", "give_example")):
+                    if not _waiting or not _waiting.step.get("is_remediation"):
+                        plan["steps"] = _build_remediation(plan["steps"], _student_raw)
+                        plan["steps"][0]["step_id"] = (_waiting.step.get("step_id") if _waiting else 0)
+                        plan["_student_signal"] = "confused"
+            if not _waiting:
+                plan = kernel.advance("planner", resume=plan)
+                kernel.style, kernel.note = _state.get("adaptation", (None, None))
+            yield f"event: plan\ndata: {json.dumps({'status': 'continuing', 'steps_left': len(plan['steps'])})}\n\n"
+        else:
+            yield f"event: plan\ndata: {json.dumps({'status': 'planning'})}\n\n"
+            prior_state = None
+            if _same_topic:
+                prior_state = {k: _state[k] for k in ("original_concept", "completed_step_ids", "history_summary")}
+            plan = kernel.advance("planner", teach_state=prior_state, action=_action or _relation)
             yield f"event: plan\ndata: {json.dumps(plan, ensure_ascii=False)}\n\n"
             # §3.85 ⭐ Rollout 事件：plan 阶段完成 + RunState 快照（崩溃可恢复）
             try:
@@ -1144,21 +1241,8 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         _ind_res = {}  # 兜底：try 块异常时 _ind_res 不存在导致 NameError
         from datetime import datetime as _dt  # 局部导入避免函数体内未导入
         try:
-            from subagents import Individuality
-            _ind_stream = Individuality()
-            _ind_hist_stream = list(SESSIONS.get(f"chat_hist_{learner_id}", []))
-            _ind_hist_stream.append({"role": "user", "content": concept})
-            _ind_res = _ind_stream.run(
-                model=llm, learner=learner,
-                history=_ind_hist_stream,
-                subject=subject)
-            _ind_control = _ind_res.get("control") or {}
-            _ind_profile = _ind_res.get("profile_prompt", "")
-            if _ind_control or _ind_profile:
-                paeg.presenter.set_pending_overrides(
-                    individuality_control=_ind_control,
-                    individuality_profile_prompt=_ind_profile,
-                )
+            _ind_stream = kernel.modeler
+            _ind_res = kernel.prepare()
             # v0.42 ⭐ P0 修复：teach_stream 持久化个体化画像——此前 SSE 教学流只
             # run() + set_pending_overrides（内存注入），从未 persist()，
             # 注册用户教学后 profile.json 缺本轮 LLM 建模结果（与 /api/chat 行为对齐）。
@@ -1229,20 +1313,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                 })
             except Exception as _mfe:
                 print(f"[PAEG] teach_stream 兜底建模记录失败: {_mfe}")
-        try:
-            _uid_stream = getattr(learner, "id", "") or ""
-            if _uid_stream:
-                from lib.library_store import read_user_corpus
-                _uc_stream = read_user_corpus(str(_uid_stream), max_files=3, per_file=300)
-                if _uc_stream:
-                    learner._user_corpus = _uc_stream  # type: ignore[attr-defined]
-        except Exception as _e:
-            print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
-            pass
-
-        # 教学循环
-        from paeg import SessionContext
-        _fs_shared = SessionContext(learner=learner, concept=concept, subject=subject, plan=plan)
+        kernel.load_corpus()
         _assistant_parts = []  # v0.21.3：累积助手回复（用于会话保存）
         # v0.27 ⭐ 跨会话上下文：_prev_presentations 预载 chat_hist 的历史对话——
         # 修复"第二问'那极限呢'引用不到上轮'微积分'"（此前只含当前会话步骤）
@@ -1258,214 +1329,97 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         except Exception as _e:
             print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
             pass
-        # v0.26 ⭐ subtopic 注入每个 step（前端三级选择；空则不注入）
-        if subtopic:
-            for _st in (plan.get("steps") or []):
-                _st["subtopic"] = subtopic
-        import sys as _sys_dbg6
-        print(f"[PAEG][v0.34-DEBUG] step loop about to start: plan_keys={list(plan.keys())[:5]} "
-              f"steps_count={len(plan.get('steps') or [])}",
-              file=_sys_dbg6.stderr, flush=True)
-        # v0.46.1 ⭐ P0 根因 3（TutorOS 式单步教学）：新 plan 多步时首轮只讲第 1 步，
-        # 剩余存会话供后续轮（对比文档：期望"判断理解→一个教学动作→等学生→再下一步"）。
-        # 续讲轮（_pending_steps 取出）则全部讲完（学生已回到对话，连续推进剩余步骤）。
-        _steps_all = plan.get("steps") or []
+        _steps_all = plan["steps"]
         _steps_total = len(_steps_all)
-        # v1.2.23 ⭐ P0 修复：续讲轮判定复用 pop 前定格的值（_pending_steps 非空=续讲轮），
-        # 不再重新读 teach_plan_done_（已被 pop → 恒 False → 续讲轮被误判新 plan 只讲 1 步）
         if _steps_total > 1 and not _is_continuation:
-            # 新 plan 多步：首轮只推进第 1 步，剩余存会话供后续轮
-            SESSIONS[f"teach_plan_{learner_id}"] = _steps_all[1:]
-            SESSIONS[f"teach_plan_done_{learner_id}"] = 1
             _steps_this_round = _steps_all[:1]
         else:
-            SESSIONS.pop(f"teach_plan_{learner_id}", None)
-            SESSIONS.pop(f"teach_plan_done_{learner_id}", None)
             _steps_this_round = _steps_all
-        # §3.79 Round 11 ⭐ 后续步骤后台预生成启动（v1.2.23 优化：plan 生成后立即启动，
-        # 与首步 presenter **并行**——此前在首步完成后才启动，串行浪费 30s+，学生回复时
-        # 缓存常未就绪）。剩余步骤在后台线程用独立 Presenter + learner 浅拷贝预生成，
-        # 存入 teach_pregen_ 缓存；学生阅读首步/回复期间缓存就绪 → 续讲轮零 LLM 等待。
-        # 守护线程 + 全异常捕获：预生成失败只损失加速，不影响本次流。
-        if (not _is_continuation and _steps_total > 1
-                and _steps_this_round and SESSIONS.get(f"teach_plan_{learner_id}")):
-            try:
-                _rest_steps = SESSIONS.get(f"teach_plan_{learner_id}") or []
-                if _rest_steps:
-                    import copy as _copy_mod
-                    _lk_copy = _copy_mod.copy(learner)  # 浅拷贝：预生成消费一次性槽不污染主 learner
-                    _prev_snapshot = list(_prev_presentations)
 
-                    def _pregen_worker():
-                        try:
-                            # v1.2.23 ⭐ 限流节流：预生成与主请求并行会翻倍同窗口 LLM 请求
-                            # （30 req/min 环境限流）→ 首步 presenter 期间已占用窗口，后台
-                            # 线程延迟 2s 起步 + 步间 1.5s 间隔，错峰发起，避免瞬时并发超限。
-                            import time as _pg_time
-                            _pg_time.sleep(2.0)
-                            from subagents import Presenter as _PgPresenter
-                            from infra.runtime import get_llm as _get_llm, get_kb as _get_kb
-                            _pg_model = _get_llm()
-                            _pg_kb = _get_kb()
-                            _pg_presenter = _PgPresenter(_pg_model, _pg_kb)
-                            _pg_out = []
-                            _pg_prev = _prev_snapshot
-                            for _rst in _rest_steps:
-                                try:
-                                    _pp = _pg_presenter.run(
-                                        step=_rst, learner=_lk_copy,
-                                        previous=_pg_prev, tone_info=tone_info,
-                                        concept=concept, subject=subject)
-                                    if _pp and _pp.get("content"):
-                                        _pg_out.append(_pp)
-                                    else:
-                                        _pg_out.append(None)
-                                    _pg_prev = _pg_prev + [_pp] if _pp else _pg_prev
-                                except Exception as _pe:
-                                    print(f"[PAEG][teaching_stream] 预生成单步失败忽略: {_pe}")
-                                    _pg_out.append(None)
-                                _pg_time.sleep(1.5)  # 步间节流（30 req/min 环境）
-                            SESSIONS[f"teach_pregen_{learner_id}"] = _pg_out
-                            print(f"[PAEG] ★ 后续步骤后台预生成完成: {len(_pg_out)} 步缓存"
-                                  f"（{learner_id} · {concept[:20]}）")
-                        except Exception as _pw:
-                            print(f"[PAEG][teaching_stream] 后台预生成线程失败忽略: {_pw}")
+        # Save only after delivery. A cancelled iterator leaves the prior checkpoint intact.
+        def save_progress(*, remaining=(), waiting=None):
+            completed = list(_state["completed_step_ids"]) if _is_continuation else []
+            if _waiting:
+                completed.append(_waiting.step.get("step_id"))
+            if not waiting:
+                completed.extend(step["step_id"] for step in _steps_this_round)
+            reply = "\n".join(_assistant_parts)
+            summary = _state.get("history_summary", "") if _is_continuation else ""
+            token = uuid4().hex if waiting else None
+            progress = {
+                "original_concept": _topic, "subject": subject, "grade_level": _grade,
+                "subtopic": subtopic, "checkpoint_id": token, "waiting": waiting,
+                "completed_step_ids": list(dict.fromkeys(completed)),
+                "history_summary": (summary + " " + reply[:200]).strip()[-800:],
+                "last_response_tail": reply[-150:], "updated_at": time.time(),
+                "cache_context": _cache_context, "adaptation": (kernel.style, kernel.note),
+            }
+            with _LOCK:
+                for prefix in ("teach_plan_", "teach_plan_done_", "teach_pregen_"):
+                    SESSIONS.pop(prefix + learner_id, None)
+                writes = {"teach_state_": progress, "teach_generation_": _generation,
+                          "current_concept_": _topic, "current_subject_": subject, "current_intent_": "teach"}
+                if remaining:
+                    writes.update(teach_plan_=list(remaining), teach_plan_done_=1)
+                for prefix, value in writes.items():
+                    key = prefix + learner_id
+                    SESSIONS[key] = value
+                    session_touch(key)
+            _save_teach_turn("teach", reply)
+            append_chat_hist(learner_id, data["concept"], reply)
+            return token
 
-                    _lt_mod.Thread(target=_pregen_worker, daemon=True).start()
-                    print(f"[PAEG] ★ 后续步骤后台预生成已启动: {len(_rest_steps)} 步"
-                          f"（{learner_id} · {concept[:20]}）")
-            except Exception as _pg2_e:
-                print(f"[PAEG][teaching_stream] 预生成启动忽略: {_pg2_e}")
-
-        # §3.79 Round 11 ⭐ 后续步骤后台预生成（体验优化，承接 Round 9 决策）：
-        # 首轮第 1 步 presenter 19.6s 期间，后台线程预生成剩余步骤（独立 Presenter 实例 +
-        # learner 浅拷贝，避免一次性指令槽/意图指令竞争），结果存 teach_pregen_ 缓存；
-        # 续讲轮命中缓存 → 零 LLM 等待直接消费。失效条件：
-        #   ① 本轮有"改变讲解方式"的新指令（re_explain/give_example/switch_angle/
-        #      request_full_content）——预生成内容无法反映新要求
-        #   ② detour/revisit 话题切换（_detour_note/_revisit_note 非空）
-        #   ③ 续讲轮触发了困惑 remediation（steps 被 _build_remediation 替换）
-        #   ④ 预生成未完成（缓存缺项）
-        # 注：continue_step（"用户要继续"）与缓存**兼容**（缓存正是后续步骤内容），
-        # 不失效——v1.2.23 修复（此前所有 follow 指令一律失效 → 续讲轮永远现场生成）。
+        # 任何改变讲解方式的 re_explain/give_example/switch_angle 指令或新作答均重新生成。
+        _fresh_inst = getattr(learner, "_follow_instruction", "") or ""
+        _inst_changes_way = bool(_fresh_inst and "用户要继续" not in _fresh_inst)
+        _turn = current.get() or Turn()
+        from hashlib import sha256
+        inputs = (_turn.deep, _turn.preset, _ind_res.get("control"), _ind_res.get("profile_prompt"),
+                  getattr(learner, "_user_corpus", ""), getattr(learner, "self_description", ""),
+                  getattr(learner, "questionnaire_answers", {}), getattr(learner, "_teach_web_ctx", ""))
+        _cache_context = sha256(json.dumps(inputs, sort_keys=True, default=str).encode()).hexdigest()
         _pregen_cache = None
-        if _is_continuation:
-            try:
-                _fresh_inst = getattr(learner, "_follow_instruction", "") or ""
-                _inst_changes_way = bool(
-                    _fresh_inst and "用户要继续" not in _fresh_inst)
-                _has_fresh_inst = bool(
-                    _inst_changes_way or
-                    getattr(learner, "_detour_note", "") or
-                    getattr(learner, "_revisit_note", "") or
-                    plan.get("_student_signal") == "confused")
-                if not _has_fresh_inst:
-                    _pc = SESSIONS.get(f"teach_pregen_{learner_id}")
-                    if isinstance(_pc, list) and len(_pc) == len(_steps_this_round):
-                        _pregen_cache = _pc
-                        print(f"[PAEG] ★ 续讲轮命中预生成缓存: {len(_pc)} 步（{learner_id}）")
-                    else:
-                        SESSIONS.pop(f"teach_pregen_{learner_id}", None)
-                        print(f"[PAEG] ★ 预生成缓存未就绪: len={len(_pc) if isinstance(_pc, list) else 'N/A'} "
-                              f"steps={len(_steps_this_round)}（{learner_id}）")
-                else:
-                    SESSIONS.pop(f"teach_pregen_{learner_id}", None)
-            except Exception as _pg_e:
-                print(f"[PAEG][teaching_stream] 预生成缓存读取忽略: {_pg_e}")
-        for i, step in enumerate(_steps_this_round):
-            # §3.79 Round 7 ⭐ 首步先行体验优化：step 事件携带 topic 骨架，
-            # 前端立即显示"正在讲解：{topic}"（presenter LLM 19.6s 期间有感知进度，
-            # 而非 20s 空白）。此前 step 事件无 topic，前端只能显示"第 N 步讲解"。
-            yield f"event: step\ndata: {json.dumps({'step_id': i + 1, 'status': 'presenting', 'topic': str(step.get('topic') or '')[:40]})}\n\n"
-            # v0.66 ⭐ 统一资源门面：教学每步注入 KB+facts+用户物料+联网 完整资源块
-            try:
-                from services.library import collect_all_resources
-                _res_all = collect_all_resources(learner_id, concept, llm=llm,
-                                                 subject=subject, include_web=False)
-                if _res_all.get("has_any"):
-                    learner._teach_res_block = _res_all["block"]  # type: ignore[attr-defined]
-            except Exception:
-                logger.warning(f"[server] generate 静默异常已记录 (L1963)")
-                pass
-            if _pregen_cache is not None and i < len(_pregen_cache) and _pregen_cache[i]:
-                # §3.79 Round 11 ⭐ 命中后台预生成缓存 → 零 LLM 等待
-                presentation = _pregen_cache[i]
-                presentation = dict(presentation)  # 防主流程原地修改污染缓存
-            else:
-                presentation = paeg.presenter.run(
-                    step=step,
-                    learner=learner,
-                    previous=_prev_presentations,
-                    tone_info=tone_info,
-                    concept=concept,
-                    subject=subject,
-                )
-            # v0.20：teach_stream 补 LanguageRefiner（原漏洞——手动教学循环跳过了 paeg.teach 的 refiner 钩子）
-            if paeg.refiner and presentation.get("llm_generated"):
-                try:
-                    _r_content = presentation.get("content", "")
-                    if _r_content:
-                        _refined = paeg.refiner.refine(_r_content, context=f"教学：{subject} - {concept}")
-                        if _refined and _refined != _r_content:
-                            presentation["content"] = _refined
-                            presentation["refined"] = True
-                except Exception as _refine_e:
-                    print(f"[PAEG][teaching_stream] generate 异常忽略: {_refine_e}")
-            # v0.46.1 ⭐ 语言规范兜底：教学讲解也过 L2/L3 polish（refiner 侧重薇依语料，
-            # polish 保证主谓宾/词法/介词规范——用户要求"所有生成内容都经语言规范控制"）
-            try:
-                from services.lang_gate import lang_gate_content as _polish_text  # v0.70+ §3.28 统一入口 L0+L2
-                _teach_text = presentation.get("content") or ""
-                if _teach_text:
-                    _polished_t = _polish_text(_teach_text, context=f"teach:{concept[:30]}")
-                    if _polished_t and _polished_t != _teach_text:
-                        presentation["content"] = _polished_t
-            except Exception as _e:
-                print(f"[PAEG][teaching_stream] 静默异常 {type(_e).__name__}: {_e}")
-                pass
-            # §3.79 Round 9 ⭐ 学段特征输出守门（teach_stream 接入；原仅在 paeg.teach sync 路径）
-            # Round 12 验证：probe 打 /api/teach/stream 时 gate 从不执行 → 特征缺失 0/4。
-            # 与 paeg.py teach 的 512-554 对齐：LLM 输出缺学段特征 → 一次轻量补充。
-            try:
-                if presentation.get("llm_generated") and os.environ.get("PAEG_GRADE_GATE", "1") != "0":
-                    from services.grade_quality_gate import (
-                        check_grade_features, refine_for_grade)
-                    _ggrade = str(getattr(learner, "grade_level", "high_school") or "high_school")
-                    _chk = check_grade_features(presentation.get("content", ""), _ggrade)
-                    if _chk["missing"]:
-                        _add = refine_for_grade(
-                            paeg.model, presentation.get("content", ""),
-                            _ggrade, _chk["missing"], subject=subject, concept=concept)
-                        if _add:
-                            presentation["content"] = str(presentation.get("content") or "") + _add
-                            presentation["grade_refined"] = True
-                            presentation["grade_refined_missing"] = _chk["missing"]
-                            print(f"[PAEG] teach_stream ★ 学段特征补充：{_ggrade} 缺失 {_chk['missing']} → 已追加")
-            except Exception as _gg_e:
-                print(f"[PAEG][teaching_stream] 学段守门忽略: {_gg_e}")
-                pass
-            # §3.79 Round 11 ⭐ 内容深度四要素守门（teach_stream 接入；仅高中/大学/考研）
-            try:
-                if presentation.get("llm_generated") and os.environ.get("PAEG_GRADE_GATE", "1") != "0":
-                    from services.grade_quality_gate import (
-                        check_content_depth, refine_content_depth)
-                    _dgrade = str(getattr(learner, "grade_level", "high_school") or "high_school")
-                    if _dgrade in ("high_school", "undergraduate", "graduate_exam"):
-                        _dchk = check_content_depth(presentation.get("content", ""), _dgrade)
-                        if not _dchk["passed"] and _dchk["missing"]:
-                            _dadd = refine_content_depth(
-                                paeg.model, presentation.get("content", ""),
-                                _dchk["missing"], subject=subject, concept=concept)
-                            if _dadd:
-                                presentation["content"] = str(presentation.get("content") or "") + _dadd
-                                presentation["depth_refined"] = True
-                                presentation["depth_refined_missing"] = _dchk["missing"]
-                                print(f"[PAEG] teach_stream ★ 内容深度补充：缺失 {_dchk['missing']} → 已追加")
-            except Exception as _dd_e:
-                print(f"[PAEG][teaching_stream] 深度守门忽略: {_dd_e}")
-                pass
-            _assistant_parts.append(presentation.get("content") or "")  # v0.21.3
-            _prev_presentations.append(presentation)  # v0.21.8：累积讲解供下一轮参考
+        if (_is_continuation and _explicit_continue and not _waiting and not kernel.guide
+                and not _inst_changes_way and _state.get("cache_context") == _cache_context):
+            _pc = SESSIONS.get(f"teach_pregen_{learner_id}")
+            if isinstance(_pc, list) and len(_pc) == len(_steps_this_round):
+                _pregen_cache = _pc
+
+        if _feedback.get("question"):
+            prompt = _feedback["question"]
+            _assistant_parts.append(prompt)
+            item = {"step_id": _waiting.step["step_id"], "content": prompt, "step_type": "feedback"}
+            yield "event: presentation\ndata: " + json.dumps(item, ensure_ascii=False) + "\n\n"
+        elif _waiting and not _steps_this_round:
+            # Close the final question without inventing a mastery claim.
+            closing = ("本轮讲解已结束。可以再选一个新例子，独立写下思路，检查自己能否迁移。"
+                       if _explicit_continue else "已收到你的回答。可以换个例子独立试一试，检验刚才的思路能否迁移。")
+            _assistant_parts.append(closing)
+            yield f"event: presentation\ndata: {json.dumps({'content': closing, 'step_type': 'closing'}, ensure_ascii=False)}\n\n"
+
+        prior = [] if _waiting else _prev_presentations
+        for event in kernel.lesson(_steps_this_round, prior=prior, cached=_pregen_cache or ()):
+            i = event.index
+            if event.kind == "step":
+                step = event.value
+                yield f"event: step\ndata: {json.dumps({'step_id': step['step_id'], 'status': 'presenting', 'topic': str(step.get('topic') or '')[:40]}, ensure_ascii=False)}\n\n"
+                if i == 0:
+                    try:
+                        from services.library import collect_all_resources
+                        resources = collect_all_resources(learner_id, _topic, llm=llm,
+                                                          subject=subject, include_web=False)
+                        if resources.get("has_any"):
+                            learner._teach_res_block = resources["block"]
+                    except Exception:
+                        logger.warning("未取得可选教学资源")
+                continue
+            if event.kind != "presentation":
+                if event.kind == "reflection":
+                    reflection = event.value
+                yield f"event: {event.kind}\ndata: {json.dumps(event.value, ensure_ascii=False)}\n\n"
+                continue
+            presentation = event.value
+            _assistant_parts.append(presentation["content"])
             # §3.85 ⭐ Rollout 事件：material_emitted（教学步骤产出）
             try:
                 if _rollout_id:
@@ -1486,70 +1440,28 @@ def generate_events(data, _rollout_id, services: TeachingServices):
             else:
                 yield f"event: presentation\ndata: {json.dumps(presentation, ensure_ascii=False)}\n\n"
 
-            # v0.69+ U3 ⭐ 交互式检查点：每步教学完成后发理解检查问题（前端可答可忽略，不挂起流）
-            try:
-                _cp_q = (f"刚才讲的「{concept}」这部分，你能用自己的话复述一下核心要点吗？"
-                         f"（如果还没跟上，也可以告诉我哪一步不太清楚，我换个方式讲）")
-                _cp_payload = json.dumps({'step_id': presentation.get('step_id', i + 1),
-                                          'question': _cp_q, 'concept': concept,
-                                          'timeout_seconds': 60}, ensure_ascii=False)
-                yield "event: checkpoint\ndata: " + _cp_payload + "\n\n"
-                # v0.69+ §3.20 ⭐ 深入版互动：strict_checkpoint 模式（用户请求"交互式教学"时启用）
-                # ——checkpoint 后结束当前流，等待学生回答；学生回答走 quickAnswer→teach→续讲分支
-                # （teach_plan_{learner_id} 剩余步骤已被存下，新请求自动命中续讲，见行 1746）
-                if _strict_checkpoint:
-                    yield (f"event: done\ndata: "
-                           + json.dumps({'status': 'completed',
-                                         'checkpoint_pending': True,
-                                         'resume_at_step': presentation.get('step_id', i + 1)},
-                                        ensure_ascii=False) + "\n\n")
-                    return
-            except Exception:
-                logger.warning(f"[server] generate 静默异常已记录 (L2027)")
-                pass
+            if presentation.get("step_type") == "delayed_check":
+                yield "event: done\ndata: " + json.dumps({
+                    "status": "completed", "delayed_check": True,
+                    "teaching_stages": kernel.events}, ensure_ascii=False) + "\n\n"
+                return
+            checkpoint = {
+                "step_id": presentation["step_id"], "concept": _topic, "timeout_seconds": 60,
+                "question": f"刚才讲的「{step['topic'][:80]}」，你能用自己的话说出关键关系吗？也可以告诉我哪一步还不清楚。",
+            }
+            if _strict_checkpoint:
+                token = save_progress(remaining=_steps_all[i + 1:], waiting=kernel.pause())
+                checkpoint["checkpoint_id"] = token
+            yield "event: checkpoint\ndata: " + json.dumps(checkpoint, ensure_ascii=False) + "\n\n"
+            if _strict_checkpoint:
+                pending = {"status": "completed", "checkpoint_pending": True,
+                           "checkpoint_id": token, "resume_at_step": presentation["step_id"],
+                           "subject_detected": subject, "subject_steered_to": subject, "subject_steered": bool(_steer.get("switched")),
+                           "teaching_stages": kernel.events}
+                yield "event: done\ndata: " + json.dumps(pending, ensure_ascii=False) + "\n\n"
+                return
 
-            # 评估
-            evaluation = paeg.evaluator.run(step, learner, presentation)
-            _fs_shared.history.append(presentation)
-            _fs_shared.evaluations.append(evaluation)
-            yield f"event: evaluation\ndata: {json.dumps(evaluation, ensure_ascii=False)}\n\n"
-
-            # 调整
-            if not evaluation.get("ready_to_advance", True):
-                adjustment = paeg.adapter.run(evaluation, learner, step)
-                yield f"event: adjustment\ndata: {json.dumps(adjustment, ensure_ascii=False)}\n\n"
-                # v0.26 ⭐ 连接修复：Adapter 决策真正注入下一次 Presenter（此前只发事件不生效）
-                # 与 paeg.teach 的 set_pending_overrides 对齐——GUI 走 teach_stream，决策链必须闭环
-                try:
-                    _decision = adjustment.get('decision', 'continue')
-                    _params = (adjustment.get('action') or {}).get('parameters') or {}
-                    _so = None
-                    _rn = None
-                    if _decision == 'switch_style':
-                        _so = {
-                            "new_style": _params.get('new_style', 'analogy'),
-                            "override_system_line": _params.get('override_system_line', ''),
-                            "difficulty_delta": int(_params.get('difficulty_delta', 0) or 0),
-                        }
-                    elif _decision == 'reinforce':
-                        _rn = (f"学生该步理解度低，请补一个不同角度的例子或换切入方式复述。"
-                               f"当前 step 主题：{step.get('topic','')}")
-                    if _so or _rn:
-                        if hasattr(paeg.presenter, "set_pending_overrides"):
-                            paeg.presenter.set_pending_overrides(
-                                style_override=_so,
-                                reinforce_note=_rn,
-                            )
-                            print(f"[PAEG] teach_stream Adapter 决策已注入：{_decision}")
-                except Exception as _ae:
-                    print(f"[PAEG] teach_stream Adapter 注入失败: {_ae}")
-
-        # summary_estimate now aggregates the same evaluations that the client received.
-        reflection = paeg._reflect(_fs_shared)
-        _fs_shared.reflections.append(reflection)
-
-        yield f"event: reflection\ndata: {json.dumps(reflection, ensure_ascii=False)}\n\n"
-
+        # summary_estimate aggregates only the evaluations produced by the kernel.
         # 自我更新
         if paeg.self_updater:
             # v0.32 ⭐ meta-log 接入 LLM 建模：把 teach_stream 顶部构造的 _modeling_reflections
@@ -1577,7 +1489,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
             _improvements = ""
             if reflection and isinstance(reflection, dict):
                 _improvements = str(reflection.get("improvements", ""))
-            if _fs_shared.evaluations and (float(_summary_avg or 0.5) < 0.7 or _improvements):
+            if paeg.self_updater and _fs_shared.evaluations and (_summary_avg < 0.7 or _improvements):
                 from self_evolution import SelfEvolution as _SE_check
                 # 复用 paeg 自带的 _prompt_evolver（如果有） 或新创建一个
                 _prompt_evolver = getattr(paeg, "_prompt_evolver", None)
@@ -1593,17 +1505,14 @@ def generate_events(data, _rollout_id, services: TeachingServices):
                              if _improvements else f"教学平均分 {_summary_avg:.2f}，低于 0.7")
                     _ev = _prompt_evolver.evolve_prompt(
                         subject, _note, strategic=(float(_summary_avg or 0.5) < 0.5))
-                    if _ev.get("evolved", 0) > 0:
-                        _ev_stream_events.append({
-                            "type": "prompt_evolved",
-                            "evolved": _ev.get("evolved"),
-                        })
+                    if _ev.get("submitted"):
+                        _ev_stream_events.append({"type": "proposal_submitted", "state": "pending_review"})
         except Exception as _se_e:
             print(f"[PAEG] teach_stream 提示词自进化跳过: {_se_e}")
 
         try:
             # (b) SelfEvolver.on_session_end（Reflexion 微反思）
-            if getattr(paeg, "evolver", None) is not None:
+            if paeg.self_updater and getattr(paeg, "evolver", None) is not None:
                 ema_delta = 0.0
                 try:
                     ema_delta = float(_summary_avg or 0.5) - 0.7
@@ -1630,52 +1539,14 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         if _ev_stream_events:
             yield f"event: self_evolution\ndata: {json.dumps({'events': _ev_stream_events}, ensure_ascii=False)}\n\n"
 
-        # v0.21.3：流式教学也保存会话到 CONV_STORE（修复前端历史会话列表为空）
-        # v0.32 ⭐ 匿名对话落盘：放宽为 _is_registered（允许 web_ 前缀）
-        try:
-            if _is_registered(learner_id):
-                cid = SESSIONS.get(f"conv_{learner_id}")
-                # 用户消息
-                cid = CONV_STORE.add_message(
-                    learner_id, "teach", f"{concept}", "user", concept, conv_id=cid)
-                # 助手完整回复（从教学循环累积）
-                full_reply = " ".join(p for p in _assistant_parts if p.strip()) \
-                    or f"（已讲解 {concept}）"
-                cid = CONV_STORE.add_message(
-                    learner_id, "teach", full_reply[:30], "assistant", full_reply, conv_id=cid)
-                SESSIONS[f"conv_{learner_id}"] = cid
-        except Exception as _e:
-            print(f"[PAEG] teach_stream 保存会话失败: {_e}")
-
-        # v0.26 ⭐ 修复：teach_stream 写回 chat_hist（此前教学对话不持久化，下次看不到题目）
-        # 与 chat_stream/general_chat/answer 保持一致——教学对话进入多轮上下文
-        try:
-            _hist = SESSIONS.setdefault(f"chat_hist_{learner_id}", [])
-            if isinstance(_hist, list):
-                _hist.append({"role": "user", "content": concept})
-                for _p in _assistant_parts:
-                    if _p and isinstance(_p, str) and _p.strip():
-                        _hist.append({"role": "assistant", "content": _p})
-                SESSIONS[f"chat_hist_{learner_id}"] = _hist[-20:]
-        except Exception as _eh:
-            print(f"[PAEG] teach_stream 写回 chat_hist 失败: {_eh}")
-
-        # §3.62 ⭐ teach_state 持久化（教学进度延续：original_concept/已完成步骤/历史摘要）
-        try:
-            _ts = SESSIONS.get(f"teach_state_{learner_id}") or {}
-            _ts["original_concept"] = _ts.get("original_concept", str(concept)[:60])
-            _ts["subject"] = subject
-            _ts.setdefault("completed_step_ids", [])
-            # 历史摘要：累积已讲内容（简化版——取本轮回复开头，避免额外 LLM 调用）
-            _this_tail = "".join(_assistant_parts)[:200]
-            if _this_tail:
-                _prev_sum = str(_ts.get("history_summary", ""))[:500]
-                _ts["history_summary"] = (_prev_sum + " " + _this_tail).strip()[:800]
-            _ts["last_response_tail"] = "".join(_assistant_parts)[-150:]
-            _ts["updated_at"] = time.time()
-            SESSIONS[f"teach_state_{learner_id}"] = _ts
-        except Exception as _tse:
-            print(f"[PAEG] teach_stream 写回 teach_state 失败: {_tse}")
+        _remaining = _steps_all[len(_steps_this_round):]
+        save_progress(remaining=_remaining)
+        if (_remaining and not kernel.guide and not kernel.style and not kernel.note
+                and not kernel.memory.instruction and not kernel.memory.evidence
+                and "guidance" not in kernel.warnings and os.getenv("PAEG_PREGEN", "1") != "0"):
+            _warm_cache(learner, _generation, _remaining,
+                        [*_prev_presentations, *_fs_shared.history], tone_info, _topic, subject,
+                        getattr(paeg.presenter, "model", llm), kb, _ind_res)
 
         # v0.42 ⭐ P1 修复：teach_stream 标记调度器活跃——此前只有 chat_stream 调
         # mark_activity()，教学流（含同步/SSE）不标记，周期调度器误判"7 天无活跃"
@@ -1687,7 +1558,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
 
         # v0.19.6：关键词触发文档（教学对话中"讲义/要点/例题/笔记"）
         try:
-            doc_evt = _handle_keyword_doc(concept, "", learner, data)
+            doc_evt = None if _checkpoint_id else _handle_keyword_doc(concept, "", learner, data)
             if doc_evt:
                 yield f"event: doc\ndata: {json.dumps(doc_evt, ensure_ascii=False)}\n\n"
         except Exception as _e:
@@ -1700,6 +1571,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
             if _steer.get("switched"):
                 _done_extra["subject_steered"] = True
                 _done_extra["subject_detected"] = _steer.get("subject") or subject
+                _done_extra["subject_steered_to"] = _done_extra["subject_detected"]
             _done_extra["grade_blocked"] = bool(_steer.get("grade_blocked"))
             if _steer.get("grade_blocked"):
                 try:
@@ -1709,7 +1581,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
         except Exception as _e:
             print(f"[PAEG][teaching_stream] generate 异常忽略: {_e}")
             pass
-        _done_payload = {"status": "completed"}
+        _done_payload = {"status": "completed", "teaching_stages": kernel.events}
         _done_payload.update(_done_extra)
         yield f"event: done\ndata: {json.dumps(_done_payload, ensure_ascii=False)}\n\n"
         # v0.68+ P0-2（Step4）：hooks 事件触发（message.after_assistant），永不阻断
@@ -1727,7 +1599,7 @@ def generate_events(data, _rollout_id, services: TeachingServices):
             _hist_now = SESSIONS.get(f"chat_hist_{learner_id}", [])[-20:]
             _ds_history = [{"content": m.get("content", "")} for m in _hist_now
                            if isinstance(m, dict) and m.get("content")]
-            if _ds_history and getattr(_fs_shared, "evaluations", None):
+            if paeg.self_updater and _ds_history and getattr(_fs_shared, "evaluations", None):
                 import types as _types_mod
                 import time as _time_mod
                 _ds_session = _types_mod.SimpleNamespace(

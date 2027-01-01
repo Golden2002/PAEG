@@ -61,7 +61,7 @@ class TestPluginR7:
         assert "Geometry before algebra" in VISUAL_PRINCIPLES_17
         assert "wrong_less_wrong_right" in NARRATIVE_ARC_PROMPT
 
-    def test_plugin_generator_injects(self):
+    def test_plugin_generator_injects(self, monkeypatch):
         """ManimGenerator system prompt 含 17 原则 + 叙事结构。"""
         from paeg_teaching_materials import MaterialRegistry
         from paeg_teaching_materials.generators import ManimGenerator
@@ -72,7 +72,7 @@ class TestPluginR7:
             captured["system"] = system
             return "class Demo(Scene):\n    def construct(self):\n        self.play(FadeIn(Circle()))"
 
-        MaterialRegistry.inject(llm=mock_llm)
+        monkeypatch.setattr(MaterialRegistry, "llm", mock_llm)
         gen = ManimGenerator()
         gen.generate("导数", "数学")
         assert "3Blue1Brown 视觉设计原则" in captured["system"]

@@ -25,15 +25,22 @@ def _src() -> str:
         return f.read()
 
 
+def _kernel():
+    with open(os.path.join(os.path.dirname(_SERVER), "teaching_kernel.py"), encoding="utf-8") as f:
+        return f.read()
+
+
 def test_teach_stream_grade_gate_wired():
     """teach_stream 主循环必须接入学段特征守门（Round 12 根因修复）。"""
-    src = _src()
-    # gate 必须出现在 _teach_stream_gen 范围内（presentation 生成后、yield 前）
+    src = _kernel()
+    # SSE 通过内核生成讲解，质量校验在提交和分片之前。
     assert "check_grade_features" in src
     assert "refine_for_grade" in src
     assert "grade_refined" in src
     # 必须位于主循环（_assistant_parts.append 之前），确保修改先于分片 yield
-    assert src.index("check_grade_features") < src.index("_assistant_parts.append")
+    assert src.index("self._quality(presentation") < src.index("return presentation")
+    stream = _src()
+    assert stream.index("kernel.lesson(") < stream.index('_assistant_parts.append(presentation["content"])')
     # 需与 paeg.teach 同门控（PAEG_GRADE_GATE 环境开关 + llm_generated 判定）
     assert "PAEG_GRADE_GATE" in src
     assert 'presentation.get("llm_generated")' in src
@@ -41,7 +48,7 @@ def test_teach_stream_grade_gate_wired():
 
 def test_teach_stream_depth_gate_wired():
     """内容深度四要素守门（高中/大学/考研）必须同样接入 teach_stream。"""
-    src = _src()
+    src = _kernel()
     assert "check_content_depth" in src
     assert "refine_content_depth" in src
     assert "depth_refined" in src

@@ -12,7 +12,7 @@ services:
     container_name: paeg-edu-agent
     restart: unless-stopped
     ports:
-      - "5000:5000"
+      - "127.0.0.1:5000:5000"
     volumes:
       # 持久化数据（主机路径映射，避免容器重建丢数据）
       - ./05_实现原型/users_data:/app/05_实现原型/users_data
@@ -21,7 +21,7 @@ services:
     environment:
       - PYTHONUNBUFFERED=1
       - FLASK_ENV=production
-      - PAEG_ENV=development   # 生产改 production（需 PAEG_SECRET_KEY）
+      - PAEG_ENV=${PAEG_ENV:-development}   # 生产改 production（需 PAEG_SECRET_KEY）
       - PORT=5000              # 本地覆盖 Dockerfile 默认 7860（魔搭平台会注入 7860）
       # whisper 模型（STT）：small/base/medium，首次自动下载
       - WHISPER_MODEL=small

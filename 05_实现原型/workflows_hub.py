@@ -145,7 +145,14 @@ class WorkflowsHub:
             raise KeyError(wf_id)
         params = {"stage": "high", **(args or {})}
         # Caller cannot supply private state. Each invocation has a new teaching session.
-        params["_session_state"] = {}
+        params["_session_state"] = {"workflow": wf_id}
+        if wf_id == "teach_minimal":
+            from services.teaching_kernel import STAGES
+            chain = wf.topo_order()
+            if (tuple(step.agent for step in chain) != STAGES or
+                    any(step.type != "subagent" for step in chain) or
+                    any(prev.id not in step.depends_on for prev, step in zip(chain, chain[1:]))):
+                raise ValueError("单步教学流程必须按顺序依赖六个教学阶段")
         if wf_id in {"teach_minimal", "teach_concept", "teach_materials", "tool_dev"}:
             key = workflow_schema(wf_id)["required"][0]
             if not isinstance(params.get(key), str) or not params[key].strip():
@@ -218,6 +225,10 @@ class WorkflowsHub:
         agent = st.agent
         cfg = self._resolve_placeholders(st.config, results, args)
         prompt = str(cfg.get("input") or args.get("concept") or args.get("topic") or "")
+        from services.teaching_kernel import STAGES
+        state = args.get("_session_state", {})
+        if agent in STAGES and state.get("workflow") in ("teach_minimal", "teach_concept"):
+            return run_teaching_stage(agent, get_paeg(), args, prompt, state)
         run_id = uuid.uuid4().hex
         def emit(phase, **extra):
             try:
@@ -227,12 +238,11 @@ class WorkflowsHub:
         emit("start")
         reason = "failed"
         try:
-            paeg = get_paeg()
-            if agent in {"diagnostor", "planner", "presenter", "evaluator", "adapter", "reflection"}:
-                result = run_teaching_stage(agent, paeg, args, prompt, args.get("_session_state", {}))
+            if agent in STAGES:
+                result = run_teaching_stage(agent, get_paeg(), args, prompt, state)
             else:
-                result = getattr(paeg, agent).run(get_llm(), prompt, learner=args.get("learner"),
-                                                  subject=args.get("subject") or "general")
+                result = getattr(get_paeg(), agent).run(get_llm(), prompt, learner=args.get("learner"),
+                                                       subject=args.get("subject") or "general")
             check_value(result)
             reason = "completed"
             return result

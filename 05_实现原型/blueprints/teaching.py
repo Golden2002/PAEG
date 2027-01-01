@@ -56,10 +56,14 @@ def teach():
 
     响应：教学结果 JSON
     """
-    data = request.get_json(force=True)
+    from services.teaching_kernel import request_error
+    data = request.get_json(force=True, silent=True)
+    error = request_error(data)
+    if error:
+        return jsonify(error=error), 400
 
     # 获取或创建学习者
-    learner_id = data.get("learner_id") or _anon_learner_id(data)
+    learner_id = _anon_learner_id(data, request)
     # v0.42 ⭐ 重构提取至 services/_learner_session.py（等价原 L738 内联）
     learner = ensure_learner_session(
         learner_id, data, SESSIONS,
@@ -339,8 +343,17 @@ def teach():
 
     try:
         result = _paeg().teach(learner, concept, subject, subtopic=subtopic)
-        # 序列化
+        if result.get("session") is None and result.get("affection_reply"):
+            reply = result["affection_reply"]
+            return jsonify({
+                "session_id": None, "mode": "affection", "summary": result["summary"],
+                "worldview_used": result["worldview_used"], "tone_ratio": result["tone_ratio"],
+                "presentations": [{"step_id": 1, "content": reply["content"], "step_type": "affection"}],
+                "teaching_stages": [], "diagnosis": {}, "plan": {"steps": []},
+                "evaluations": [], "reflections": [],
+            })
         resp = jsonify({
+            "teaching_stages": result.get("teaching_stages", []),
             "session_id": result["session"].session_id,
             "summary": result["summary"],
             "worldview_used": result["worldview_used"],
@@ -413,7 +426,8 @@ def teach():
             print(f"[PAEG] teach 写回 chat_hist 失败: {_th}")
         return resp
     except Exception as e:
-        return jsonify({"error": str(e)}), 500
+        logger.error("同步教学失败 %s", type(e).__name__)
+        return jsonify({"error": "本轮教学未能完成，请重试。"}), 500
 
 # §3.45 ⭐ quiz 2 路由已迁至 blueprints/quiz.py（行为字节级不变）
 

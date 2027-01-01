@@ -185,6 +185,11 @@ class PeriodicSelfUpdater:
     def _loop(self):
         while not self._stop.wait(self.interval):
             try:
+                from services.course_policy import Policy
+                Policy().tick()
+            except Exception as exc:
+                self._log(f"[PAEG][periodic] 复核观察期失败 {type(exc).__name__}")
+            try:
                 now = time.time()
                 # 条件：距上次周度 >= 7 天，且系统有活跃使用（避免空转）
                 if now - self.last_weekly >= WEEK_SECONDS and now - self.last_activity < WEEK_SECONDS:

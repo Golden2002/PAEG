@@ -90,6 +90,9 @@ class OpenAICompatModelAPI(ModelAPI):
         self._timeout = timeout
         self._temperature = temperature
 
+    def _send(self, req):
+        return request.urlopen(req, timeout=self._timeout)
+
     def _url(self) -> str:
         # 兼容 Ollama 等无 /v1 路径的端点
         if self._base_url.endswith("/v1"):
@@ -115,18 +118,20 @@ class OpenAICompatModelAPI(ModelAPI):
             payload["tools"] = tools
         if tool_choice:
             payload["tool_choice"] = tool_choice
+        if self.provider_label == "local":
+            payload.pop("thinking", None)
         body = json.dumps(payload).encode("utf-8")
         req = request.Request(
             self._url(),
             data=body,
             headers={
                 "Content-Type": "application/json",
-                "Authorization": f"Bearer {self._api_key}",
+                **({"Authorization": f"Bearer {self._api_key}"} if self._api_key else {}),
             },
             method="POST",
         )
         try:
-            with request.urlopen(req, timeout=self._timeout) as resp:
+            with self._send(req) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             msg = data["choices"][0]["message"]
             # v0.19：若模型请求工具调用，返回完整 message（含 tool_calls）
@@ -139,16 +144,11 @@ class OpenAICompatModelAPI(ModelAPI):
                         for tc in msg["tool_calls"]
                     ],
                 }, ensure_ascii=False)
-            # v0.68 修复：deepseek-v4-flash 是思考型模型——即使不请求 thinking，
-            # API 也先输出 reasoning_content。content 为空时降级取 reasoning_content 尾部
-            # （避免空响应导致调用方走兜底/报错）。
-            _content = msg.get("content") or ""
-            if not _content.strip():
-                _rc = msg.get("reasoning_content") or ""
-                if _rc.strip():
-                    # 取思考链最后一句作为可用内容（去掉思考前缀，保留结论性文字）
-                    _content = _rc.strip().split("\n")[-1][:500]
-            return _content
+            # Only the final message may enter the classroom or the learning log.
+            content = msg.get("content")
+            if not isinstance(content, str) or not content.strip():
+                raise ModelError("模型没有返回可供展示的正文")
+            return content
         except error.HTTPError as e:
             detail = e.read().decode("utf-8", errors="replace")[:300]
             raise ModelError.from_http(e.code, detail) from e
@@ -159,6 +159,34 @@ class OpenAICompatModelAPI(ModelAPI):
 
     def available(self) -> bool:
         return bool(self._api_key) and bool(self._base_url) and bool(self._model)
+
+
+class LocalModelAPI(OpenAICompatModelAPI):
+    """One explicit loopback destination. Never forward student data via proxy or redirect."""
+    name = "local"
+
+    def __init__(self, model=None):
+        from urllib.parse import urlsplit
+        url = os.getenv("PAEG_LOCAL_BASE", "http://127.0.0.1:11434/v1").strip()
+        parsed = urlsplit(url)
+        if (parsed.scheme not in ("http", "https")
+                or parsed.hostname not in ("127.0.0.1", "localhost", "::1")
+                or parsed.port is None or not parsed.port or parsed.username is not None
+                or parsed.query or parsed.fragment or parsed.path.rstrip("/") not in ("", "/v1")):
+            raise ValueError("PAEG_LOCAL_BASE 必须指向本机回环地址的明确端口")
+        model = (model or os.getenv("PAEG_LLM_MODEL", "")).strip()
+        if not model:
+            raise ValueError("请将 PAEG_LLM_MODEL 设为本机已安装的模型名称")
+        super().__init__(os.getenv("PAEG_LOCAL_TOKEN", ""), url, model, provider_label="local")
+
+    def available(self):
+        return bool(self._model)
+
+    def _send(self, req):
+        class NoRedirect(request.HTTPRedirectHandler):
+            def redirect_request(self, *args):
+                return None
+        return request.build_opener(request.ProxyHandler({}), NoRedirect()).open(req, timeout=self._timeout)
 
 
 class ReasonerModelAPI(OpenAICompatModelAPI):
@@ -391,6 +419,9 @@ def auto_detect_model_api(verbose: bool = True) -> ModelAPI:
         if verbose:
             print(f"[llm_api] {msg}", file=sys.stderr)
 
+    if os.getenv("PAEG_LLM_PROVIDER") == "local":
+        return LocalModelAPI()
+
     # v0.51 ⭐ 模型名迁移：旧别名 deepseek-chat → deepseek-v4-flash（2026-07-24 下线）
     def _migrate_model(m: str) -> str:
         if m in ("deepseek-chat", "deepseek-reasoner"):
@@ -470,6 +501,8 @@ def detect_model_candidates(verbose: bool = True) -> list:
     def _migrate_model(m: str) -> str:
         return "deepseek-v4-flash" if m in ("deepseek-chat", "deepseek-reasoner") else m
 
+    if os.getenv("PAEG_LLM_PROVIDER") == "local":
+        return [LocalModelAPI()]
     cands = []
     # 1. 自定义
     custom_key = os.environ.get("PAEG_API_KEY")

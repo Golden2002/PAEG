@@ -1,0 +1,434 @@
+<!doctype html>
+<html lang="zh-CN" data-server="off">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>课堂备课室 · PAEG</title>
+<style>
+:root{--ink:#183b35;--pine:#145f50;--soft:#e2eee7;--clay:#984023;--rule:#cddbd1;--paper:#fcfbf6;--muted:#50685e}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--paper);font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:Georgia,"Noto Serif CJK SC",serif}
+h1{font-size:clamp(26px,3vw,39px);line-height:1.35;margin:5px 0}
+h2{font-size:21px}
+small,.sub{color:var(--muted);font-size:13px}
+button,select,input,textarea{font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--rule);border-radius:6px;background:#fff;min-width:0}
+button,select,summary{cursor:pointer}
+button{line-height:1.5}
+button:hover{background:var(--soft)}
+button:disabled{opacity:.58;cursor:wait}
+.primary{background:var(--pine);border-color:var(--pine);color:white}
+.primary:hover{background:#10483e}
+.quiet{font-size:13px;background:transparent;border:0;color:var(--pine);padding:6px}
+.danger{color:var(--clay)}
+:focus-visible{outline:3px solid #b56540;outline-offset:3px}
+input,select,textarea{width:100%}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--pine)}
+textarea{resize:vertical;display:block;min-height:76px}
+label{display:grid;align-content:start;gap:4px;min-width:0}
+label>span,summary{font-size:13px;color:var(--muted);font-weight:600}
+header{background:#163f37;color:white;padding:12px max(16px,calc((100% - 1200px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
+header .quiet{color:white;border:1px solid #75a394;padding:6px 11px}
+header .quiet:hover{background:#275c50}
+.brand{letter-spacing:2px;font-weight:bold}
+.brand span{letter-spacing:.12em;color:#d3e5dc;font-size:13px;padding-left:14px}
+main{max-width:1240px;margin:auto;padding:26px 20px 70px}
+.intro,.bar,.line,.actions{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.intro{padding-bottom:22px;border-bottom:1px solid var(--rule)}
+.tag{color:var(--clay);font-weight:600;letter-spacing:.1em;font-size:12px}
+.layout{display:grid;grid-template-columns:minmax(260px,31%) minmax(0,1fr);gap:clamp(20px,4vw,52px);padding-top:22px}
+.panel{border-top:1px solid var(--rule);padding:18px 0}
+.panel:first-child{border:none;padding-top:0}
+.flow{display:grid;gap:12px}
+.pair,.review{display:grid;gap:12px;grid-template-columns:1fr 1fr}
+.review{background:#eef4ed;padding:14px;border-radius:8px}
+.card{border:1px solid var(--rule);box-shadow:0 2px 1px #215e5005;border-radius:12px;padding:clamp(12px,2vw,22px);background:white}
+.card .heading{display:grid;grid-template-columns:1fr minmax(86px,16%) minmax(75px,14%);gap:10px}
+.card .heading label:first-child input{font-weight:600}
+.count{font:600 19px/1.3 Georgia,serif;color:var(--clay)}
+.actions{justify-content:flex-start;gap:4px}
+.chip{display:flex;align-items:center;gap:5px;background:var(--soft);padding:4px 10px 4px 4px;border-radius:5px;overflow-wrap:anywhere}
+.meter{position:sticky;top:0;background:var(--paper);z-index:1;padding:12px 0 16px}
+.track{display:flex;gap:3px;height:6px;border-radius:3px;overflow:hidden;margin-top:8px}
+.track span{background:var(--pine)}
+.track span:nth-child(even){background:#7caa94}
+.track span:last-child{background:#bc6345}
+#status{padding-top:8px;color:var(--clay);font-size:14px;overflow-wrap:anywhere}
+#status:empty{display:none}
+#paper{display:none}
+#sources>div,#goals>div{border-bottom:1px dashed var(--rule);padding:0 0 10px}
+.help{font-size:13px;color:var(--muted);margin-top:4px}
+[hidden]{display:none!important}
+@media(max-width:760px){
+ main{padding:18px 14px 55px}
+ .layout{grid-template-columns:1fr;gap:0}
+ .review{grid-template-columns:1fr}
+ .card .heading{grid-template-columns:1fr 1fr}
+ .card .heading label:first-child{grid-column:1/-1}
+ .actions{gap:2px}
+ .meter{box-shadow:0 5px 4px #163f370a}
+ .brand span{padding-left:8px}
+}
+@media print{
+ header,main{display:none}
+ #paper{display:block}
+ body{font-size:12pt;background:white;overflow-wrap:anywhere}
+ #paper article{break-inside:avoid;margin:1.5em 0;border-bottom:1px dotted #444;padding-bottom:6em}
+}
+</style>
+<header><div class="brand">PAEG<span>课堂备课室</span></div><button id="back" class="quiet">← 返回工作台</button></header>
+<main>
+  <div class="intro">
+    <div><span id="origin" class="tag"></span><h1>修订课堂活动</h1>
+      <p class="sub">核对目标与证据，分别准备教师指引和学生任务。</p></div>
+    <div class="flow">
+      <div class="actions">
+        <input hidden type="file" id="file" accept=".json,application/json">
+        <button id="open">导入草案</button>
+        <button id="save">保存 JSON</button>
+        <button id="print">打印学习单</button>
+      </div>
+      <div id="online" class="pair" hidden>
+        <select aria-label="导出格式" id="format">
+          <option value="bundle">全套 ZIP</option>
+          <option value="pptx">学生课件 PPTX</option>
+          <option value="worksheet">课堂学习单 HTML</option>
+          <option value="html">教师指引 HTML</option>
+        </select>
+        <button class="primary" id="export">导出文件</button>
+      </div>
+    </div>
+  </div>
+  <div class="layout">
+    <aside>
+      <section class="panel flow">
+        <h2>本课设置</h2>
+        <div id="meta" class="flow"></div>
+        <div class="bar"><button id="build" class="primary">按设置重新起草</button><button id="sample" class="quiet">载入案例</button></div>
+        <p id="mode" class="help"></p>
+      </section>
+      <section class="panel flow">
+        <div class="line"><h2>学习目标</h2><button id="addGoal" class="quiet">＋ 新增目标</button></div>
+        <div id="goals" class="flow"></div>
+      </section>
+      <section class="panel flow">
+        <div class="line"><h2>资料依据</h2><button id="addSource" class="quiet">＋ 添加资料</button></div>
+        <p class="help">填写可定位的页码、段落或网址。在右侧勾选对应活动。摘录只进入教师版，请勿填写个人信息。</p>
+        <div id="sources" class="flow"></div>
+      </section>
+      <section class="panel flow"><h2>课前核对</h2>
+        <p class="sub">请逐题核实知识点、答案和摘录。案例数据用于假设推理。导出文件均为待审核草案。</p>
+        <p class="sub">改动只在当前页面保留。可随时保存 JSON，稍后重新导入。ZIP 中的教师目录请单独保管。</p></section>
+    </aside>
+    <section>
+      <div class="meter">
+        <div class="line"><h2>活动顺序</h2><p class="sub" id="progress"></p></div>
+        <div class="track" id="track"></div>
+        <p id="status" role="status" aria-live="polite"></p>
+      </div>
+      <div id="activities" class="flow"></div>
+      <p style="margin-top:16px"><button id="addActivity">＋ 添加课堂活动</button></p>
+    </section>
+  </div>
+</main>
+<section id="paper"></section>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const server = document.documentElement.dataset.server === 'on';
+const key = 'paeg.materials.transfer.v1';
+const params = new URLSearchParams(location.search);
+const names = {example:'课堂案例', model:'模型建议', framework:'通用框架'};
+const labels = {biology:'生物',math:'数学',high_school:'高中',undergrad:'大学',junior:'初中'};
+const examples = [{"schema":"paeg.classroom/1","topic":"细胞呼吸","subject":"biology","grade":"high_school","duration_min":45,"goals":[{"id":"G1","text":"能区分细胞呼吸和个体与外界的气体交换。"},{"id":"G2","text":"能根据放氧和耗氧量解释净气体交换，并指出推断的限制。"}],"activities":[{"id":"A1","goal_id":"G1","source_ids":[],"minutes":4,"title":"叶片在白天也进行呼吸吗","task":"先独立写下预测。再写出观察到什么现象会使你改变判断。","check":"叶片向外释放氧气，是否足以说明细胞呼吸停止？","criterion":"不能。外界测得的是不同过程共同作用后的净变化。","repair":"如果容器一边进水一边出水，水位上升能证明排水管关闭吗？"},{"id":"A2","goal_id":"G1","source_ids":[],"minutes":10,"title":"区分两个观察层次","task":"将“细胞分解有机物并释放能量”和“人与外界交换气体”分别放在细胞与个体两个层次。","check":"吸气和呼气能否代替对细胞呼吸的解释？","criterion":"吸气、呼气是个体通气活动。细胞呼吸涉及细胞内有机物的分解与能量转化。","repair":"先指出这两个过程分别发生在哪里，各自涉及哪些物质变化。"},{"id":"A3","goal_id":"G2","source_ids":[],"minutes":14,"title":"从两种过程推算净交换","task":"假设同一时间内，一片叶的光合作用产生 10 个单位的氧，有氧呼吸消耗 4 个单位的氧。忽略其他过程与气体储存变化。","check":"叶片对外净释放多少氧？这个结果能代表光合作用的全部产氧量吗？","criterion":"净释放 6 个单位。另有 4 个单位被消耗，净释放量与产氧量不同。","repair":"画出两条方向相反的箭头，并标明各自的数值。"},{"id":"A4","goal_id":"G2","source_ids":[],"minutes":10,"title":"检验一个看似自然的推论","task":"另一次测量发现叶片没有净释放氧气。请在同样的假设下，给出两组都能解释结果的数值。","check":"仅凭净交换量为零，能否确定两个过程都停止了？","criterion":"不能。产氧和耗氧可同为 2 个单位，也可同为 5 个单位。只知道差值不能分别确定两者。","repair":"两个数相等时，它们一定都等于零吗？"},{"id":"A5","goal_id":"G2","source_ids":[],"minutes":7,"title":"用新数据修改原判断","task":"在相同假设下，一片叶净吸收 3 个单位的氧，同时光合作用产氧 2 个单位。独立写出计算过程。","check":"有氧呼吸消耗了多少氧？如何修订你开头的预测？","criterion":"消耗 5 个单位。白天可以同时进行光合作用和细胞呼吸，净吸收也不能证明没有光合作用。","repair":"把向外净释放记为正，先确认应将哪个数写成负数。"}],"sources":[],"origin":"example"},{"schema":"paeg.classroom/1","topic":"导数","subject":"math","grade":"high_school","duration_min":45,"goals":[{"id":"G1","text":"能根据两个位置计算平均变化率。"},{"id":"G2","text":"能用割线斜率的极限解释一点处的导数。"}],"activities":[{"id":"A1","goal_id":"G1","source_ids":[],"minutes":4,"title":"平均速度能代表某一瞬间吗","task":"假设一辆小车在直线上运动，时刻 t 秒的位置为 t² 米。标出 2 秒和 3 秒时的位置。","check":"这 1 秒内的平均速度是多少？","criterion":"位置分别为 4 米、9 米，平均速度为 5 米每秒。","repair":"先求位置差，再除以经过的时间。"},{"id":"A2","goal_id":"G1","source_ids":[],"minutes":10,"title":"缩短时间间隔","task":"分别计算从 2 秒到 2.1 秒、从 2 秒到 2.01 秒的平均速度。","check":"两次所得的数值有何变化？","criterion":"平均速度分别为 4.1、4.01 米每秒。不能仅凭两个数断定极限。","repair":"在计算表中分别列出位置差和时间差。"},{"id":"A3","goal_id":"G2","source_ids":[],"minutes":14,"title":"把数值观察写成一般式","task":"令 h 为不等于零的时间增量。化简 [(2+h)²−4]/h，并说明为什么不能直接令 h=0。","check":"h 从两侧趋于零时，所得比值趋于多少？","criterion":"比值为 4+h，极限为 4。原式在 h=0 时没有定义。","repair":"先展开平方，再把分子中的公因式提出。"},{"id":"A4","goal_id":"G2","source_ids":[],"minutes":10,"title":"从运动转向图像","task":"在函数 y=x² 的图像上取横坐标为 2 和 2+h 的两点，画出割线。","check":"当第二个点趋近第一个点时，割线斜率的极限表示什么？","criterion":"极限为曲线在横坐标为 2 处的切线斜率，也是该点的导数，数值为 4。","repair":"将两个点的坐标代入斜率公式，与上一项的式子对照。"},{"id":"A5","goal_id":"G2","source_ids":[],"minutes":7,"title":"换一点独立检验","task":"用同一方法计算函数 y=x² 在 x=3 处的导数。","check":"请解释计算中哪些量发生变化，哪些步骤保持不变。","criterion":"差商化简为 6+h，极限为 6。基点改变，先化简非零增量差商再取极限的方法不变。","repair":"写出基点位置和增量后的位置，确认分子相减的顺序。"}],"sources":[],"origin":"example"},{"schema":"paeg.classroom/1","topic":"通用课题","subject":"biology","grade":"high_school","duration_min":45,"goals":[{"id":"G1","text":"能依据所给材料解释“通用课题”，并指出结论成立的条件。"}],"activities":[{"id":"A1","goal_id":"G1","source_ids":[],"minutes":4,"title":"说出原有判断","task":"用一句自己的话解释“通用课题”，圈出最没有把握的词。","check":"你愿意用什么证据检验这个判断？","criterion":"学生提出了明确的判断，并且说明怎样的材料能够支持或反驳它。","repair":"把“我觉得”改写成一个可以检验的问题。"},{"id":"A2","goal_id":"G1","source_ids":[],"minutes":10,"title":"核对材料中的证据","task":"请从教师提供的材料中分别标出原文和自己的解释，再用另一种方式表达二者的关系。","check":"哪一句话直接支持你的解释？哪一步需要补充理由？","criterion":"学生能定位原文，并明确区分摘录、推论和仍待验证的条件。","repair":"请同伴指出从原文到结论之间最难理解的一步。"},{"id":"A3","goal_id":"G1","source_ids":[],"minutes":14,"title":"比较两个例子","task":"为“通用课题”写出一个符合条件的例子，再改变其中一个条件。","check":"改变条件后，原来的解释还能成立吗？为什么？","criterion":"学生指出了改变的具体条件，并说明它是否会影响原结论。","repair":"把两个例子并排写出，只保留一处差异。"},{"id":"A4","goal_id":"G1","source_ids":[],"minutes":10,"title":"相互核查","task":"将答案交给同伴。请对方标出最有说服力的一句，再提出一个反例或追问。","check":"哪一种补充能使原来的回答更准确？","criterion":"学生能回应追问，合理缩小结论范围或补足证据。","repair":"先重述对方的质疑，再检查自己原来的解释。"},{"id":"A5","goal_id":"G1","source_ids":[],"minutes":7,"title":"独立修订","task":"不查看同伴的回答，重新写出最初的判断，并说明修改的理由。","check":"如果换一个情境，还需要知道哪些条件？","criterion":"修订后的回答明确指出条件、证据和适用边界。","repair":"将原判断与修订后的判断逐句比较。"}],"sources":[],"origin":"framework"}];
+let d, changed = false;
+function element(tag, text, cls) {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = text;
+  if (cls) n.className = cls;
+  return n;
+}
+function note(value) { $('status').textContent = value; }
+function fail(value) { note(value); $('status').scrollIntoView({block:'center'}); }
+function action(text, run, cls='quiet') {
+  const n = element('button',text,cls);
+  n.onclick = run;
+  return n;
+}
+function edit() { changed = true; note(''); meter(); }
+function field(row,k,caption,limit=0,rows=0,options=null) {
+  const wrap = element('label');
+  const box = element(options ? 'select' : rows ? 'textarea' : 'input');
+  if (options) for(const id of options) box.append(new Option(id,id));
+  if (rows) box.rows = rows;
+  if (limit) box.maxLength = limit;
+  if (!options && !limit) { box.type='number'; box.min=k==='duration_min'?5:1; box.max=180; }
+  box.value = row[k];
+  box.oninput = () => {
+    row[k] = box.type==='number' ? Number(box.value) : box.value;
+    edit();
+  };
+  if (k==='title' && row.excerpt!==undefined) box.onchange = activities;
+  wrap.append(element('span',caption),box);
+  return wrap;
+}
+function meter() {
+  const total = d.activities.reduce((n,a)=>n+a.minutes,0);
+  const links = d.activities.filter(a=>a.source_ids.length).length;
+  $('progress').textContent = total+' / '+d.duration_min+' 分钟　·　已关联资料 '+links+' / '+d.activities.length;
+  $('progress').style.color = total===d.duration_min ? '' : 'var(--clay)';
+  $('track').replaceChildren(...d.activities.map(a=>{
+    const line=element('span');
+    line.style.flex=String(Math.max(0,a.minutes));
+    return line;
+  }));
+}
+function activities() {
+  $('activities').replaceChildren();
+  const goals = d.goals.map(g=>g.id);
+  d.activities.forEach((a,i)=>{
+    const card = element('article',undefined,'card flow');
+    const bar = element('div',undefined,'line');
+    const tools = element('div',undefined,'actions');
+    function move(delta) {
+      const j = i+delta;
+      [d.activities[j],d.activities[i]] = [d.activities[i],d.activities[j]];
+      activities(); edit();
+      $('activities').children[j].scrollIntoView({block:'center'});
+    }
+    if (i>0) tools.append(action('上移',()=>move(-1)));
+    if (i<d.activities.length-1) tools.append(action('下移',()=>move(1)));
+    if (d.activities.length>2) tools.append(action('移除',()=>{
+      if (confirm('移除这项课堂活动？')) { d.activities.splice(i,1); activities(); edit(); }
+    },'quiet danger'));
+    bar.append(element('span',String(i+1).padStart(2,'0'),'count'),tools);
+    const heading = element('div',undefined,'heading');
+    heading.append(field(a,'title','活动名称',54),field(a,'goal_id','目标',0,0,goals),field(a,'minutes','分钟'));
+    const review = element('div',undefined,'review');
+    review.append(field(a,'criterion','教师判断依据',400,4),field(a,'repair','未达标时的提示',240,4));
+    card.append(bar, heading,field(a,'task','学生任务',240,2),field(a,'check','理解检查',160,2),review);
+    if(d.sources.length) {
+      const refs = element('div',undefined,'actions');
+      refs.append(element('small','对应资料'));
+      for (const s of d.sources) {
+        const chip = element('label',undefined,'chip');
+        const box = element('input');
+        box.type='checkbox';
+        box.checked=a.source_ids.includes(s.id);
+        box.onchange=()=>{
+          if(box.checked) a.source_ids.push(s.id);
+          else a.source_ids=a.source_ids.filter(x=>x!==s.id);
+          edit();
+        };
+        chip.append(box,element('span',s.id+'　'+s.title));
+        refs.append(chip);
+      }
+      card.append(refs);
+    }
+    $('activities').append(card);
+  });
+}
+function render() {
+  $('origin').textContent = names[d.origin] + '　/　待教师核对';
+  const pair=element('div',undefined,'pair');
+  pair.append(field(d,'subject','学科',48),field(d,'grade','学段',40));
+  $('meta').replaceChildren(field(d,'topic','课题',120),pair,field(d,'duration_min','课时长度（分钟）'));
+  $('goals').replaceChildren(...d.goals.map((g,i)=>{
+    const row = element('div');
+    row.append(field(g,'text',g.id,160,3));
+    if (d.goals.length>1) row.append(action('移除目标',()=>{
+      if(d.activities.some(a=>a.goal_id===g.id)) return fail('请先将引用此目标的活动改到其他目标。');
+      d.goals.splice(i,1); render(); edit();
+    }));
+    return row;
+  }));
+  $('sources').replaceChildren(...d.sources.map((s,i)=>{
+    const row = element('div',undefined,'flow');
+    row.append(field(s,'title',s.id+'  资料名称',120),field(s,'locator','页码、段落或网址',400),
+      field(s,'excerpt','用于判断的摘录',1200,3),action('移除资料',()=>{
+        if(!confirm('移除这条资料及其所有活动关联？')) return;
+        d.sources.splice(i,1);
+        for (const a of d.activities) a.source_ids=a.source_ids.filter(k=>k!==s.id);
+        render(); edit();
+      }));
+    return row;
+  }));
+  activities(); meter();
+}
+function add(k,prefix,max,item) {
+  if(d[k].length>=max) return fail('此类条目最多可添加 '+max+' 项。');
+  let n=1;
+  while(d[k].some(r=>r.id===prefix+n)) n++;
+  d[k].push({id:prefix+n,...item});
+  render(); edit();
+  $(k).lastChild.querySelector('input,textarea').focus();
+}
+$('addGoal').onclick=()=>add('goals','G',6,{text:''});
+$('addSource').onclick=()=>add('sources','S',8,{title:'',locator:'',excerpt:''});
+$('addActivity').onclick=()=>add('activities','A',12,{goal_id:d.goals[0].id,title:'',task:'',check:'',criterion:'',repair:'',source_ids:[],minutes:1});
+function clean(raw) {
+  if (!raw || raw.schema!=='paeg.classroom/1' || !Object.hasOwn(names,raw.origin))
+    throw Error('请导入 PAEG 课堂草案 JSON。');
+  function text(v,max) {
+    if(typeof v!=='string' || [...v].length>max) throw Error('草案字段格式或长度有误。');
+    return v;
+  }
+  function number(v) {
+    if(!Number.isInteger(v)||v<0||v>180) throw Error('请检查课时与活动分钟数。');
+    return v;
+  }
+  function rows(list,lo,hi,map) {
+    const ids=new Set();
+    if(!Array.isArray(list)||list.length<lo||list.length>hi) throw Error('草案条目数量有误。');
+    return list.map(r=>{
+      if(!r||typeof r.id!=='string'||!/^[A-Za-z][A-Za-z0-9_-]{0,31}$/.test(r.id)||ids.has(r.id))
+        throw Error('编号无效或重复。');
+      ids.add(r.id);
+      return {id:r.id,...map(r)};
+    });
+  }
+  const goals=rows(raw.goals,1,6,g=>({text:text(g.text,160)}));
+  const sources=rows(raw.sources,0,8,s=>({title:text(s.title,120),locator:text(s.locator,400),excerpt:text(s.excerpt,1200)}));
+  const acts=rows(raw.activities,2,12,a=>{
+    if(!goals.some(g=>g.id===a.goal_id)||!Array.isArray(a.source_ids)||a.source_ids.length>8||
+       a.source_ids.some(k=>!sources.some(s=>s.id===k))) throw Error('目标或资料关联有误。');
+    return {goal_id:a.goal_id,source_ids:[...new Set(a.source_ids)],minutes:number(a.minutes),
+            title:text(a.title,54),task:text(a.task,240),check:text(a.check,160),
+            criterion:text(a.criterion,400),repair:text(a.repair,240)};
+  });
+  return {schema:raw.schema,status:'draft',origin:raw.origin,topic:text(raw.topic,120),subject:text(raw.subject,48),
+    grade:text(raw.grade,40),duration_min:number(raw.duration_min),goals,sources,activities:acts};
+}
+function validate() {
+  const doc=clean(d);
+  if(doc.duration_min<5 || doc.activities.some(a=>a.minutes<1) ||
+     doc.activities.reduce((n,a)=>n+a.minutes,0)!==doc.duration_min)
+    throw Error('课时应为 5 至 180 分钟。请检查每项时长及其总和。');
+  const empty=(s,n=1)=>s.trim().length<n || /^(?:\.+|…+|TODO|待补充|待填写|占位)$/i.test(s.trim());
+  if([doc.topic,doc.subject,doc.grade].some(v=>empty(v))) throw Error('请先填写课题、学科和学段。');
+  if(doc.goals.some(g=>empty(g.text,4)||!doc.activities.some(a=>a.goal_id===g.id)))
+    throw Error('学习目标至少四个字，每个目标都要有对应活动。');
+  if(doc.sources.some(s=>[s.title,s.locator,s.excerpt].some(v=>empty(v)))) throw Error('请补全资料名称、出处和摘录。');
+  doc.activities.forEach((a,i)=>{
+    if(empty(a.title)||[a.task,a.check,a.criterion,a.repair].some(v=>empty(v,4))||a.check.trim()===a.criterion.trim())
+      throw Error('请检查第 '+(i+1)+' 项活动，问题和判断依据要分开填写，正文至少四个字。');
+  });
+  return doc;
+}
+function load(raw) {
+  d=clean(raw);
+  for (const k of ['subject','grade']) if(Object.hasOwn(labels,d[k])) d[k]=labels[d[k]];
+  changed=false; render();
+  note(d.origin==='framework'?'通用框架需要结合具体课文或例题修订。':'');
+}
+function allowReplace() { return !changed || confirm('此操作将替换当前改动。已保存所需草案吗？'); }
+async function post(path,payload) {
+  const res=await fetch('/api/lesson_prep/'+path,{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(payload),signal:AbortSignal.timeout(20000)});
+  if(!res.ok) throw Error((await res.json().catch(()=>({}))).error || '服务暂不可用，请先保存 JSON。');
+  return res;
+}
+async function build() {
+  const input={topic:d.topic.trim(),grade:d.grade.trim(),subject:d.subject.trim(),duration_min:d.duration_min};
+  if(!input.topic||!input.grade||!input.subject||!Number.isInteger(input.duration_min)||input.duration_min<5||input.duration_min>180)
+    return fail('请填写课题、学科、学段和 5 至 180 分钟的课时。');
+  if(!allowReplace()) return;
+  try {
+    $('build').disabled=true;
+    if(server) {
+      const result=await (await post('draft',input)).json();
+      load(result.classroom);
+    } else {
+      const example=(input.grade==='高中'&&input.topic.includes('细胞呼吸'))?0:
+        (['高中','大学'].includes(input.grade)&&input.topic.includes('导数'))?1:2;
+      const doc=clean(examples[example]);
+      if(example===2) {
+        const fill=s=>s.replaceAll('通用课题',()=>input.topic);
+        for(const g of doc.goals) g.text=fill(g.text);
+        for(const a of doc.activities) a.task=fill(a.task);
+      }
+      const weights=[1,3,4,3,2].map(n=>n*(input.duration_min-5)/13);
+      doc.activities.forEach((a,i)=>a.minutes=1+Math.floor(weights[i]));
+      const ordered=weights.map((w,i)=>({i,r:w%1})).sort((a,b)=>b.r-a.r);
+      const diff=input.duration_min-doc.activities.reduce((n,a)=>n+a.minutes,0);
+      for(let j=0;j<diff;j++) doc.activities[ordered[j].i].minutes++;
+      load({...doc,...input});
+    }
+  } catch(e) { fail(e.message); }
+  finally { $('build').disabled=false; }
+}
+function save(blob,filename) {
+  const link=element('a');
+  link.href=URL.createObjectURL(blob);
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+}
+$('open').onclick=()=>$('file').click();
+$('file').onchange=async e=>{
+  const file=e.target.files[0];
+  e.target.value='';
+  if(!file||!allowReplace()) return;
+  if(file.size>192*1024) return fail('草案应小于 192 KiB。');
+  try { load(JSON.parse(await file.text())); }
+  catch { fail('无法读取这份课堂草案，请检查文件版本、编号和格式。'); }
+};
+$('save').onclick=()=>{
+  try {
+    save(new Blob([JSON.stringify(clean(d),null,2)],{type:'application/json'}),'classroom.json');
+    changed=false; note('已准备 JSON 草案，可重新导入继续修改。');
+  } catch(e) { fail(e.message); }
+};
+$('export').onclick=async()=>{
+  try {
+    const classroom=validate();
+    const format=$('format').value;
+    $('export').disabled=true;
+    const res=await post('export',{classroom,format});
+    const names={bundle:'lesson-draft.zip',html:'teacher.html',worksheet:'worksheet.html',pptx:'classroom.pptx'};
+    const data=await res.blob();
+    if(!data.size||!data.type.startsWith(format==='html'||format==='worksheet'?'text/html':'application/'))
+      throw Error('文件格式异常，请稍后再试。');
+    save(data,names[format]); note('文件已生成。请核对后再发放学生版。');
+  } catch(e) { fail(e.message); }
+  finally { $('export').disabled=false; }
+};
+function paper() {
+  const sheet=$('paper');
+  sheet.replaceChildren(element('small','PAEG　/　课堂学习单草案　/　'+d.duration_min+' 分钟'),element('h1',d.topic),
+    element('p','姓名 __________________　日期 __________________'));
+  for(const g of d.goals) sheet.append(element('p',g.id+'　'+g.text));
+  d.activities.forEach((a,i)=>{
+    const part=element('article');
+    part.append(element('h2',(i+1)+'　'+a.title),element('small','目标 '+a.goal_id+'　·　'+a.minutes+' 分钟'),
+      element('p',a.task),element('strong',a.check));
+    sheet.append(part);
+  });
+}
+window.onbeforeprint=paper;
+$('print').onclick=()=>{ try { validate(); paper(); window.print(); } catch(e) { fail(e.message); } };
+$('sample').onclick=()=>{ if(allowReplace()) load(examples[0]); };
+$('build').onclick=build;
+$('back').onclick=()=>{
+  if(!allowReplace()) return;
+  if(window.parent!==window) window.parent.postMessage({type:'paeg:studio-close',version:1},location.origin);
+  else location.assign('/');
+};
+$('online').hidden=!server;
+$('mode').textContent=(server?'可导出整套课件，草案在服务器内存中处理。':'当前为静态预览，可编辑、保存和打印。')+
+  '重新起草会重置全部活动。高中细胞呼吸和导数有专用案例，其余课题提供通用框架。';
+load(examples[0]);
+if(params.get('import')==='1') {
+  try {
+    const raw=sessionStorage.getItem(key);
+    if(!raw) throw Error();
+    load(JSON.parse(raw)); sessionStorage.removeItem(key);
+  } catch { fail('未能读取工作台草案，当前显示示例。可通过“导入草案”重新打开。'); }
+} else if(params.get('topic')) {
+  d.topic=params.get('topic').slice(0,120);
+  if(d.topic.includes('导数')) d.subject='数学';
+  render(); build();
+}
+</script>
+</html>

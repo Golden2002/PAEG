@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-access="pending" data-account="pending">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -883,7 +883,7 @@ body {
 .desc-save:hover { opacity: .9; }
 .desc-hint { font-size: 11px; color: var(--text-dim); margin-top: 6px; line-height: 1.5; }
 
-/* ─── v0.42：问卷状态条（OMIT-5/OMIT-13，左侧栏"告诉老师你是谁"下方） ─── */
+/* ─── v0.42：问卷状态条（OMIT-5/OMIT-13，左侧栏"编辑画像"下方） ─── */
 .questionnaire-status {
   margin-top: 10px;
   padding: 8px 10px;
@@ -1522,6 +1522,9 @@ body {
   .skeleton-line { animation: none; background: var(--border); }
 }
 </style>
+<link rel="icon" href="assets/icons/paeg-logo.svg">
+<link rel="stylesheet" href="assets/reading-room.css">
+<script src="assets/reading-room.js" defer></script>
 </head>
 <body>
 
@@ -1530,25 +1533,40 @@ body {
 
 <!-- 顶栏 -->
 <header class="topbar">
+  <button id="profile-menu" class="rr-icon" aria-label="打开学习侧栏" aria-haspopup="dialog">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M10 4v16"/></svg>
+  </button>
   <div class="brand">
     <div class="brand-logo"><img src="assets/icons/paeg-logo.svg" alt="PAEG Logo" class="logo-svg" /></div>
     <div>
-      <div class="brand-name">Émile Novis · 教育者</div>
-      <div class="brand-sub">Pedagogical Agent with Evolving Growth · 自我更新的教育者</div>
+      <div class="brand-name">Émile Novis <span>教育者</span></div>
+      <div class="brand-sub">PAEG · 自我更新的教育者</div>
     </div>
   </div>
   <div class="topbar-right">
+    <nav class="rr-portals" aria-label="学习与教学入口">
+    <button class="rr-text" id="profile-entry" aria-controls="student-profile">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" aria-hidden="true"><circle cx="12" cy="7" r="4"/><path d="M4 21v-2a8 6 0 0 1 16 0v2Z"/></svg>学生个人画像</button>
+    <a class="rr-text" id="windy-entry" href="https://www.windy.com/" target="_blank" rel="noopener noreferrer" title="在新标签页打开 Windy 天气地图">
+      <svg viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linecap="round" stroke-width="1.8" aria-hidden="true"><path d="M3 8h9a3 3 0 1 0-3-3M2 12h17a2.5 2.5 0 1 0-2.5-2.5M4 16h10a3 3 0 1 1-3 3"/></svg>天气 Windy</a>
+    <button id="enter-studio" class="rr-btn" data-tool="studio" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M2 4q5-2 10 1 5-3 10-1v15q-5-2-10 1-5-3-10-1ZM12 5v15M5 8h4M5 12h4"/></svg>教师工作台</button>
+    </nav>
     <button class="theme-btn" id="theme-btn" title="切换深色/浅色模式" aria-label="切换深色/浅色模式">
       <img src="assets/icons/lightbulb.svg" alt="主题" id="theme-icon" />
     </button>
-    <span class="conn-dot" id="conn-status">服务在线</span>
+    <span class="conn-dot" id="conn-status">正在连接</span>
     <span class="user-badge" id="user-badge" style="display:none"></span>
     <button class="user-btn" id="user-btn">登录/注册</button>
     <div class="tools-wrap" id="tools-wrap">
-      <button class="tools-btn" id="tools-btn" title="实用工具：气象 / 简历制作 / 法律检索 / 词汇表" aria-expanded="false">
-        实用工具 <span class="caret">▼</span>
+      <button class="tools-btn" id="tools-btn" title="备课、审校与实用工具" aria-expanded="false">
+        工具 <span class="caret" aria-hidden="true">⌄</span>
       </button>
       <div class="tools-dock" id="tools-dock" role="menu" aria-label="实用工具">
+        <a class="tool-item" href="/studio/" data-tool="studio" role="menuitem"><img class="t-icon" alt="" src="assets/icons/book-open.svg">教师工作台</a>
+        <a class="tool-item" href="/materials/" data-tool="materials" role="menuitem"><img class="t-icon" alt="" src="assets/icons/presentation.svg">编排与导出课件</a>
+        <a class="tool-item" href="/review/" data-tool="review" role="menuitem"><img class="t-icon" alt="" src="assets/icons/academic-cap.svg">课程审校</a>
+        <div class="tool-divider"></div>
         <a class="tool-item" href="/weather.html" role="menuitem" title="查看气象图（Windy + 位置共享）">
           <svg class="t-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/><circle cx="8" cy="9" r="2.2"/></svg><span class="t-name">气象</span><span class="t-hint">实时天气</span>
         </a>
@@ -1562,22 +1580,7 @@ body {
         <a class="tool-item" id="tool-vocab" href="#" role="menuitem" title="外语词汇表制作（对话调度，主 Agent 调用）">
           <svg class="t-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg><span class="t-name">词汇表制作</span><span class="t-hint">PDF→词汇表</span>
         </a>
-        <div class="tool-divider"></div>
-        <div class="tool-web-links" role="group" aria-label="独立网页快捷入口">
-          <span class="tool-web-label">独立网页</span>
-          <a href="https://podcasts-cingular-signing-categories.trycloudflare.com" target="_blank" rel="noopener" title="简历独立网页">简历</a>
-          <a href="https://reproduced-adjustments-appropriations-dubai.trycloudflare.com" target="_blank" rel="noopener" title="法律检索独立网页">法律</a>
-          <a href="https://guidance-nyc-anymore-extensions.trycloudflare.com" target="_blank" rel="noopener" title="词汇表独立网页">词汇</a>
-        </div>
       </div>
-    </div>
-    <div class="mode-switch" role="tablist" aria-label="对话模式">
-      <button class="mode-btn active" data-mode="teach" role="tab" aria-selected="true">学科教学</button>
-      <button class="mode-btn" data-mode="chat" role="tab" aria-selected="false">闲聊~</button>
-      <button class="mode-btn" data-mode="answer" title="直接给完整答案（论述/计算/证明题）" role="tab" aria-selected="false">找答案</button>
-      <button class="mode-btn" data-mode="method" title="问某门课该怎么学、怎么复习、怎么规划" role="tab" aria-selected="false">学习方法</button>
-      <button class="mode-btn" data-mode="knowledge" title="查看我的知识库：我收着哪些资料" role="tab" aria-selected="false">知识库</button>
-      <button class="mode-btn" data-mode="affection" title="难过、焦虑、迷茫……想找人说说话" role="tab" aria-selected="false">倾诉</button>
     </div>
   </div>
 </header>
@@ -1585,17 +1588,19 @@ body {
 <!-- v0.14：注册/登录弹窗 -->
 <div class="auth-modal" id="auth-modal" role="dialog" aria-modal="true" aria-label="登录或注册">
   <div class="auth-card">
-    <button class="auth-close" id="auth-close">×</button>
+    <button class="auth-close" id="auth-close" aria-label="关闭账户窗口">×</button>
     <h2>PAEG 学习账户</h2>
+    <p id="account-notice" role="status"></p>
+    <a id="account-live" class="rr-btn" href="https://paeg-teaching-lab.pages.dev/" target="_blank" rel="noopener noreferrer">前往在线版登录 / 注册 ↗</a>
     <div class="auth-tabs">
       <button class="auth-tab active" id="tab-login">登录</button>
       <button class="auth-tab" id="tab-register">注册</button>
     </div>
-    <input class="auth-input" id="auth-identifier" type="text" placeholder="邮箱或手机号" aria-label="邮箱或手机号" />
-    <input class="auth-input" id="auth-password" type="password" placeholder="密码（至少 6 位）" aria-label="密码" />
+    <input class="auth-input" id="auth-identifier" type="text" autocomplete="username" placeholder="邮箱或手机号" aria-label="邮箱或手机号" />
+    <input class="auth-input" id="auth-password" type="password" autocomplete="current-password" placeholder="密码（至少 6 位）" aria-label="密码" />
     <input class="auth-input" id="auth-nickname" type="text" placeholder="昵称（注册时填写，可选）" aria-label="昵称（可选）" style="display:none" />
     <button class="auth-submit" id="auth-submit">登录</button>
-    <div class="auth-msg" id="auth-msg"></div>
+    <div class="auth-msg" id="auth-msg" role="status"></div>
   </div>
 </div>
 
@@ -1603,7 +1608,7 @@ body {
 <div class="questionnaire-modal" id="questionnaire-modal" role="dialog" aria-modal="true" aria-label="注册问卷">
   <div class="questionnaire-card">
     <h2>认识一下你<span style="font-size:13px;font-weight:400;color:var(--text-dim);margin-left:6px">（帮助老师更好地教你）</span></h2>
-    <div class="questionnaire-sub">10 个小问题 · 任意题可跳过 · 写完后老师每次都会按你的画像组织教学</div>
+    <div class="questionnaire-sub">10 个小问题，任意题可跳过。请勿填写真实学生资料。</div>
     <div class="questionnaire-progress" id="questionnaire-progress">0 / 10 已作答</div>
 
     <form class="questionnaire-list" id="questionnaire-form" onsubmit="return false;">
@@ -1722,11 +1727,11 @@ body {
       </div>
     </form>
 
-    <div class="questionnaire-msg" id="questionnaire-msg"></div>
     <div class="q-actions">
-      <span class="q-hint">填写后老师更懂你 · 也可稍后在左侧"告诉老师你是谁"补充</span>
+      <div class="questionnaire-msg" id="questionnaire-msg" role="status"></div>
+      <span class="q-hint">稍后可从“学生个人画像”继续填写</span>
       <button class="q-btn" id="questionnaire-skip" type="button">跳过</button>
-      <button class="q-btn primary" id="questionnaire-save" type="button">保存并开始</button>
+      <button class="q-btn primary" id="questionnaire-save" type="button">保存问卷</button>
     </div>
   </div>
 </div>
@@ -1735,24 +1740,50 @@ body {
 <main class="main">
 
   <!-- 左栏 -->
-  <aside class="sidebar">
-    <div class="card">
-      <h3>学习者画像 <button class="desc-toggle" id="desc-toggle">告诉老师你是谁</button></h3>
+  <aside class="sidebar" aria-label="学习侧栏">
+    <section class="rr-topics preview-only">
+      <h3>体验课题</h3>
+      <div class="topic-index"></div>
+      <p>公开体验限这六个课题，不连接在线大模型。请勿输入真实学生资料。</p>
+    </section>
+    <div class="card" id="student-profile" tabindex="-1">
+      <h3>学生个人画像 <button class="desc-toggle" id="desc-toggle">编辑画像</button></h3>
       <div class="profile-head">
         <div class="avatar" id="learner-avatar" title="点击更换头像"><span class="avatar-text">学</span><span class="avatar-hint">点击更换头像</span></div>
         <div>
           <div class="profile-name" id="learner-name">学习者</div>
-          <div class="profile-meta" id="learner-meta">高中 · 视觉型</div>
+          <div class="profile-meta" id="learner-meta">可设置学习目标</div>
         </div>
       </div>
+      <button id="profile-login" class="rr-btn">登录/注册</button>
       <input type="file" id="avatar-input" accept="image/*" style="display:none"/>
       <div class="desc-editor" id="desc-editor">
+        <div id="trial-profile">
+          <label>昵称<input id="profile-nickname" maxlength="30" autocomplete="off" placeholder="建议使用化名"></label>
+          <label>学段<select id="profile-grade" aria-label="画像学段">
+            <option value="">暂不选择</option>
+            <option value="middle_school">初中</option>
+            <option value="high_school">高中</option>
+            <option value="undergraduate">大学本科</option>
+            <option value="graduate_exam">考研</option>
+            <option value="all_grades">通识素养</option>
+          </select></label>
+        </div>
+        <label for="desc-textarea">学习目标与偏好</label>
         <textarea class="desc-textarea" id="desc-textarea"
-          placeholder="例如：我是小林，高三理科生。目标是通过高考考上复旦大学，未来想学医。我擅长物理数学，不擅长死记硬背，喜欢理解原理。最近有点焦虑…"
+          placeholder="例如，我想理解细胞呼吸的过程，喜欢先看图，再练习。"
           aria-label="描述你的学习情况和目标"></textarea>
-        <button class="desc-save" id="desc-save">保存（每次对话都会记住）</button>
-        <div class="desc-hint">写下你是怎样的人、学习目标、擅长与不擅长——之后每一次对话，PAEG 都会带着这段描述来教你。</div>
+        <button class="desc-save" id="desc-save">保存画像</button>
+        <div class="desc-hint">请勿填写姓名、联系方式或其他敏感资料。</div>
+        <button id="delete-account" class="rr-text" type="button">删除体验账号</button>
       </div>
+      <section id="practice-options" aria-label="跨课练习建议">
+        <label><input id="practice-remember" type="checkbox"> 记住下次练习建议</label>
+        <div id="practice-list" aria-live="polite"></div>
+        <details><summary>会保存什么？</summary>开启后每课只保留最近的复习或迁移建议和时间，最多 30 天。关闭时清空。不会把原话、选择或分数写入这份记录。输入“完整讲解”可跳过建议。</details>
+        <button type="button" class="rr-text" id="practice-remove" hidden>清空练习建议</button>
+      </section>
+      <div id="profile-status" role="status" aria-live="polite"></div>
       <!-- OMIT-5/OMIT-13：问卷状态 + 入口（登录后由 JS 填充；初始隐藏） -->
       <div class="questionnaire-status" id="questionnaire-status" style="display:none">
         <div class="questionnaire-status-row">
@@ -1768,7 +1799,7 @@ body {
       <h3>学习数据</h3>
       <div class="stat-grid">
         <div class="stat-cell"><div class="num" id="stat-sessions">-</div><div class="lbl">教学会话</div></div>
-        <div class="stat-cell"><div class="num" id="stat-avg">-</div><div class="lbl">平均掌握</div></div>
+        <div class="stat-cell"><div class="num" id="stat-avg">-</div><div class="lbl">掌握估计</div></div>
         <div class="stat-cell"><div class="num" id="stat-reflect">-</div><div class="lbl">反思记录</div></div>
         <div class="stat-cell"><div class="num" id="stat-version">-</div><div class="lbl">版本迭代</div></div>
       </div>
@@ -1808,20 +1839,42 @@ body {
   <!-- 右栏：对话 -->
   <section class="chat-area">
     <div class="chat-header">
-      <span class="title">与 PAEG 对话 <span class="mode-tag" id="current-mode-tag" style="margin-left:8px;margin-bottom:0;vertical-align:middle;">当前：学科教学</span></span>
-      <span class="meta">基于 DeepSeek 大模型 · 本地中转 · 数据不落第三方</span>
+    <div class="mode-switch" role="tablist" aria-label="对话模式">
+      <button class="mode-btn active" data-mode="teach" role="tab" aria-selected="true">学科教学</button>
+      <button class="mode-btn" data-mode="chat" role="tab" aria-selected="false">闲聊</button>
+      <button class="mode-btn" data-mode="answer" title="直接给完整答案（论述/计算/证明题）" role="tab" aria-selected="false">找答案</button>
+      <button class="mode-btn" data-mode="method" title="问某门课该怎么学、怎么复习、怎么规划" role="tab" aria-selected="false">学习方法</button>
+      <button class="mode-btn" data-mode="knowledge" title="查看我的知识库：我收着哪些资料" role="tab" aria-selected="false">知识库</button>
+      <button class="mode-btn" data-mode="affection" title="难过、焦虑、迷茫……想找人说说话" role="tab" aria-selected="false">倾诉</button>
     </div>
-
-    <div class="chat-window" id="chat-window">
-      <div class="msg paeg">
-        <div class="msg-avatar">É</div>
-        <div class="msg-bubble">
-          你好，我是 <b>Émile Novis</b>，你的老师。<br><br>
-          想学点什么，或者想聊点什么，都可以从这里开始。<br><br>
-          你可以首先输入「<b>快速开始</b>」来学习如何使用我。<br><br>
-          试着问我：「什么是熵？」——或者，就从你现在心里想的那件事开始。<br>
+      <button id="end-interaction" class="rr-text" hidden>结束分步</button>
+      <label class="rr-switch" title="每讲一步，等待你的回答再继续"><input type="checkbox" id="interactive" role="switch">分步互动</label>
+      <span class="title">与 PAEG 对话 <span class="mode-tag" id="current-mode-tag" style="margin-left:8px;margin-bottom:0;vertical-align:middle;">当前：学科教学</span></span>
+    </div>
+    <div class="preview-only rr-public">公开体验 · 六个预设课题，无联网大模型。请勿输入真实学生资料。</div>
+    <div class="chat-window" id="chat-window" tabindex="-1" aria-label="教学对话">
+      <article id="opening">
+        <div class="rr-plate">
+          <div class="rr-copy">
+            <p class="rr-kicker" id="rr-kicker"></p>
+            <h1 id="rr-question"></h1>
+            <p id="rr-context"></p>
+            <div class="rr-cta">
+              <button class="rr-btn" id="rr-start">写入提问 <span aria-hidden="true">↘</span></button>
+              <button class="rr-text" id="rr-next">换个问题 <span aria-hidden="true">↻</span></button>
+            </div>
+          </div>
+          <div id="rr-drawing" aria-hidden="true"></div>
         </div>
-      </div>
+        <div class="rr-foot"><span id="rr-count"></span><div id="rr-dots"></div><span id="rr-name"></span></div>
+      </article>
+    </div>
+    <div class="action-bar" id="action-bar">
+      <button class="action-btn" id="act-hint">给我个提示</button>
+      <button class="action-btn" id="act-reexplain">换一种解释</button>
+      <button class="action-btn" id="act-test">随堂小测</button>
+      <button class="action-btn" id="act-example">举个类似例子</button>
+      <!-- v0.44 ⭐ 查资料改为输入框上方指令标签（见 cmd-tag-bar），此处不再放发送键 -->
     </div>
 
     <div class="input-bar">
@@ -1849,14 +1902,7 @@ body {
       <select class="subject-select" id="subfield-select" disabled title="三级学科：按学段与一级学科过滤" aria-label="二级学科">
         <option value="">不限</option>
       </select>
-      <!-- v6.1/v0.62 ⭐ 制作功能触发按钮（无 emoji，SVG 图标；像查资料一样点击激活）-->
-      <button class="cmd-trigger" id="cmd-trigger-handout" title="启用讲义制作：说'讲义/要点/笔记'时生成讲义文档" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>讲义</button>
-      <button class="cmd-trigger" id="cmd-trigger-ppt" title="启用 PPT 制作：说'做 PPT/演示文稿'时生成 PPT" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 12v3"/><path d="M14 12v3"/><path d="M8 15h8"/><path d="M12 9v1"/></svg>PPT</button>
-      <button class="cmd-trigger" id="cmd-trigger-video" title="启用授课视频：说'讲一课/生成视频'时生成教学视频" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>授课视频</button>
-      <button class="cmd-trigger" id="cmd-trigger-manim" title="启用数学动画：说'画个图/演示/可视化'时生成 Manim 动画" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M16 8.9V7H8l4 5-4 5h8v-1.9"/></svg>数学动画</button>
-      <button class="cmd-trigger" id="cmd-trigger-deepthink" title="深度思考：下一条消息启用深度推理" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>深度思考</button>
-      <!-- v0.66 ⭐ B2: 思维导图按钮（用户需求：对用户可见）-->
-      <button class="cmd-trigger" id="cmd-trigger-kmap" title="思维导图：说'思维导图/知识框架/知识结构'时生成知识导图" style="display:inline-flex;align-items:center;gap:4px;border:1px solid var(--border);background:var(--surface);padding:5px 10px;border-radius:14px;font-size:12px;cursor:pointer;color:var(--text)"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7 6h10"/><path d="M6 8l5 8"/><path d="M18 8l-5 8"/></svg>思维导图</button>
+      <span id="rr-toolbar-note" role="status"></span>
       </div><!-- /input-toolbar（v0.67.1 工具行结束，输入行开始）-->
       <div class="input-composer">
       <!-- v0.41.9 ⭐ 修复：input→textarea（input 无法换行，长文字只能横向滚动；
@@ -1888,7 +1934,11 @@ body {
           <b style="cursor:pointer;margin-left:2px" title="关闭深度思考" id="cmd-tag-deepthink-x">×</b>
         </span>
       </div>
-      <textarea class="question-input" id="question-input" rows="1" placeholder="输入你想学习的内容…" autocomplete="off" aria-label="输入你想学习的内容"></textarea>
+      <textarea class="question-input" id="question-input" rows="1" placeholder="写下你的问题、猜想，或还没想通的那一步…" autocomplete="off" aria-label="输入你想学习的内容"></textarea>
+      <button id="rr-make" class="rr-btn" aria-haspopup="dialog"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 3h18v13H3zM7 21l5-5 5 5M7 8h10M7 11h5"/></svg>备课<span>制作</span></button>
+      <button class="preview-only rr-btn" data-tool="materials">编排课件</button>
+      <button id="rr-search" class="rr-btn">查资料</button>
+      <button class="cmd-trigger" id="cmd-trigger-deepthink" title="深度思考：下一条消息启用深度推理"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/></svg>深度思考</button>
       <!-- v0.40 ⭐ 录音波形指示器（豆包式：录音时显示音波动画） -->
       <div class="voice-waves" id="voice-waves" role="status" aria-label="正在录音"><span></span><span></span><span></span><span></span><span></span></div>
       <!-- v0.19 P2-10：图片/文件上传 -->
@@ -1909,43 +1959,75 @@ body {
       </div><!-- /input-composer（v0.67.1 输入行结束）-->
     </div>
 
-    <div class="subject-chips">
-      <img src="assets/icons/sparkles.svg" alt="" class="chips-icon" />
-      <span style="font-size:12px;color:var(--text-dim);line-height:26px">试试：</span>
-      <button class="chip" data-q="什么是熵？">什么是熵？</button>
-      <button class="chip" data-q="为什么负负得正？">为什么负负得正？</button>
-      <button class="chip" data-q="电车难题该拉开关吗？">电车难题</button>
-      <button class="chip" data-q="为什么人会感到孤独？">孤独</button>
-      <button class="chip" data-q="极限的 ε-δ 定义是什么？">ε-δ 定义</button>
-      <!-- §3.87 ⭐ 物料快捷引导（点击=填前缀，与 cmd-trigger 按钮同效果） -->
-      <button class="chip chip-material" data-material="ppt" data-q="生成PPT：">📊 做PPT</button>
-      <button class="chip chip-material" data-material="handout" data-q="生成讲义：">📄 做讲义</button>
-      <button class="chip chip-material" data-material="video" data-q="生成教学视频：">🎬 做视频</button>
-      <button class="chip chip-material" data-material="manim" data-q="生成数学动画：">🎨 做动画</button>
-    </div>
     <!-- §3.94 ⭐ 物料详细要求输入（用户提示词注入——动画重点/制作要求） -->
     <div id="material-details-wrap" style="display:none;margin:6px 0;padding:6px 10px;background:#f7f8fa;border-radius:8px;font-size:12px">
-      <label for="manim-details" style="color:#666">🎯 详细要求（可选，将作为动画生成依据）：</label>
+      <label for="manim-details" style="color:#666">动画要求（选填）</label>
       <input id="manim-details" type="text" maxlength="200" placeholder="如：重点讲切线斜率，突出割线逼近…" style="width:100%;margin-top:4px;padding:6px 8px;border:1px solid #ddd;border-radius:6px"/>
     </div>
 
-    <div class="action-bar" id="action-bar">
-      <button class="action-btn" id="act-hint">给我个提示</button>
-      <button class="action-btn" id="act-reexplain">换一种解释</button>
-      <button class="action-btn" id="act-test">测试我一下</button>
-      <button class="action-btn" id="act-example">举个类似例子</button>
-      <!-- v0.44 ⭐ 查资料改为输入框上方指令标签（见 cmd-tag-bar），此处不再放发送键 -->
-    </div>
-
-    <div class="generate-bar">
-      <span style="font-size:12px;color:var(--text-dim)">生成文件：</span>
-      <button class="generate-btn" id="gen-quiz">出练习题</button>
-      <button class="generate-btn" id="gen-article">写讲解文章</button>
-      <input class="generate-num" id="gen-num" type="number" min="1" max="10" value="5" title="题目数量" />
-      <span id="gen-result" style="font-size:12px;color:var(--text-dim)"></span>
-    </div>
   </section>
 </main>
+<dialog id="account-deletion" class="rr-dialog rr-sheet" aria-labelledby="delete-heading">
+  <h2 id="delete-heading">确定删除这个体验账号？</h2>
+  <p>删除后账号、已保存的个人画像和问卷都无法恢复。此操作不会删除浏览器内的教师工作台数据。</p>
+  <div class="rr-row">
+    <button class="rr-btn" data-dismiss autofocus>取消</button>
+    <button class="rr-btn" id="confirm-delete">确认永久删除</button>
+  </div>
+  <p id="delete-feedback" role="status"></p>
+</dialog>
+<dialog id="rr-side" class="rr-dialog" aria-label="学习侧栏">
+  <button data-dismiss class="rr-text">收起侧栏</button>
+</dialog>
+<dialog id="rr-material" class="rr-dialog rr-sheet" aria-labelledby="rr-make-heading">
+  <div class="rr-row"><h2 id="rr-make-heading">备课制作</h2><button class="rr-text" data-dismiss>关闭</button></div>
+  <p>选择一种形式，在对话框补充课题和要求，确认后发送。</p>
+  <div id="rr-choices">
+    <button class="cmd-trigger" id="cmd-trigger-lesson">整课备课</button>
+      <!-- v6.1/v0.62 ⭐ 制作功能触发按钮（无 emoji，SVG 图标；像查资料一样点击激活）-->
+      <button class="cmd-trigger" id="cmd-trigger-handout" title="启用讲义制作：说'讲义/要点/笔记'时生成讲义文档"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>讲义</button>
+      <button class="cmd-trigger" id="cmd-trigger-ppt" title="启用 PPT 制作：说'做 PPT/演示文稿'时生成 PPT"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 12v3"/><path d="M14 12v3"/><path d="M8 15h8"/><path d="M12 9v1"/></svg>PPT</button>
+      <button class="cmd-trigger" id="cmd-trigger-video" title="启用授课视频：说'讲一课/生成视频'时生成教学视频"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="5 3 19 12 5 21 5 3"/></svg>授课视频</button>
+      <button class="cmd-trigger" id="cmd-trigger-manim" title="启用数学动画：说'画个图/演示/可视化'时生成 Manim 动画"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M16 8.9V7H8l4 5-4 5h8v-1.9"/></svg>数学动画</button>
+
+      <!-- v0.66 ⭐ B2: 思维导图按钮（用户需求：对用户可见）-->
+      <button class="cmd-trigger" id="cmd-trigger-kmap" title="思维导图：说'思维导图/知识框架/知识结构'时生成知识导图"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5" cy="6" r="2.5"/><circle cx="19" cy="6" r="2.5"/><circle cx="12" cy="18" r="2.5"/><path d="M7 6h10"/><path d="M6 8l5 8"/><path d="M18 8l-5 8"/></svg>思维导图</button>
+
+  </div>
+  <h3>直接生成文件</h3>
+  <p>以输入框内容或上一次提问为主题。</p>
+    <div class="generate-bar">
+      <span style="font-size:12px;color:var(--text-dim)">题量</span>
+      <button class="generate-btn" id="gen-quiz">出练习题</button>
+      <button class="generate-btn" id="gen-article">写讲解文章</button>
+      <input class="generate-num" id="gen-num" type="number" min="1" max="10" value="5" title="题目数量" aria-label="题目数量" />
+      <span id="gen-result" style="font-size:12px;color:var(--text-dim)"></span>
+    </div>
+
+  <button class="rr-btn" data-tool="materials">编排与导出课件 ↗</button>
+</dialog>
+<dialog id="workbench" class="rr-dialog" aria-label="教师工具">
+  <header class="rr-row">
+    <button class="rr-text" id="return-from-studio" data-dismiss>← 返回对话</button>
+    <strong id="rr-heading"></strong>
+    <span id="rr-status" role="status"></span>
+    <button class="rr-btn" id="studio-transfer">带入课题</button>
+  </header>
+  <div id="rr-frames"></div>
+</dialog>
+<dialog id="rr-consent" class="rr-dialog rr-sheet" aria-labelledby="rr-consent-heading">
+  <form id="rr-transfer-form" method="dialog">
+    <div class="rr-row"><h2 id="rr-consent-heading">带入教师工作台</h2><button class="rr-text" type="button" data-dismiss>取消</button></div>
+    <p>仅传递下方确认的课题、草稿、学段和学科。请先移除姓名、成绩等个人资料。</p>
+    <p id="rr-scope"></p>
+    <label>课题<input name="topic" required maxlength="120" placeholder="例如，细胞呼吸"></label>
+    <label>备课草稿（选填）<textarea name="draft" maxlength="4000" rows="6"></textarea></label>
+    <div class="rr-row">
+      <button type="button" id="rr-use-input" class="rr-text">复制输入框草稿</button>
+      <button class="rr-btn" type="submit">确认带入</button>
+    </div>
+  </form>
+</dialog>
 
 <script>
 // ============================================================
@@ -1954,19 +2036,7 @@ body {
 const API_BASE = '';  // 同源部署，留空
 
 const STATE = {
-  learnerId: (() => {
-    // v0.26：匿名用户"一个用户一个 ID"——优先复用 localStorage 的 ID，否则生成并保存
-    try {
-      const saved = localStorage.getItem('paeg-user');
-      if (saved) {
-        const s = JSON.parse(saved);
-        if (s && s.learnerId) return s.learnerId;
-      }
-    } catch (e) { /* 忽略 */ }
-    const id = 'web_' + Math.random().toString(36).slice(2, 10);
-    try { localStorage.setItem('paeg-user', JSON.stringify({ learnerId: id, nickname: '学习者' })); } catch (e) {}
-    return id;
-  })(),
+  learnerId: 'web_' + Array.from(crypto.getRandomValues(new Uint32Array(3))).join('_'),
   nickname: '学习者',
   avatarUrl: '',  // v0.27：用户自定义头像 URL（注册用户由服务器返回，匿名用户存 localStorage）
   subject: 'physics',
@@ -2018,6 +2088,7 @@ const askBtn = document.getElementById('ask-btn');
   };
   qi.addEventListener('input', resize);
   qi.addEventListener('keydown', (e) => {
+    if (e.isComposing || e.keyCode === 229) return;
     // Enter 发送（Shift+Enter 换行）——textarea 默认 Enter 换行，需拦截
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
@@ -2238,7 +2309,7 @@ async function loadSubjectTree() {
 document.getElementById('grade-select').addEventListener('change', () => {
   refreshSubjectOptions();   // 切学段→清空一级学科+二级学科
   // v0.32 ⭐ 学段切换同步到后端画像（防止 SESSIONS 缓存陈旧——此前后端只在首次请求读学段）
-  if (typeof STATE !== 'undefined' && STATE.learnerId) {
+  if (!window.PAEG_PREVIEW && STATE.learnerId) {
     const _grade = document.getElementById('grade-select').value;
     fetch(API_BASE + '/api/profile/' + STATE.learnerId, {
       method: 'PUT',
@@ -2364,7 +2435,7 @@ function sanitizeFormulas(text) {
   return text;
 }
 
-function addMsg(role, html, tone, intent, preHtml) {
+function addMsg(role, html, tone, intent, preHtml, localWidget = false) {
   const div = document.createElement('div');
   div.className = 'msg ' + role;
   const avatar = role === 'paeg' ? 'É' : '你';
@@ -2377,21 +2448,22 @@ function addMsg(role, html, tone, intent, preHtml) {
   // v0.17：渲染前修复括号包住的公式（如 "函数 (f(x)=x^2)" → "函数 $f(x)=x^2$"）
   // v0.17.2：修复 ```math 代码块
   // v0.19.1：最终公式消毒
-  let fixed = role === 'paeg' ? html : html;
+  let fixed = String(html ?? '');
   if (role === 'paeg') {
     fixed = fixMathCodeBlocks(fixed);
     fixed = fixBracketedFormulas(fixed);
     fixed = sanitizeFormulas(fixed);
   }
   let contentHtml;
-  if (role === 'paeg' && typeof marked !== 'undefined' && !fixed.startsWith('出错了')) {
+  if (localWidget) contentHtml = String(html);
+  else if (role === 'paeg' && typeof marked !== 'undefined') {
     try {
-      contentHtml = '<div class="md-content">' + marked.parse(fixed) + '</div>';
+      contentHtml = '<div class="md-content">' + ReadingRoom.markdown(fixed) + '</div>';
     } catch (e) {
-      contentHtml = fixed;
+      contentHtml = escapeHtml(fixed);
     }
   } else {
-    contentHtml = fixed;
+    contentHtml = escapeHtml(fixed);
   }
   const pre = preHtml || '';
   // v0.19.3：功能性——复制按钮 + 选择复选框（生成文档）
@@ -2435,13 +2507,9 @@ function copyMsg(btn) {
 // v0.69+ SEL-8：用户反馈（👍/👎 → /api/feedback，供自我更新消费）
 // v0.69+ U3：检查理解快速回答（作为教学续问发出）
 function quickAnswer(text) {
-  try {
-    const q = (typeof currentSubject !== 'undefined' && currentSubject) ? currentSubject : 'math';
-    const g = (typeof currentGrade !== 'undefined' && currentGrade) ? currentGrade : 'high_school';
-    addMsg('user', text);
-    if (typeof teach === 'function') { teach(text, q, g); }
-    else { sendMsg(text); }
-  } catch(e) {}
+  if (currentMode !== 'teach' || window._genAbort) return;
+  addMsg('user', text);
+  teach(text, subjectSelect.value, subfieldSelect.value, true);
 }
 
 function sendFeedback(btn, rating) {
@@ -2585,7 +2653,7 @@ function updateTeachingStage(text) {
     box.firstChild.nodeValue = text;
   } else {
     // 兜底：插入文字节点并补上 dots
-    box.innerHTML = `${text}<span class="th-dots"></span>`;
+    box.innerHTML = `${escapeHtml(text)}<span class="th-dots"></span>`;
   }
   // 阶段文字 3 秒后恢复默认（避免残留）；期间后续事件会覆盖
   if (_stageRestoreTimer) clearTimeout(_stageRestoreTimer);
@@ -2614,7 +2682,7 @@ async function api(path, options, method) {
   if (method) opts.method = method;
   if (opts.body && typeof opts.body !== 'string') opts.body = JSON.stringify(opts.body);
   const resp = await fetch(API_BASE + path, opts);
-  if (!resp.ok) throw friendlyHttpError(resp);
+  if (!resp.ok) throw await friendlyHttpError(resp);
   return resp.json();
 }
 
@@ -2668,11 +2736,38 @@ function insertRetrievalBadge(bubble, done) {
 
 async function checkHealth() {
   try {
-    const h = await api('/api/health');
-    document.getElementById('conn-status').textContent = '服务在线';
+    const epoch = STATE.authEpoch || 0;
+    const h = await api('/api/health', {cache:'no-store'});
+    if (epoch !== (STATE.authEpoch || 0)) return h;
+    document.getElementById('conn-status').textContent = h.preview ? '公开体验' : '服务在线';
     document.getElementById('conn-status').className = 'conn-dot';
+    const first = document.documentElement.dataset.access === 'pending';
+    window.PAEG_PREVIEW = h.preview === true;
+    document.documentElement.dataset.access = window.PAEG_PREVIEW ? 'preview' : 'full';
+    if (window.PAEG_PREVIEW) {
+      if (first) ReadingRoom.setPreview();
+      ReadingRoom.setSession(h);
+      return h;
+    }
+    document.documentElement.dataset.account = 'full';
+    if (!first) return h;
+    try {
+      if (!localStorage.getItem('paeg-user')) {
+        localStorage.setItem('paeg-user', JSON.stringify({learnerId: STATE.learnerId, nickname: STATE.nickname}));
+      }
+    } catch { /* 浏览器禁用存储时，仅使用内存身份。 */ }
     // v0.21.3：恢复持久化登录态（刷新后保持登录，历史会话可用）
-    restoreLoginState();
+    if (h.learner_session && STATE.learnerId !== h.learner_session) {
+      STATE.learnerId = h.learner_session;
+      STATE.nickname = '学习者';
+      try {
+        const user = JSON.parse(localStorage.getItem('paeg-user') || '{}');
+        if (user.learnerId !== h.learner_session) {
+          localStorage.setItem('paeg-user', JSON.stringify({learnerId: STATE.learnerId, nickname: STATE.nickname}));
+        }
+      } catch { /* 私密窗口仍使用服务端分配的身份 */ }
+    }
+    restoreLoginState(h.learner_session);
     // 同步学习者画像
     loadProfile();
     // v0.27 ⭐ 元认知日志（画像）持久化：必须在 learnerId 恢复后加载，
@@ -2680,6 +2775,7 @@ async function checkHealth() {
     loadMetaLog();
     return h;
   } catch (e) {
+    if (document.documentElement.dataset.account === 'pending') ReadingRoom.setSession({accounts:false});
     document.getElementById('conn-status').textContent = '服务离线';
     document.getElementById('conn-status').className = 'conn-dot offline';
     return null;
@@ -2688,12 +2784,12 @@ async function checkHealth() {
 
 // v0.21.3 + v0.26：从 localStorage 恢复登录态
 // v0.26 修复：①匿名用户持久化（刷新后 ID 不变，每用户唯一）②匿名账号不显示"已登录"UI
-function restoreLoginState() {
+function restoreLoginState(expectedId) {
   try {
     const raw = localStorage.getItem('paeg-user');
     if (!raw) return;
     const saved = JSON.parse(raw);
-    if (!saved || !saved.learnerId) return;
+    if (!saved || !saved.learnerId || (expectedId && expectedId !== saved.learnerId)) return;
     // 恢复 learnerId（web_ 匿名 + u 注册都恢复，保证匿名用户唯一 ID）
     STATE.learnerId = saved.learnerId;
     STATE.nickname = saved.nickname || '学习者';
@@ -2724,8 +2820,16 @@ function restoreLoginState() {
 }
 
 async function loadProfile() {
+  if (!ReadingRoom.canEditProfile()) return;
   try {
-    const p = await api(`/api/profile/${STATE.learnerId}`);
+    const learner = STATE.learnerId;
+    const p = await api(`/api/profile/${learner}`);
+    if (learner !== STATE.learnerId) return;
+    if (p.ok === false) throw new Error(p.error || '读取画像失败');
+    if (window.PAEG_PREVIEW) {
+      ReadingRoom.populateProfile(p);
+      window.PaegPractice?.profile(learner,p);
+    }
     renderMastery(p.subjects_mastery || {});
     // v0.47 ⭐ 修复：STATE.masteries 此前从未赋值（stat-avg 依赖它却恒为空 → 永远显示"-"）
     STATE.masteries = p.subjects_mastery || {};
@@ -2739,7 +2843,7 @@ async function loadProfile() {
       // v0.41.1 ⭐ 修复：同步 STATE.nickname + localStorage——
       // 此前只更新显示，聊天请求仍用 STATE.nickname（默认"学习者"）→ 智能体称呼错误
       STATE.nickname = p.nickname;
-      try {
+      if (!window.PAEG_PREVIEW) try {
         const _u = JSON.parse(localStorage.getItem('paeg-user') || '{}');
         _u.nickname = p.nickname;
         localStorage.setItem('paeg-user', JSON.stringify(_u));
@@ -2748,7 +2852,7 @@ async function loadProfile() {
       if (_badge) _badge.textContent = p.nickname;
     }
     // v0.27：服务器返回的 avatar_url 优先（注册用户跨设备生效）
-    if (p.avatar_url) {
+    if (!window.PAEG_PREVIEW && p.avatar_url) {
       STATE.avatarUrl = p.avatar_url;
       try { localStorage.setItem('paeg-avatar', p.avatar_url); } catch (e) {}
       renderAvatar();
@@ -2762,7 +2866,7 @@ async function loadProfile() {
       renderQuestionnaireStatus(null);
     }
   } catch (e) {
-    // 新学习者，暂无画像
+    if (window.PAEG_PREVIEW) ReadingRoom.profileMessage('暂时无法读取画像，请刷新后重试。', true);
   }
 }
 
@@ -2773,20 +2877,30 @@ function renderAvatar() {
   if (!box) return;
   // 优先 STATE.avatarUrl，其次 localStorage（匿名用户持久化）
   let url = STATE.avatarUrl;
-  if (!url) {
+  if (!url && !window.PAEG_PREVIEW) {
     try { url = localStorage.getItem('paeg-avatar') || ''; } catch (e) { url = ''; }
   }
   const initial = (STATE.nickname || '学习者').trim().charAt(0) || '学';
+  const hint = document.createElement('span');
+  hint.className = 'avatar-hint';
+  hint.textContent = '点击更换头像';
+  const fallback = document.createElement('span');
+  fallback.className = 'avatar-text';
+  fallback.textContent = initial;
+  box.replaceChildren(fallback, hint);
   if (url) {
-    box.innerHTML = `<img src="${escapeHtml(url)}" alt="头像" onerror="this.parentNode.innerHTML='<span class=\\'avatar-text\\'>${escapeHtml(initial)}</span><span class=\\'avatar-hint\\'>点击更换头像</span>'"/><span class="avatar-hint">点击更换头像</span>`;
-  } else {
-    box.innerHTML = `<span class="avatar-text">${escapeHtml(initial)}</span><span class="avatar-hint">点击更换头像</span>`;
+    const avatar = new Image();
+    avatar.alt = '头像';
+    avatar.referrerPolicy = 'no-referrer';
+    avatar.onerror = () => avatar.replaceWith(fallback);
+    box.replaceChildren(avatar, hint);
+    avatar.src = url;
   }
 }
 
 // 点击头像 → 触发文件选择 → 上传到 /api/avatar
 document.getElementById('learner-avatar').addEventListener('click', () => {
-  document.getElementById('avatar-input').click();
+  if (!window.PAEG_PREVIEW) document.getElementById('avatar-input').click();
 });
 
 document.getElementById('avatar-input').addEventListener('change', async (e) => {
@@ -2832,39 +2946,58 @@ document.getElementById('desc-toggle').addEventListener('click', () => {
 });
 
 document.getElementById('desc-save').addEventListener('click', async () => {
+  if (!ReadingRoom.canEditProfile()) return;
+  const learner = STATE.learnerId;
   const desc = document.getElementById('desc-textarea').value.trim();
   const btn = document.getElementById('desc-save');
+  const fields = {self_description: desc};
+  if (window.PAEG_PREVIEW) {
+    fields.nickname = document.getElementById('profile-nickname').value.trim();
+    fields.grade_level = document.getElementById('profile-grade').value;
+    if (!fields.nickname) return ReadingRoom.profileMessage('请先填写昵称，可使用化名。', true);
+  }
   btn.disabled = true;
-  btn.textContent = '保存中…';
+  ReadingRoom.profileMessage('保存中…');
   try {
-    await api(`/api/profile/${STATE.learnerId}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ self_description: desc }),
+    const result = await api(`/api/profile/${encodeURIComponent(learner)}`, {
+      method:'PUT', headers:{'Content-Type':'application/json'}, body:JSON.stringify(fields)
     });
-    btn.textContent = '已保存';
-    setTimeout(() => { btn.textContent = '保存（每次对话都会记住）'; btn.disabled = false; }, 1500);
+    if (learner !== STATE.learnerId) return;
+    if (result.ok === false) throw new Error(result.error || '未能保存画像');
+    if (window.PAEG_PREVIEW) ReadingRoom.populateProfile(fields);
+    ReadingRoom.profileMessage('画像已保存');
   } catch (e) {
-    btn.textContent = '保存失败';
+    if (learner === STATE.learnerId) ReadingRoom.profileMessage(e.message || '保存失败，请重试。', true);
+  } finally {
     btn.disabled = false;
   }
 });
 
 async function loadMetaLog() {
+  if (window.PAEG_PREVIEW) return;
   try {
-    const m = await api(`/api/meta-log/${STATE.learnerId}`);
+    const learner = STATE.learnerId;
+    const m = await api(`/api/meta-log/${learner}`);
+    if (learner !== STATE.learnerId) return;
     STATE.reflections = m.total || 0;
     renderLogs(m.logs || []);
     updateStats();
   } catch (e) { /* ignore */ }
 }
 
+function masteryEntries(masteries) {
+  return Object.entries(masteries || {}).filter(([, v]) => {
+    const m = v && typeof v === 'object' ? (v.mastery ?? v.level) : v;
+    return Number.isFinite(m) && m >= 0 && m <= 1 && v?.count !== 0;
+  });
+}
+
 function renderMastery(masteries) {
   const list = document.getElementById('mastery-list');
-  const entries = Object.entries(masteries).slice(0, 8);
+  const entries = masteryEntries(masteries).slice(0, 8);
   if (!entries.length) {
     // v0.36 ⭐ 未登录提示：换设备/浏览器后匿名数据不跨设备，登录账号可同步
-    const isAnon = !(window.STATE && STATE.learnerId && String(STATE.learnerId).startsWith('u'));
+    const isAnon = !(STATE.learnerId && String(STATE.learnerId).startsWith('u'));
     list.innerHTML = `<div style="font-size:12.5px;color:var(--text-dim)">
       暂无学习记录${isAnon ? '，登录账号后可跨设备同步' : ''}。开始第一次对话吧</div>`;
     return;
@@ -2876,7 +3009,7 @@ function renderMastery(masteries) {
     const label = SUBJECT_LABELS[subj] || subj;
     return `
       <div class="mastery-item">
-        <div class="mastery-row"><span class="subj">${label}</span><span class="val">${pct}%</span></div>
+        <div class="mastery-row"><span class="subj">${escapeHtml(label)}</span><span class="val">${pct}%</span></div>
         <div class="mastery-bar"><i style="width:${pct}%"></i></div>
       </div>`;
   }).join('');
@@ -2886,7 +3019,7 @@ function renderLogs(logs) {
   const list = document.getElementById('log-list');
   if (!logs.length) {
     // v0.36 ⭐ 未登录提示：匿名用户数据不跨设备，登录账号可同步
-    const isAnon = !(window.STATE && STATE.learnerId && String(STATE.learnerId).startsWith('u'));
+    const isAnon = !(STATE.learnerId && String(STATE.learnerId).startsWith('u'));
     list.innerHTML = `<div class="empty-state" role="status">
         <img class="empty-icon" src="assets/icons/brain.svg" alt="" aria-hidden="true" />
         <div class="empty-title">还没有反思记录</div>
@@ -2965,7 +3098,7 @@ function updateStats() {
   document.getElementById('stat-version').textContent = STATE.versions;
   // v0.47 ⭐ 掌握度透明化：stat-avg 显示"N科·均值"，hover 可看各科明细。
   // 旧版只显示一个无来源的裸均值（如 0.84），不透明且与下方 mastery-list 冗余。
-  const entries = Object.entries(STATE.masteries);
+  const entries = masteryEntries(STATE.masteries);
   const avgEl = document.getElementById('stat-avg');
   if (!entries.length) {
     avgEl.textContent = '-';
@@ -3008,7 +3141,19 @@ window._finalizeGeneration = () => {
 };
 
 // ─── 教学主流程（v0.19：流式输出） ───
-async function teach(question, subject, subtopic) {
+async function teach(question, subject, subtopic, followUp = false) {
+  const pending = STATE.checkpoint;
+  const context = pending || {
+    learner_id: STATE.learnerId,
+    grade_level: document.getElementById('grade-select').value,
+    subject: subject || 'general', subtopic: subtopic || '',
+    interactive: document.getElementById('interactive').checked
+  };
+  if (!pending && !followUp) STATE.lastConcept = question;
+  let allText = '';
+  let mainBubble = null;
+  let checkpoint = null;
+  let receivedDone = false;
   const deepThink = Boolean(STATE.deepThinkNext);
   const attempt = window.crypto?.randomUUID?.() || Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-');
   // v0.68 ⭐ 修复2（§3.65）：教学模式发送后同样重置深度思考（原只 generalChat 有）
@@ -3016,8 +3161,7 @@ async function teach(question, subject, subtopic) {
     STATE.deepThinkNext = false;
     const dtag = document.getElementById('cmd-tag-deepthink');
     if (dtag) dtag.style.display = 'none';
-    const dbtn = document.getElementById('cmd-trigger-deepthink');
-    if (dbtn) dbtn.classList.remove('active');
+    setDeepThink(false);
   }
   const thinking = addThinking('teach');
   // v0.41.9 ⭐ 修复：生成中不设 disabled（disabled 按钮不派发 click →
@@ -3035,40 +3179,34 @@ async function teach(question, subject, subtopic) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        learner_id: STATE.learnerId,
-        deep_think: deepThink, attempt_token: attempt,
-        nickname: STATE.nickname,
-        grade_level: document.getElementById('grade-select').value,
-        // v0.41.6 ⭐ 确定性信号传递：前端已选模式随请求发送（后端据此
-        // 注入提示词并短路 LLM 意图判断——"用户已选闲聊，不必再判断意图"）
-        mode: currentMode,
-        subject: subject,
-        subtopic: subtopic || '',
+        ...context, deep_think: deepThink, attempt_token: attempt,
+        mode: currentMode, nickname: STATE.nickname,
         concept: question,
         // v6.1 ⭐ 数学动画/授课视频：仅启用且命中关键词才触发（不默认生成）
         enable_manim: (window._manimModeActive && window._manimModeActive() && window._shouldTriggerManim(question)) || false,
         enable_video: (window._videoModeActive && window._videoModeActive() && window._shouldTriggerVideo(question)) || false,
         // §3.87 ⭐ 修复：PPT/讲义口令触发漏接（后端有 /api/ppt/generate 能力，
         // 但前端从未把 enable_ppt/enable_handout 传入——与 manim/video 同模式补齐）
-        enable_ppt: (window._pptModeActive && window._pptModeActive() && window._shouldTriggerPpt(question)) || false,
-        enable_handout: (window._handoutModeActive && window._handoutModeActive() && window._shouldTriggerHandout(question)) || false,
+        enable_ppt: question.startsWith('生成PPT：') || (window._pptModeActive && window._pptModeActive() && window._shouldTriggerPpt(question)) || false,
+        enable_handout: question.startsWith('生成讲义：') || (window._handoutModeActive && window._handoutModeActive() && window._shouldTriggerHandout(question)) || false,
       }),
       signal: controller.signal,
     });
-    if (!resp.ok) throw await friendlyHttpError(resp);
+    if (!resp.ok) {
+      if (resp.status === 409 && pending) ReadingRoom.setCheckpoint(null);
+      throw await friendlyHttpError(resp);
+    }
     const reader = resp.body.getReader();
     const decoder = new TextDecoder('utf-8');
     let buffer = '';
     // v0.19.6：单个连续气泡（像 deepseek 网页端一样完整回答，不拆多个气泡）
-    let allText = '';
-    let mainBubble = null;
-    let lastSummary = '';
+    // checkpoint 绑定原问题、学科和学段，评估与对话反馈分开处理。
     let lastPresStep = null;  // v0.40.2 分片支持：记录上一个 presentation step_id
 
-    while (true) {
+    while (!receivedDone) {
       const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+      buffer += (done ? decoder.decode() + '\n\n' : decoder.decode(value, { stream: true }));
+      buffer = buffer.replace(/\r\n/g, '\n');
       let idx;
       while ((idx = buffer.indexOf('\n\n')) !== -1) {
         const raw = buffer.slice(0, idx);
@@ -3093,7 +3231,7 @@ async function teach(question, subject, subtopic) {
           // （presenter LLM 生成 20s 期间有感知进度，而非空白等待）
           const stepTopic = obj.topic ? `：${obj.topic}` : '';
           updateTeachingStage(`正在讲解第 ${sid} 步${stepTopic}…`);
-        } else if (event === 'presentation') {
+        } else if (event === 'presentation' || event === 'seg') {
           // 追加到同一气泡（步骤间加空行分隔，不拆气泡）
           const content = obj.content || obj.text || '';
           // v0.40.2 ⭐ 分片支持：step_id 变化才插空行（后端现在 60 字分片 yield，
@@ -3116,7 +3254,7 @@ async function teach(question, subject, subtopic) {
           const contentDiv = mainBubble.querySelector('.md-content');
           const fixedText = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(allText)));
           contentDiv.innerHTML = typeof marked !== 'undefined'
-            ? marked.parse(fixedText) : escapeHtml(allText);
+            ? ReadingRoom.markdown(fixedText) : escapeHtml(allText);
           mainBubble._rawText = allText;
           renderMath(contentDiv);
           chatWin.scrollTop = chatWin.scrollHeight;
@@ -3143,35 +3281,17 @@ async function teach(question, subject, subtopic) {
           }
           mainBubble._rawText = allText;
         } else if (event === 'checkpoint') {
-          // v0.69+ U3：交互式检查点——教学每步后提问（可答可忽略）
-          try {
-            const cp = obj || {};
-            if (cp.question) {
-              const cpBubble = document.querySelector('.msg:last-child .msg-bubble');
-              if (cpBubble && !cpBubble.querySelector('.checkpoint-hint')) {
-                const hint = document.createElement('div');
-                hint.className = 'checkpoint-hint';
-                hint.innerHTML = `<div style="margin-top:10px;padding:8px 12px;border:1px dashed var(--accent);border-radius:8px;font-size:13px;">
-                  <div style="font-weight:600;margin-bottom:4px;">💡 检查理解</div>
-                  <div style="margin-bottom:8px;">${escapeHtml(cp.question)}</div>
-                  <div style="display:flex;gap:8px;flex-wrap:wrap;">
-                    <button onclick="quickAnswer('我理解了，继续')" style="padding:4px 12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-size:12px;">我理解了</button>
-                    <button onclick="quickAnswer('这一步还不太清楚，能换个方式讲吗？')" style="padding:4px 12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-size:12px;">不太清楚</button>
-                    <button onclick="quickAnswer('有疑问，我想问')" style="padding:4px 12px;border-radius:14px;border:1px solid var(--border);background:var(--surface);cursor:pointer;font-size:12px;">有疑问</button>
-                  </div>
-                </div>`;
-                cpBubble.appendChild(hint);
-              }
-            }
-          } catch(e) {}
+          checkpoint = obj;
+          if (mainBubble && obj.question) ReadingRoom.showCheckpoint(mainBubble, obj.question);
+          chatWin.scrollTop = chatWin.scrollHeight;
         } else if (event === 'evaluation') {
-          updateTeachingStage('评估掌握度');
+          updateTeachingStage('评估教学过程');
         } else if (event === 'adjustment') {
           updateTeachingStage('调整教学策略');
         } else if (event === 'reflection') {
           updateTeachingStage('教学反思');
-        } else if (event === 'summary') {
-          lastSummary = obj.avg_score || 0;
+        } else if (event === 'error') {
+          throw new Error(obj.message || obj.error || '教学暂时中断，请重试。');
         } else if (event === 'doc') {
           // v0.19.6：关键词触发文档 → 显示下载链接
           const typeCn = { 讲义: '讲义', 要点: '要点', 例题: '例题', 笔记: '笔记' }[obj.type] || '文档';
@@ -3187,41 +3307,20 @@ async function teach(question, subject, subtopic) {
         } else if (event === 'lesson_plan' || event === 'handout' || event === 'script' ||
                    event === 'ppt_outline' || event === 'video_script' || event === 'mindmap' ||
                    event === 'quality_report') {
-          // §3.69 ⭐ 备课事件渲染：lesson_prep 8 步产出的各资产渲染为可见气泡
-          const LABELS = {
-            lesson_plan: '📋 教案', handout: '📄 讲义', script: '🎙 讲稿',
-            ppt_outline: '🖥 PPT 大纲', video_script: '🎬 视频脚本',
-            mindmap: '🧠 思维导图', quality_report: '✅ 质量报告'
-          };
-          const label = LABELS[event] || event;
-          let pretty;
-          try { pretty = typeof obj === 'string' ? obj : JSON.stringify(obj, null, 2); } catch (e) { pretty = String(obj); }
-          // 事件带标题的组件直接展开；纯 JSON 转 Markdown 代码块
-          let inner;
-          if (typeof obj === 'object' && obj !== null && (obj.title || obj.content || obj.plan || obj.sections)) {
-            inner = typeof marked !== 'undefined'
-              ? marked.parse(pretty)
-              : `<pre>${escapeHtml(pretty)}</pre>`;
-          } else {
-            inner = `<pre style="white-space:pre-wrap;font-size:12px;max-height:320px;overflow:auto;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:10px;margin:6px 0;">${escapeHtml(pretty)}</pre>`;
-          }
-          addMsg('paeg', `<div style="margin:4px 0 8px;padding:10px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface);">
-            <div style="font-weight:600;margin-bottom:6px;font-size:13px;">${label}</div>
-            ${inner}
-          </div>`);
-          chatWin.scrollTop = chatWin.scrollHeight;
+          ReadingRoom.showAsset(event, obj);
         } else if (event === 'done') {
-          // §3.79 Round 4 ⭐ E2E 观测钩子：done 事件置位（find_fault_e2e 等待流完整结束）
-          try { window.__e2eDone = (window.__e2eDone || 0) + 1; } catch (e) {}
-          // §3.79 Round 4 ⭐ UX 修复：done 到达即恢复发送按钮（此前等流完全结束
-          // finally 才恢复——done 后还有蒸馏/hooks 收尾，学生会看到按钮仍"■ 停止"、
-          // 发下一条被拦截"正在生成上一条回复"）。主流程已结束，收尾可后台进行。
-          try { window._hideStopBtn && window._hideStopBtn(); } catch (e) {}
-          // §3.79 Round 8 ⭐ 加固：done 即完成生成状态（清 _genAbort + 恢复）——
-          // 此前 done 后 teach() 仍阻塞在 reader.read()（流未关闭），_genAbort 未清，
-          // 下一条 Enter 走 abort 分支或按钮状态残留导致发送被吞（E2E 找茬发现）。
-          try { window._genAbort = null; } catch (e) {}
-          try { if (window._finalizeGeneration) { /* 延迟收尾：避免与 finally 重复 */ } } catch (e) {}
+          receivedDone = true;
+          if (obj.status === 'failed' || obj.error) {
+            ReadingRoom.setCheckpoint(null);
+            throw new Error(obj.error || '教学暂时中断，请重试。');
+          }
+          window.__e2eDone = (window.__e2eDone || 0) + 1;
+          if (STATE.learnerId === context.learner_id) {
+            ReadingRoom.setCheckpoint(obj.checkpoint_pending ? {
+              ...context, interactive: true, subject: obj.subject_detected || context.subject,
+              checkpoint_id: obj.checkpoint_id || checkpoint?.checkpoint_id
+            } : null);
+          }
           // v0.27：消费 done 事件——自动维护学科/学段下拉
           try {
             // subject_steered=true 时同步一级学科到 subject_steered_to
@@ -3250,22 +3349,19 @@ async function teach(question, subject, subtopic) {
           break;
         }
       }
+      if (done) break;
     }
+    if (!receivedDone) throw new Error('连接提前中断。请检查网络后重试。');
+    reader.releaseLock();
 
     // 最终渲染（marked + 公式修复 + MathJax）
     if (mainBubble && allText) {
       const contentDiv = mainBubble.querySelector('.md-content');
       const fixedText = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(allText)));
       contentDiv.innerHTML = typeof marked !== 'undefined'
-        ? marked.parse(fixedText) : escapeHtml(allText);
+        ? ReadingRoom.markdown(fixedText) : escapeHtml(allText);
       mainBubble._rawText = allText;
       renderMath(contentDiv);
-    }
-    if (lastSummary) {
-      // v0.47 ⭐ 语义化播报：avg_score 已改为基于学生真实回复信号（旧版是"讲解段数"伪信号恒定 0.84）
-      const _ms = Number(lastSummary) || 0;
-      const _label = _ms >= 0.7 ? '理解反馈良好' : (_ms >= 0.5 ? '理解反馈一般' : '理解反馈偏弱，建议巩固');
-      addMsg('paeg', `本次教学完成，${_label}（掌握度信号 <b style="color:var(--accent)">${_ms.toFixed(2)}</b>）`);
     }
     removeThinking(thinking);
     STATE.sessions++;
@@ -3273,6 +3369,7 @@ async function teach(question, subject, subtopic) {
     loadMetaLog();
   } catch (e) {
     removeThinking(thinking);
+    if (STATE.learnerId !== context.learner_id) return;
     // v0.27 ⭐ 打断（AbortError）→ 友好提示，不显示"出错了"
     if (e && (e.name === 'AbortError' || (e.message || '').includes('abort'))) {
       addMsg('paeg', '<small>已停止生成。你可以继续提问，我会接着聊。</small>');
@@ -3281,11 +3378,11 @@ async function teach(question, subject, subtopic) {
         if (contentDiv && !contentDiv.textContent.trim()) contentDiv.remove();
       }
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（替代原 4 行手写）
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3321,7 +3418,7 @@ function renderStepBubble(bubble, text, idx) {
   const label = idx === 1 ? '先看一个问题' : (idx === 2 ? '讲给你听' : (idx >= 3 ? '深入一些' : ''));
   const fixed = fixMathCodeBlocks(fixBracketedFormulas(sanitizeFormulas(text)));
   contentDiv.innerHTML = `<div class="md-content">${
-    typeof marked !== 'undefined' ? marked.parse(fixed) : escapeHtml(text)
+    typeof marked !== 'undefined' ? ReadingRoom.markdown(fixed) : escapeHtml(text)
   }</div>`;
   // 保存原始文本（复制用）
   bubble._rawText = text;
@@ -3374,7 +3471,7 @@ async function generalChat(text) {
       if (dtag) dtag.style.display = 'none';
       // v0.68 ⭐ 同步清除按钮高亮（§3.65 修复2）
       const dbtn = document.getElementById('cmd-trigger-deepthink');
-      if (dbtn) dbtn.classList.remove('active');
+      setDeepThink(false);
     }
     if (!resp.ok) throw await friendlyHttpError(resp);
     const reader = resp.body.getReader();
@@ -3466,7 +3563,7 @@ async function generalChat(text) {
         const _badgeEl = bubbleBody.querySelector('.retrieval-badge');
         const _badgeHtml = _badgeEl ? _badgeEl.outerHTML : '';
         bubbleBody.innerHTML = _badgeHtml + toolCards.map(c => c.outerHTML).join('') +
-          '<div class="md-content">' + (typeof marked !== 'undefined' ? marked.parse(fixedText) : escapeHtml(textParts)) + '</div>' +
+          '<div class="md-content">' + (typeof marked !== 'undefined' ? ReadingRoom.markdown(fixedText) : escapeHtml(textParts)) + '</div>' +
           '<div class="msg-actions"><input type="checkbox" class="msg-select" title="选择此回复（可多选生成文档）" /><button class="msg-copy" title="复制此回复" aria-label="复制此回复" onclick="copyMsg(this)">复制</button><button class="msg-copy" title="朗读此回复" aria-label="朗读此回复" onclick="playMsgTTS(this)"><img class="link-icon" src="assets/icons/volume-2.svg" alt="朗读" style="width:13px;height:13px;vertical-align:middle"/></button></div>';
         // 保存原始文本（复制/文档用）
         bubble._rawText = textParts;
@@ -3491,11 +3588,11 @@ async function generalChat(text) {
     if (e && (e.name === 'AbortError' || (e.message || '').includes('abort'))) {
       addMsg('paeg', '<small>已停止生成。你可以继续输入，我会接着聊。</small>');
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（替代原 6 行手写）
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3535,11 +3632,11 @@ async function answerChat(question, subject) {
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（answer/method/knowledge/affection 4 个模式以前漏调 _hideStopBtn → 停止键卡死）
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3587,11 +3684,11 @@ async function methodChat(question, subject) {
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（answer/method/knowledge/affection 4 个模式以前漏调 _hideStopBtn → 停止键卡死）
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3650,7 +3747,7 @@ function renderStudyPlan(plan, actions, subject) {
     }
   });
   html += `</div>`;
-  addMsg('paeg', html);
+  addMsg('paeg', html, null, null, null, true);
   // teach 衔接：点击按钮 → 切到 teach 模式 + 预填概念
   document.querySelectorAll('.teach-trigger').forEach(btn => {
     btn.onclick = () => {
@@ -3705,11 +3802,11 @@ async function knowledgeChat(question) {
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（answer/method/knowledge/affection 4 个模式以前漏调 _hideStopBtn → 停止键卡死）
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3754,12 +3851,12 @@ async function affectionChat(text) {
     if (e.name === 'AbortError') {
       addMsg('paeg', '<small>已停止生成。</small>');
     } else {
-      addMsg('paeg', `出错了：${e.message}<br><small>请确认后端服务已启动（python server.py）</small>`);
+      addMsg('paeg', `${escapeHtml(e.friendly || e.message || '暂时无法取得回复，请稍后重试。')}`);
     }
   } finally {
     // v0.x ⭐ 统一收尾（answer/method/knowledge/affection 4 个模式以前漏调 _hideStopBtn → 停止键卡死）
     // v0.42.2 ⭐ _finalizeGeneration 已模块级定义，任何模式 finally 恒有效
-    window._finalizeGeneration();
+    if (window._genAbort === controller) window._finalizeGeneration();
   }
 }
 
@@ -3790,7 +3887,8 @@ async function fetchQuiz(concept) {
       body: JSON.stringify({
         learner_id: STATE.learnerId,
         concept: concept || '',
-        subject: subjectSelect.value || '',
+        subject: subjectSelect.value || 'general',
+        grade_level: document.getElementById('grade-select').value,
         difficulty: 1,
       }),
     });
@@ -3804,11 +3902,13 @@ async function fetchQuiz(concept) {
 
 function showQuizCard(quiz) {
   // 复用 intent-choice 弹窗样式
-  const overlay = document.createElement('div');
+  const overlay = document.createElement('dialog');
+  overlay.setAttribute('aria-label', '随堂小测');
   overlay.id = 'quiz-overlay';
   overlay.style.cssText = 'position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center';
   overlay.innerHTML = `
     <div style="background:var(--bg,#fff);border-radius:14px;padding:24px;max-width:440px;width:90%;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+      <button class="rr-text" style="float:right" id="quiz-close">关闭</button>
       <h3 style="margin:0 0 10px;font-size:16px">小测一下（${escapeHtml(quiz.concept || '')}）</h3>
       <p style="margin:0 0 16px;font-size:14px;line-height:1.6">${escapeHtml(quiz.stem || '')}</p>
       <label id="quiz-confidence-label" style="display:block;margin:0 0 14px;font-size:13px">
@@ -3834,8 +3934,11 @@ function showQuizCard(quiz) {
       </div>
     </div>`;
   document.body.appendChild(overlay);
+  overlay.showModal();
+  overlay.addEventListener('close', () => overlay.remove());
+  overlay.querySelector('#quiz-close').onclick = () => overlay.close();
   const confidence = overlay.querySelector('#quiz-confidence');
-  if (quiz.kind === 'self_report') overlay.querySelector('#quiz-confidence-label').style.display = 'none';
+  if (quiz.kind === 'self_report') overlay.querySelector('#quiz-confidence-label').textContent = '本题为自评，不计入客观测验成绩。';
   const options = overlay.querySelectorAll('.quiz-opt');
   const fb = overlay.querySelector('#quiz-feedback');
   const act = overlay.querySelector('#quiz-actions');
@@ -3861,7 +3964,7 @@ function showQuizCard(quiz) {
           }
           throw new Error('请检查网络连接后重试。');
         }
-        const self = res.kind === 'self_report';
+        const self = res.kind === 'self_report' || quiz.kind === 'self_report';
         fb.style.display = 'block';
         fb.style.color = self ? 'inherit' : res.correct ? 'var(--success,#197358)' : '#b44141';
         const label = self ? '本题为自评，不计分。' : res.correct ? '回答正确。' : '请再想一想。';
@@ -3898,7 +4001,7 @@ function showQuizCard(quiz) {
     }
   });
   overlay.querySelector('#quiz-custom-input').addEventListener('keydown', (e) => {
-    if (e.key === 'Enter') {
+    if (!e.isComposing && e.keyCode !== 229 && e.key === 'Enter') {
       const btn = overlay.querySelector('.quiz-custom-send');
       if (btn) btn.click();
     }
@@ -3920,13 +4023,14 @@ document.querySelectorAll('.action-btn').forEach(btn => {
       actTestQuiz();
       return;
     }
-    const prompt = ACTIONS[btn.id];
+    const prompt = window.PAEG_PREVIEW
+      ? ({'act-example':'举例', 'act-hint':'提示'})[btn.id] : ACTIONS[btn.id];
     if (!prompt) return;
     // 教学模式下走教学对话（带学科），一般对话模式走 /api/chat
     if (currentMode === 'teach') {
       // 把动作作为一次追问发送给教学会话
       addMsg('user', prompt);
-      teach(prompt, subjectSelect.value, subfieldSelect.value);
+      teach(prompt, subjectSelect.value, subfieldSelect.value, true);
     } else {
       addMsg('user', prompt);
       generalChat(prompt);
@@ -3947,13 +4051,13 @@ async function generateFile(type, topic) {
       body: JSON.stringify({
         type: type,
         subject: subjectSelect.value,
-        topic: topic || questionInput.value.trim() || '学习内容',
+        topic: topic || questionInput.value.trim() || STATE.lastConcept || '学习内容',
         n_questions: parseInt(document.getElementById('gen-num').value) || 5,
         learner_id: STATE.learnerId,
         grade_level: document.getElementById('grade-select').value,
       }),
     });
-    resultEl.innerHTML = `已生成：${resp.filename} <a class="download-link" href="${resp.download_url}" download><img class="link-icon" src="assets/icons/download.svg" alt="下载"/> 下载</a>`;
+    resultEl.innerHTML = `已生成：${escapeHtml(resp.filename)} <a class="download-link" href="${escapeHtml(safeResourceUrl(resp.download_url))}" download><img class="link-icon" src="assets/icons/download.svg" alt="下载"/> 下载</a>`;
   } catch (e) {
     resultEl.textContent = '生成失败: ' + e.message;
   } finally {
@@ -3969,6 +4073,13 @@ let authMode = 'login';  // login | register
 
 // 登录后固定 user_id，画像持久化（刷新不丢失）
 function applyLogin(result) {
+  STATE.authEpoch = (STATE.authEpoch || 0) + 1;
+  if (window.PAEG_PREVIEW) {
+    ReadingRoom.setSession({accounts:true, learner_session:result.user_id, nickname:result.nickname});
+    return;
+  }
+  ReadingRoom.resetChat(true);
+  ReadingRoom.clearProfile();
   STATE.learnerId = result.user_id;
   STATE.nickname = result.nickname || '学生';
   // v0.41.2 ⭐ 修复：登录后重置头像状态（此前残留匿名头像，登录用户头像不显示）
@@ -3995,6 +4106,7 @@ function applyLogin(result) {
 // v0.36.2 ⭐ 修复：匿名用户（web_xxx）也可加载历史——后端 v0.32 已放宽允许落盘，
 // 前端此前拦截（只认 u 前缀）导致"数据存在但看不到"的断链。
 async function loadConversations() {
+  if (window.PAEG_PREVIEW) return;
   const list = document.getElementById('conv-list');
   const lid = String(STATE.learnerId || '');
   const isRegistered = /^u\d+$/.test(lid);
@@ -4010,6 +4122,7 @@ async function loadConversations() {
   }
   try {
     const r = await api(`/api/conversations/${encodeURIComponent(lid)}`);
+    if (lid !== STATE.learnerId) return;
     const convs = r.conversations || [];
     // v0.41.9 ⭐ 修复：stat-sessions 取真实会话数（此前 STATE.sessions 内存自增，
     // 刷新归零 → "教学会话"数字刷新后丢失，与后端历史会话数不一致）
@@ -4066,7 +4179,7 @@ async function restoreConversation(cid) {
     const msgs = conv.messages || [];
     if (!msgs.length) return;
     // 清空当前窗口，重新渲染历史
-    chatWin.innerHTML = '';
+    ReadingRoom.resetChat();
     msgs.forEach(m => {
       addMsg(m.role === 'user' ? 'user' : 'paeg', m.content);
     });
@@ -4082,16 +4195,28 @@ document.getElementById('conv-clear').addEventListener('click', async () => {
   try {
     await api(`/api/conversations/${STATE.learnerId}`, {}, 'DELETE');
     loadConversations();
-    chatWin.innerHTML = '';
+    ReadingRoom.resetChat();
   } catch (e) {
     console.error('清空失败', e);
   }
 });
 
-document.getElementById('user-btn').addEventListener('click', () => {
+document.getElementById('user-btn').addEventListener('click', async () => {
   if (document.getElementById('user-btn').textContent === '退出') {
     // 退出登录（回到匿名模式）：生成新匿名 ID 并持久化（v0.26 匿名用户唯一）
-    STATE.learnerId = 'web_' + Math.random().toString(36).slice(2, 10);
+    let ended;
+    try {
+      ended = await api('/api/logout',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+      if (!ended.ok) throw new Error();
+    } catch { alert('暂时无法确认退出，请重试。'); return; }
+    STATE.authEpoch = (STATE.authEpoch || 0) + 1;
+    if (window.PAEG_PREVIEW) {
+      ReadingRoom.setSession({accounts:true, learner_session:ended.learner_session});
+      return;
+    }
+    ReadingRoom.resetChat(true);
+    ReadingRoom.clearProfile();
+    STATE.learnerId = ended.learner_session || 'web_' + Math.random().toString(36).slice(2, 10);
     STATE.nickname = '学习者';
     // 持久化新匿名 ID（每用户唯一，刷新后保持）
     try { localStorage.setItem('paeg-user', JSON.stringify({ learnerId: STATE.learnerId, nickname: '学习者' })); } catch (e) { /* 忽略 */ }
@@ -4106,29 +4231,28 @@ document.getElementById('user-btn').addEventListener('click', () => {
     loadConversations();  // 恢复匿名提示
     return;
   }
+  document.getElementById('tab-login').click();
+  document.getElementById('auth-msg').textContent = '';
   document.getElementById('auth-modal').classList.add('open');
+  document.getElementById(ReadingRoom.canSignIn() ? 'auth-identifier' : 'auth-close').focus();
 });
 
-document.getElementById('auth-close').addEventListener('click', () => {
+function closeAccount() {
   document.getElementById('auth-modal').classList.remove('open');
+  for (const key of ['auth-password','auth-identifier','auth-nickname']) document.getElementById(key).value = '';
+  document.getElementById('auth-msg').textContent = '';
+}
+document.getElementById('auth-close').addEventListener('click', closeAccount);
+document.getElementById('auth-modal').addEventListener('click', e => {
+  if (e.target.id === 'auth-modal') closeAccount();
 });
-document.getElementById('auth-modal').addEventListener('click', (e) => {
-  if (e.target === document.getElementById('auth-modal')) {
-    document.getElementById('auth-modal').classList.remove('open');
-  }
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('auth-modal').classList.contains('open')) closeAccount();
 });
-// v0.31 (P0-3)：Esc 关闭登录弹窗（可访问性）
-document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' || e.keyCode === 27) {
-    const modal = document.getElementById('auth-modal');
-    if (modal && modal.classList.contains('open')) {
-      modal.classList.remove('open');
-    }
-  }
-});
-
 document.getElementById('tab-login').addEventListener('click', () => {
   authMode = 'login';
+  document.getElementById('auth-msg').textContent = '';
+  document.getElementById('auth-password').autocomplete = 'current-password';
   document.getElementById('tab-login').classList.add('active');
   document.getElementById('tab-register').classList.remove('active');
   document.getElementById('auth-nickname').style.display = 'none';
@@ -4136,53 +4260,62 @@ document.getElementById('tab-login').addEventListener('click', () => {
 });
 document.getElementById('tab-register').addEventListener('click', () => {
   authMode = 'register';
+  document.getElementById('auth-msg').textContent = '';
+  document.getElementById('auth-password').autocomplete = 'new-password';
   document.getElementById('tab-register').classList.add('active');
   document.getElementById('tab-login').classList.remove('active');
   document.getElementById('auth-nickname').style.display = '';
   document.getElementById('auth-submit').textContent = '注册';
 });
 
+document.getElementById('auth-modal').addEventListener('keydown', e => {
+  if (e.target.matches('input') && e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) {
+    e.preventDefault();
+    document.getElementById('auth-submit').click();
+  }
+});
 document.getElementById('auth-submit').addEventListener('click', async () => {
+  if (!ReadingRoom.canSignIn()) return;
   const identifier = document.getElementById('auth-identifier').value.trim();
   const password = document.getElementById('auth-password').value;
   const nickname = document.getElementById('auth-nickname').value.trim();
-  const msgEl = document.getElementById('auth-msg');
-  if (!identifier || !password) {
-    msgEl.textContent = '请输入账号和密码';
-    msgEl.className = 'auth-msg err';
-    return;
-  }
-  const endpoint = authMode === 'login' ? '/api/login' : '/api/register';
-  try {
-    const result = await api(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password, nickname }),
-    });
-    if (result.ok) {
-      msgEl.textContent = authMode === 'login' ? '登录成功' : '注册成功';
-      msgEl.className = 'auth-msg ok';
-      applyLogin(result);
-      // v0.42：仅注册成功才弹问卷；登录成功不弹
-      if (authMode === 'register') {
-        setTimeout(() => {
-          document.getElementById('auth-modal').classList.remove('open');
-          openQuestionnaire(result.user_id);
-        }, 800);
-      } else {
-        setTimeout(() => document.getElementById('auth-modal').classList.remove('open'), 800);
-      }
-    } else {
-      msgEl.textContent = result.error || '操作失败';
-      msgEl.className = 'auth-msg err';
+  const msg = document.getElementById('auth-msg');
+  const submit = document.getElementById('auth-submit');
+  const registering = authMode === 'register';
+  msg.className = 'auth-msg err';
+  if (!identifier || !password) { msg.textContent = '请输入账号和密码'; return; }
+  if (window.PAEG_PREVIEW && registering) {
+    if (!/^[\p{Script=Han}a-zA-Z0-9._@+-]{3,80}$/u.test(identifier)) {
+      msg.textContent = '请使用 3 至 80 位中文、英文、数字或 . _ @ + - 作为化名账号。';
+      return;
     }
+    if (password.length < 8 || password.length > 128) {
+      msg.textContent = '请使用 8 至 128 位专用测试密码。'; return;
+    }
+    if (nickname.length > 30) { msg.textContent = '请将昵称缩短到 30 字以内。'; return; }
+  }
+  submit.disabled = true;
+  msg.className = 'auth-msg';
+  msg.textContent = '正在连接…';
+  try {
+    const result = await api(registering ? '/api/register' : '/api/login', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({identifier, password, nickname:registering ? nickname : ''})
+    });
+    if (!result.ok || !result.user_id) throw new Error(result.error || '未能确认登录，请重试。');
+    closeAccount();
+    applyLogin(result);
+    if (registering) openQuestionnaire(result.user_id);
+    else ReadingRoom.profileMessage('登录成功');
   } catch (e) {
-    msgEl.textContent = e.message;
-    msgEl.className = 'auth-msg err';
+    msg.textContent = e.message || '暂时无法连接，请稍后重试。';
+    msg.className = 'auth-msg err';
+  } finally {
+    submit.disabled = false;
   }
 });
 
-// ─── v0.42：注册问卷（10 道选择题）───
+// 注册及编辑问卷
 // 后端白名单字段：grade_level, cognitive_style, motivation, depth_pref, learning_rhythm,
 // time_preference, personality_pref, weak_subjects, strong_subjects, study_goal, extra_pref
 const Q_FIELDS = [
@@ -4222,6 +4355,9 @@ function collectQuestionnaireAnswers() {
 }
 
 function openQuestionnaire(learnerId, existingAnswers) {
+  if (!ReadingRoom.canEditProfile()) return;
+  document.getElementById('questionnaire-save').disabled = false;
+  document.getElementById('questionnaire-skip').disabled = false;
   const modal = document.getElementById('questionnaire-modal');
   const msgEl = document.getElementById('questionnaire-msg');
   if (!modal) return;
@@ -4241,6 +4377,8 @@ function openQuestionnaire(learnerId, existingAnswers) {
   updateQuestionnaireProgress();
   modal.classList.add('open');
   modal.dataset.learnerId = learnerId || STATE.learnerId || '';
+  modal.querySelector('.questionnaire-card').scrollTop = 0;
+  modal.querySelector('input').focus({preventScroll:true});
 }
 
 // OMIT-14：把已有答案回显到表单（radio 单选 / checkbox 多选）
@@ -4280,7 +4418,7 @@ function renderQuestionnaireStatus(answers) {
     textEl.className = 'questionnaire-status-text filled';
     if (btn) btn.textContent = '查看/修改';
   } else {
-    textEl.textContent = '尚未填写注册问卷 · 老师会更懂你';
+    textEl.textContent = '尚未填写';
     textEl.className = 'questionnaire-status-text empty';
     if (btn) btn.textContent = '去填写';
   }
@@ -4298,7 +4436,7 @@ async function submitQuestionnaire() {
   const saveBtn = document.getElementById('questionnaire-save');
   const skipBtn = document.getElementById('questionnaire-skip');
   const learnerId = modal.dataset.learnerId || STATE.learnerId;
-  if (!learnerId) {
+  if (!learnerId || learnerId !== STATE.learnerId || !ReadingRoom.canEditProfile()) {
     msgEl.textContent = '未识别到用户，无法保存';
     msgEl.className = 'questionnaire-msg err';
     return;
@@ -4318,19 +4456,28 @@ async function submitQuestionnaire() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ answers })
     });
+    if (STATE.learnerId !== learnerId) return;
     if (result && result.ok) {
-      msgEl.textContent = '已保存 · 老师会更懂你';
+      msgEl.textContent = '问卷已保存';
       msgEl.className = 'questionnaire-msg ok';
       // OMIT-5：保存成功后立即更新 STATE + 左侧栏状态（无需刷新页面）
       try {
         STATE.questionnaireAnswers = answers;
+        window.PaegPractice?.update(answers);
+        if (window.PAEG_PREVIEW && answers.grade_level) {
+          const select = document.getElementById('profile-grade');
+          const option = Array.from(select.options).find(o => o.text === answers.grade_level);
+          if (option) {
+            select.value = option.value;
+            document.getElementById('learner-meta').textContent = option.text + ' · 体验账号';
+          }
+        }
         renderQuestionnaireStatus(answers);
       } catch (e) { /* 状态更新失败不影响主流程 */ }
-      // 关闭弹窗 + 在聊天区友好提示
+      ReadingRoom.profileMessage('问卷已保存');
       setTimeout(() => {
-        closeQuestionnaire();
-        try { addMsg('assistant', '谢谢！我已经更了解你了。', 'warm'); } catch (e) { /* addMsg 可选 */ }
-      }, 600);
+        if (STATE.learnerId === learnerId && saveBtn.disabled) closeQuestionnaire();
+      }, 650);
     } else {
       msgEl.textContent = (result && result.error) || '保存失败，请稍后重试';
       msgEl.className = 'questionnaire-msg err';
@@ -4401,9 +4548,9 @@ document.getElementById('file-input').addEventListener('change', async (e) => {
     // 显示图片预览消息
     const isImg = /\.(png|jpg|jpeg|gif|webp)$/i.test(file.name);
     const msgHtml = isImg
-      ? `<div class="upload-preview"><img src="${j.url}" alt="上传图片"/></div>`
+      ? `<div class="upload-preview"><img src="${escapeHtml(safeResourceUrl(j.url))}" alt="上传图片"/></div>`
       : `<span class="file-chip"><img class="file-chip-icon" src="assets/icons/file-text.svg" alt=""/> ${escapeHtml(file.name)}</span>`;
-    addMsg('user', msgHtml);
+    addMsg('user', msgHtml, null, null, null, true);
     // 发送附带文件说明的对话
     const note = `（我上传了一个${isImg ? '图片' : '文件'}：${file.name}，URL: ${j.url}。请结合它回答）`;
     const q = questionInput.value.trim() || `请看看我上传的${isImg ? '图片' : '文件'}`;
@@ -4426,11 +4573,13 @@ askBtn.addEventListener('click', () => {
     return;
   }
   const q = questionInput.value.trim();
-  if (!q) return;
+  if (!q || !ReadingRoom.validate(q)) return;
+  if (window._resourcesModeActive()) { fetchResources(); return; }
   addMsg('user', q);
   questionInput.value = '';
+  questionInput.dispatchEvent(new Event('input'));
   // v0.62 ⭐ 快速开始：关键词绑定 → 直接输出详细使用指南（欢迎语引导）
-  if (/^(快速开始|使用指南|怎么用|如何使用|help|帮助)$/i.test(q.trim())) {
+  if (!window.PAEG_PREVIEW && !STATE.checkpoint && /^(快速开始|使用指南|怎么用|如何使用|help|帮助)$/i.test(q.trim())) {
     addMsg('paeg', '<b>Émile 使用指南</b><br><br>' +
       '· <b>学知识</b> —— 直接输入学科主题（如「什么是熵」），进入教学：诊断→讲解→评估→调整<br>' +
       '· <b>做题目</b> —— 说「给我一道经典题」，我给你出题并讲解<br>' +
@@ -4439,7 +4588,7 @@ askBtn.addEventListener('click', () => {
       '· <b>聊想法</b> —— 困惑、焦虑、好奇，都可以跟我说（倾诉模式）<br>' +
       '· <b>查资料</b> —— 点输入框旁的「查资料」按钮，整理知识库+网上的资料成卡片<br>' +
       '· <b>画知识导图</b> —— 说「思维导图」「知识框架」<br>' +
-      '· <b>制作功能</b> —— 输入框旁 5 个按钮：讲义 / PPT / 授课视频 / 数学动画 / 深度思考<br>' +
+      '· <b>制作功能</b> —— 从「备课制作」选择整课备课、讲义、PPT、授课视频、数学动画或思维导图<br>' +
       '&nbsp;&nbsp;&nbsp;· 讲义：说「讲义/要点/笔记」生成讲义文档<br>' +
       '&nbsp;&nbsp;&nbsp;· PPT：说「做 PPT/演示文稿」生成演示文稿<br>' +
       '&nbsp;&nbsp;&nbsp;· 授课视频：说「讲一课/生成视频」生成教学视频（数学类自动插入动画演示）<br>' +
@@ -4447,19 +4596,19 @@ askBtn.addEventListener('click', () => {
       '&nbsp;&nbsp;&nbsp;· 深度思考：点一次，下一条消息启用深度推理<br>' +
       '· <b>看我的知识库</b> —— 问「知识库」「你学过什么」<br>' +
       '· <b>认识我</b> —— 问「你是谁」「你有哪些功能」<br><br>' +
-      '<span style="font-size:12.5px;color:var(--text-dim)">想让我记住你的情况，点左侧栏「告诉老师你是谁」。</span>');
+      '<span style="font-size:12.5px;color:var(--text-dim)">想让我记住你的情况，点左侧栏「编辑画像」。</span>');
     return;
   }
   // v0.66 ⭐ B2: 思维导图按钮激活 → 下一条消息走知识导图
   if (window._kmapNext) {
     window._kmapNext = false;
     const kmapBtn = document.getElementById('cmd-trigger-kmap');
-    if (kmapBtn) kmapBtn.style.borderColor = '';
+    if (kmapBtn) kmapBtn.classList.remove('active');
     kmapChat(q);
     return;
   }
   // v0.66 ⭐ 需求7: 模糊指令 → 弹选择题细化（像 opencode question）
-  if (q.length <= 8 && !window._intentConfirmed) {
+  if (!window.PAEG_PREVIEW && !STATE.checkpoint && q.length <= 8 && !ReadingRoom.isCommand(q)) {
     try {
       fetch(API_BASE + '/api/intent/infer', {
         method: 'POST',
@@ -4467,25 +4616,20 @@ askBtn.addEventListener('click', () => {
         body: JSON.stringify({ text: q, grade: document.getElementById('grade-select').value, subject: subjectSelect.value || '' }),
       }).then(r => r.json()).then(data => {
         if (data.ambiguous && data.options && data.options.length) {
-          showIntentChoices(q, data.options);
+          showIntentChoices(q, data.options, sendNow);
         } else {
-          window._intentConfirmed = true;
           sendNow(q);
         }
-      }).catch(() => { window._intentConfirmed = true; sendNow(q); });
+      }).catch(() => { sendNow(q); });
       return;
     } catch (e) { /* 走正常发送 */ }
   }
-  window._intentConfirmed = false;
   // v6.1 ⭐ 数学动画/授课视频：启用且命中关键词 → 走独立生成（不进普通教学流）
-  if (window._manimModeActive && window._manimModeActive() && window._shouldTriggerManim(q)) {
-    // §3.94 ⭐ 显示详细要求输入框（用户提示词注入动画生成）
-    const dw = document.getElementById('material-details-wrap');
-    if (dw) dw.style.display = 'block';
+  if (!window.PAEG_PREVIEW && !STATE.checkpoint && (q.startsWith('生成数学动画：') || (window._manimModeActive() && window._shouldTriggerManim(q)))) {
     fetchManimVideo(q);
     return;
   }
-  if (window._videoModeActive && window._videoModeActive() && window._shouldTriggerVideo(q)) {
+  if (!window.PAEG_PREVIEW && !STATE.checkpoint && (q.startsWith('生成教学视频：') || (window._videoModeActive() && window._shouldTriggerVideo(q)))) {
     fetchTeachVideoByTopic(q);
     return;
   }
@@ -4505,12 +4649,11 @@ askBtn.addEventListener('click', () => {
       teach(q, subjectSelect.value, subfieldSelect.value);
     }
   }
-  window.sendNow = sendNow;
   sendNow(q);
 });
 
 // v0.66 ⭐ 需求7: 模糊指令选择题弹窗（像 opencode question）
-function showIntentChoices(originalText, options) {
+function showIntentChoices(originalText, options, sendNow) {
   // 复用 questionnaire-modal 样式建一个轻量选择框
   const overlay = document.createElement('div');
   overlay.id = 'intent-choice-overlay';
@@ -4533,14 +4676,12 @@ function showIntentChoices(originalText, options) {
         try { subjectSelect.value = subject; } catch (e) {}
       }
       overlay.remove();
-      window._intentConfirmed = true;
       sendNow(topic);
     });
   });
   overlay.querySelector('.intent-cancel').addEventListener('click', () => {
     overlay.remove();
-    window._intentConfirmed = false;
-    document.getElementById('question-input') && document.getElementById('question-input').focus();
+    questionInput.focus();
   });
 }
 
@@ -4576,6 +4717,7 @@ function showIntentChoices(originalText, options) {
   }
 
   function triggerProactive() {
+  if (window.PAEG_PREVIEW) return;
     if (sessionStorage.getItem(SESSION_FLAG)) return;
     if (dailyCount() >= 3) return;
     sessionStorage.setItem(SESSION_FLAG, '1');
@@ -4963,7 +5105,7 @@ function showIntentChoices(originalText, options) {
       try { inputEl.classList.remove('voice-press'); } catch (e) {}
     }
     function startPress() {
-      if (recognizing || !SR || !secureCtx) return;
+      if (window.PAEG_PREVIEW || recognizing || !SR || !secureCtx) return;
       _showPressFeedback();
       _showPopover(true);  // 浮动气泡：按压准备态
       pressTimer = setTimeout(() => {
@@ -5068,26 +5210,6 @@ async function playMsgTTS(btn) {
 refreshSubjectOptions();
 loadSubjectTree();  // v0.27：异步加载学科树，命中后重建下拉（不影响用户已选项）
 
-document.querySelectorAll('.chip').forEach(chip => {
-  chip.addEventListener('click', () => {
-    // §3.87 ⭐ 物料快捷 chip：填前缀不发送（用户补主题后手动回车）
-    if (chip.classList.contains('chip-material')) {
-      questionInput.value = chip.dataset.q || '';
-      questionInput.focus();
-      const pos = questionInput.value.length;
-      questionInput.setSelectionRange(pos, pos);
-      // 高亮对应 cmd-trigger 按钮
-      const btnId = { 'ppt': 'cmd-trigger-ppt', 'handout': 'cmd-trigger-handout',
-                      'video': 'cmd-trigger-video', 'manim': 'cmd-trigger-manim' }[chip.dataset.material];
-      const btn = btnId && document.getElementById(btnId);
-      if (btn) btn.classList.add('active');
-      return;
-    }
-    questionInput.value = chip.dataset.q;
-    askBtn.click();
-  });
-});
-
 document.querySelectorAll('.mode-btn').forEach(btn => {
   btn.addEventListener('click', () => {
     document.querySelectorAll('.mode-btn').forEach(b => { b.classList.remove('active'); b.setAttribute('aria-selected', 'false'); });
@@ -5128,7 +5250,7 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
     document.getElementById('subject-select').style.display = showSelects ? '' : 'none';
     document.getElementById('grade-select').style.display = showSelects ? '' : 'none';
     document.getElementById('subfield-select').style.display = showSelects ? '' : 'none';  // v0.27：三级学科
-    document.querySelector('.subject-chips').style.display = isTeach ? '' : 'none';
+    ReadingRoom.changeMode();
     questionInput.placeholder = isTeach
       ? '输入你想学习的内容…'
       : (isAnswer ? '输入题目，直接给你完整答案（论述/计算/证明）…'
@@ -5151,14 +5273,15 @@ document.querySelectorAll('.mode-btn').forEach(btn => {
 // ─── v0.19.3：深色/浅色主题切换 ───
 function applyTheme(theme) {
   document.documentElement.setAttribute('data-theme', theme);
-  localStorage.setItem('paeg-theme', theme);
+  try { localStorage.setItem('paeg-theme', theme); } catch {}
   document.getElementById('theme-icon').src = theme === 'dark'
     ? 'assets/icons/lightbulb.svg' : 'assets/icons/sparkles.svg';
 }
 /* v0.29 P2-1：用户从未手动选过时跟随系统（不写 data-theme，让 prefers-color-scheme 媒体查询生效）；
    手动选过则照旧显式写 data-theme，固化偏好、不再跟随系统变化。 */
 (function initTheme() {
-  const saved = localStorage.getItem('paeg-theme');
+  let saved = null;
+  try { saved = localStorage.getItem('paeg-theme'); } catch {}
   if (saved === 'dark' || saved === 'light') {
     applyTheme(saved);
   } else {
@@ -5169,7 +5292,7 @@ function applyTheme(theme) {
   }
 })();
 document.getElementById('theme-btn').addEventListener('click', () => {
-  const cur = document.documentElement.getAttribute('data-theme') === 'dark' ? 'dark' : 'light';
+  const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   applyTheme(cur === 'dark' ? 'light' : 'dark');
 });
 // v0.40.4 ⭐ 修复：系统主题实时联动——用户未手动固定偏好时，系统切换深浅色网页实时跟随
@@ -5562,7 +5685,7 @@ function setDeepThink(active) {
   // v0.68 ⭐ 按钮本身高亮（参考 DeepSeek app 激活态，§3.65 修复2）
   if (btn) btn.classList.toggle('active', !!active);
   STATE.deepThinkNext = !!active;
-  if (active) addMsg('paeg', '<b>深度思考已启用</b>：下一条消息将进行深度推理（Reasoner 模式）。发送后自动关闭。');
+  if (btn) btn.setAttribute('aria-pressed', String(active));
 }
 window._manimModeActive = () => loadFeatures().manim;
 window._videoModeActive = () => loadFeatures().video;
@@ -5590,54 +5713,6 @@ document.addEventListener('click', (e) => {
   if (e.target && e.target.id === 'cmd-tag-handout-x') { setHandoutMode(false); }
   if (e.target && e.target.id === 'cmd-tag-ppt-x') { setPptMode(false); }
   if (e.target && e.target.id === 'cmd-tag-deepthink-x') { setDeepThink(false); }
-  // §3.87 ⭐ 统一按钮与口令（Oracle 方案 C：显式前缀 + 徽章，不自动发送）
-  // 用户设计：点击按钮 → 填入"生成PPT："前缀 + 光标定位，用户补主题后手动发送。
-  // 不直接发送（用户可能还没想好主题）；删除前缀即取消；按钮高亮提示激活态。
-  const MATERIAL_KEYWORDS = {
-    'cmd-trigger-manim': '生成数学动画：',
-    'cmd-trigger-video': '生成教学视频：',
-    'cmd-trigger-handout': '生成讲义：',
-    'cmd-trigger-ppt': '生成PPT：',
-  };
-  if (e.target && MATERIAL_KEYWORDS[e.target.id]) {
-    const kw = MATERIAL_KEYWORDS[e.target.id];
-    if (questionInput) {
-      // 已填过同前缀 → 再点 = 取消（清空前缀，恢复普通对话）
-      const cur = questionInput.value || '';
-      if (cur.indexOf(kw) === 0) {
-        questionInput.value = cur.slice(kw.length);
-        e.target.classList.remove('active');
-        addMsg('paeg', '<b>已取消物料模式</b>：恢复普通对话。');
-        return;
-      }
-      // 首次点击：填前缀 + 光标定位到末尾（不发送！用户补主题后手动回车）
-      const existing = cur.trim();
-      questionInput.value = existing ? kw + existing : kw;
-      questionInput.focus();
-      // 光标定位到末尾（前缀后）
-      const pos = questionInput.value.length;
-      questionInput.setSelectionRange(pos, pos);
-      e.target.classList.add('active');  // 按钮高亮提示激活
-      addMsg('paeg', `<b>${kw.slice(0, 2)} 制作已启用</b>：请补充主题后回车（如"${kw}光合作用"）。删除前缀可取消。`);
-      // 聚焦输入框等待用户输入（不自动发送）
-      questionInput.focus();
-    }
-    return;
-  }
-  if (e.target && e.target.id === 'cmd-trigger-deepthink') {
-    const active = window._deepThinkActive && window._deepThinkActive();
-    setDeepThink(!active);
-  }
-  // v0.66 ⭐ B2: 思维导图按钮——激活后下一条消息走知识导图
-  if (e.target && e.target.id === 'cmd-trigger-kmap') {
-    const active = !!window._kmapNext;
-    window._kmapNext = !active;
-    const btn = document.getElementById('cmd-trigger-kmap');
-    if (btn) btn.style.borderColor = window._kmapNext ? 'var(--accent)' : '';
-    if (!window._kmapNext) {
-      addMsg('paeg', '<b>思维导图已启用</b>：下一条消息将生成知识导图。再点一次按钮可关闭。');
-    }
-  }
 });
 
 // 数学动画进度悬浮框（复用 resource 模式）
@@ -5647,7 +5722,7 @@ function addManimProgress(topic) {
   box.className = 'resource-progress';
   box.id = 'manim-progress';
   box.innerHTML =
-    '<b>数学动画生成中</b>：' + (topic || '').slice(0, 20) + '…' +
+    '<b>数学动画生成中</b>：' + escapeHtml((topic || '').slice(0, 20)) + '…' +
     '<div class="manim-stages" style="margin-top:6px;font-size:12px;color:#555">' +
     '  <span id="manim-stage-script" data-stage="script" style="display:inline-block;margin-right:12px">① 脚本 <span class="st">⏳</span></span>' +
     '  <span id="manim-stage-code" data-stage="code" style="display:inline-block;margin-right:12px">② 代码 <span class="st">⏳</span></span>' +
@@ -5707,7 +5782,7 @@ async function fetchManimVideo(topic) {
         topic: cleanTopic,
         subject: subjectSelect ? subjectSelect.value : 'math',
         learner_id: STATE.learnerId,
-        grade: gradeSelect ? gradeSelect.value : 'high_school',
+        grade: document.getElementById('grade-select').value || 'high_school',
         user_requirements: details || undefined,
         intuition: details || undefined,
       }),
@@ -5799,7 +5874,7 @@ async function fetchResources() {
   const subfieldEl = document.getElementById('subfield-select');
 
   // 用户问句（也作为新消息气泡，让对话流连贯）
-  addMsg('user', escapeHtml(question));
+  addMsg('user', question);
   const progress = addResourceProgress(question);
   // v0.44 ⭐ 发送后自动取消查资料指令标签
   setResourcesMode(false);
@@ -5848,7 +5923,8 @@ async function fetchResources() {
 })();
 
 // ─── 启动 ───
-checkHealth();
+window.PAEG_PREVIEW = true;
+document.addEventListener('DOMContentLoaded', checkHealth, {once:true});
 loadDailyQuote();        // v0.17：每日一句
 setInterval(checkHealth, 30000);  // 30s 健康检查
 
@@ -5886,7 +5962,7 @@ setInterval(checkHealth, 30000);  // 30s 健康检查
     e.preventDefault();
     dock.classList.remove('open');
     btn.classList.remove('active');
-    const q = document.getElementById('question') || document.querySelector('textarea, input[type="text"]');
+    const q = questionInput;
     if (q) {
       q.value = '帮我查一下：';
       q.focus();
@@ -5907,7 +5983,7 @@ setInterval(checkHealth, 30000);  // 30s 健康检查
     e.preventDefault();
     dock.classList.remove('open');
     btn.classList.remove('active');
-    const q = document.getElementById('question') || document.querySelector('textarea, input[type="text"]');
+    const q = questionInput;
     if (q) {
       q.value = '帮我做一份简历：目标岗位是';
       q.focus();
@@ -6011,7 +6087,7 @@ function renderVocabCard(obj) {
     ${(metaLeft || metaRight) ? `<footer class="vocab-card__footer">
       <span>${metaLeft}</span><span>${metaRight}</span></footer>` : ''}`;
   // 插入到最新一条 paeg 气泡之后（作为独立消息块）
-  const chatWinEl = document.getElementById('chatWin');
+  const chatWinEl = document.getElementById('chat-window');
   if (chatWinEl) chatWinEl.appendChild(card);
   else {
     const lastMsg = document.querySelector('.msg.paeg:last-child .msg-bubble');

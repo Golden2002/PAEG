@@ -54,6 +54,10 @@ def get_quick(path, timeout=TIMEOUT):
 
 
 def main():
+    # The short-read probe closes its connection before the worker necessarily
+    # releases the learner lock. Never run the complete lesson under that ID.
+    import uuid
+    run_id = "web_smoke_" + uuid.uuid4().hex
     t0 = time.time()
     print("=== PAEG 快速冒烟测试（v0.38，5 秒/请求）===")
 
@@ -65,7 +69,7 @@ def main():
     s, body = get_quick("/")
     html = body.decode("utf-8", errors="replace") if isinstance(body, bytes) else ""
     check("index 200", s == 200)
-    check("前端 v0.37 标记", "v0.37" in html or "MicroMessenger" in html)
+    check("前端画像与工作台入口", 'id="student-profile"' in html and 'id="enter-studio"' in html)
     check("前端无旧STT文案", "当前浏览器不支持语音输入，推荐使用 Chrome 或 Edge。" not in html)
 
     # 3. TTS 端点（只验 200 + ok 字段）
@@ -75,7 +79,7 @@ def main():
     # 4. 教学流式（v0.41.7 ⭐ 完整流验证——此前只读首 256B，诊断后的
     #    NameError（如 subtopic 未定义）导致 SSE 中途中断测不出）
     s, head = post_quick("/api/teach/stream",
-                         {"learner_id": "smoke", "concept": "什么是熵",
+                         {"learner_id": run_id + "_probe", "concept": "什么是熵",
                           "subject": "physics", "grade_level": "high_school"},
                          timeout=STREAM_TIMEOUT)
     raw = head.decode("utf-8", errors="replace") if isinstance(head, bytes) else ""
@@ -98,7 +102,7 @@ def main():
         except Exception as e:
             return -1, str(e).encode()
     _s, _body = post_full("/api/teach/stream",
-                          {"learner_id": "smoke", "concept": "什么是素数",
+                          {"learner_id": run_id, "concept": "什么是素数",
                            "subject": "math", "grade_level": "high_school",
                            "mode": "teach"})
     _txt = _body.decode("utf-8", errors="replace") if isinstance(_body, bytes) else ""
@@ -109,11 +113,11 @@ def main():
           f"pres={_has_pres} done={_has_done} 事件数={_txt.count('event:')}")
 
     # 5. 历史会话
-    s, _ = get_quick("/api/conversations/u3")
+    s, _ = get_quick("/api/conversations/" + run_id)
     check("conversations 200", s == 200)
 
     # 6. 元认知日志
-    s, body = get_quick("/api/meta-log/u106")
+    s, body = get_quick("/api/meta-log/" + run_id)
     check("meta-log 200", s == 200)
 
     # 7. 学科树
@@ -129,7 +133,7 @@ def main():
             _t.sleep(0.5 * (_retry + 1))
             s, head = post_quick("/api/affection",
                                  {"learner_id": "smoke", "text": "测试", "subject": "general"})
-    check("affection 可达", s == 200 or s == 500, f"got {s}")
+    check("affection 可达", s == 200, f"got {s}")
 
     # 9. 知识导图（teach_stream 触发，首事件；LLM 慢用 STREAM_TIMEOUT）
     s, head = post_quick("/api/teach/stream",
@@ -141,10 +145,9 @@ def main():
 
     # 10. SQLite 反射存储
     try:
-        sys.path.insert(0, r"D:\桌面\智能体架构与开发（含大模型）\14_教育者Agent项目\05_实现原型")
         from reflection_store import ReflectionStore
         rs = ReflectionStore()
-        cnt = rs.count()
+        cnt = rs.count(run_id)
         check("SQLite reflections", cnt > 0, f"{cnt} 条")
     except Exception as e:
         check("SQLite reflections", False, str(e))
