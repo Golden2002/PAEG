@@ -178,6 +178,10 @@ def run(case, extended, issue=None):
                     learner_id=room.uid, lesson=room.lesson, subject="general", subtopic="",
                     grade_level="high_school", mode="teach", interactive=False,
                     concept=question, attempt_token=attempt))
+                if issue:
+                    from check_evidence_dialogue import capture_rejection
+                    row["review"] = issues
+                    capture_rejection(raw, row)
                 answer, receipt = decode(raw)
                 row.update(answer=safe_answer(answer, room, attempt), characters=len(answer),
                            questions=len(re.findall("[?？]", answer)))

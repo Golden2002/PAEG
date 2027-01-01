@@ -87,3 +87,33 @@ class TurnDecisionUI(unittest.TestCase):
                 self.assertIn(message, text)
             else:
                 self.assertNotIn("不能据此判断", text)
+
+    def test_rejection_refreshes_only_confirmed_student_record(self):
+        p = self.page
+        p.wait_for_function("document.querySelector('#study-state').textContent.includes('未开启')")
+        self.room.study = {"enabled":True,"notes":[dict(id=9,subject="math",
+            note="学生提交（答复未送达，待核实）：仅管理界面可见",at=1600000000000)]}
+        def reply(route):
+            done = dict(status="failed", rejection="format", memory_source="student_only",
+                        memory_saved=True, error="已按你的设置保留本轮提交的学习资料。")
+            route.fulfill(content_type="text/event-stream",body=rr.frame("done",done))
+        p.route("**/api/teach/stream",reply)
+        self.room.fixture.send("补充条件是两个角相等。")
+        p.wait_for_function("document.querySelector('#study-state').textContent.includes('1 条')")
+        self.assertIn("保留本轮",p.inner_text("#chat-window"))
+        self.assertNotIn("仅管理界面可见",p.inner_text("body"))
+        self.assertEqual(p.locator(".study-sources").count(),0)
+
+    def test_provisional_judgment_uses_fixed_copy_only(self):
+        for code, expected in [("reproduction","仅凭复述"), ("transfer_candidate","条件的变化"),
+                               ("conflict","分别核对"), ("__proto__",None)]:
+            self.room.receipt = dict(educator=dict(judgment=code,evidence="PRIVATE_MARKER"),
+                                     teaching_decision=dict(signal="unknown",move="normal"))
+            self.room.fixture.send("请核对这一步。")
+            panel = self.page.locator(".study-sources").last
+            panel.locator("summary").click()
+            text = panel.inner_text()
+            self.assertNotIn("PRIVATE_MARKER", text)
+            self.assertNotIn(code, text)
+            if expected:
+                self.assertIn(expected,text)

@@ -114,7 +114,10 @@ def respond(model, prompt, question):
     if carbon:
         rules.append(gas_exchange.GUIDE)
     if re.search(r"上次|上节|上回|不变|沿用|刚才|改为|改成", question):
-        rules.append("延续原题时，先从后往前核对摘要中的补充、更正和原始题设。区分当前待求量和不变量，"
+        rules.append("若学生在问新问题之前询问上次的某个量，请先独立回答这项回忆请求。"
+                     "逐条阅读 study_notes，包括最早的记录。按对象名称和单位查找旧数值，不能只查最后一条。"
+                     "题中新增的量仍需核实，不能因新任务缺少信息而拒答旧题中已经给出的量。"
+                     "延续原题时，先从后往前核对摘要中的补充、更正和原始题设。区分当前待求量和不变量，"
                      "以明确的角色、条件及最新有效改写为准。先前的答案不再约束这次变式。不要复盘旧题或重提已排除的猜想。")
     if re.search(r"直接(?:给出|算出|求出|写出)", question) and not re.search(r"详细|推导|逐步|为什么|解释|证明|分步", question):
         if "算式" in question:
@@ -214,12 +217,20 @@ def respond(model, prompt, question):
     compact = ""
     if scope is not None and not ask and not stem and not sentences:
         if action_key == "release":
-            compact = ("用一句话核对学生本轮推理，控制在45字以内。直接写出支持或限制结论的一个关系。"
+            compact = ("用一句话核对学生本轮推理，尽量控制在70字以内。直接写出支持或限制结论的一个关系。说清算式的含义，不省略必要的谓语。"
                        "用普通文字和简单运算符，不用排版命令，不复述原题，不提醒已经解决的旧问题。")
+        elif prefs.get("interaction") == "tell" and scope.notes and intent in ("explain", "feedback"):
+            compact = ("直接回答当前的问题。重算时用新数据替换对应项，只保留不变条件。"
+                       "若学生只需要结果与算式，给出一行即可。")
+        elif intent == "language" and prefs.get("interaction") == "tell" and scope.notes:
+            compact = ("先在旧摘要里找出原句及其题中角色，只替换本次要求修改的成分。"
+                       "学生要求整句时直接给出一个完整外语句子。")
         elif move == "sketch" and "diagram" in focus:
             compact = ("说清角度相对哪一个方向量取，必要时指出投影需要的分量。"
                        "若已明确给出互相垂直的两个参考方向，指出角的换算关系。"
                        "若图示缺少必要量则说明缺什么。保留最后的数值计算。至多两句。")
+    if move == "hint":
+        system += "\n只留一个明确的思考任务。如果用问句引导，不要在前一句先给出这个问题的答案。"
     if compact:
         system += "\n" + compact
     format_retried = False
@@ -320,6 +331,8 @@ def respond(model, prompt, question):
             errors.append("公式必须闭合，检查后重写。")
         if re.search(r"(?:^|[一-龥，。；：])\[\d{1,3}\](?!\()", answer):
             errors.append("删除引文序号。")
+        if evidence_review.invented_procedure(question,answer):
+            errors.append("本轮没有展示具体算法。删除对学生实际做法的归因，只说明题设、已知结果和需要核对的条件。")
         violation = evidence_review.focus_issue(focus, answer)
         if violation:
             errors.append("重写本轮的无据断言。" + evidence_review.FOCUS[violation])

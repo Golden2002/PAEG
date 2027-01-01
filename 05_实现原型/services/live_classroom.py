@@ -13,7 +13,7 @@ from services.teaching_kernel import TeachingKernel, request_error
 from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 
-CLASSROOM_BUILD = "novis-20270102.1"
+CLASSROOM_BUILD = "novis-20270102.2"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -99,7 +99,13 @@ def study_note(model, question, lesson, subject, intent="explain"):
         text = " ".join(raw.split()).strip('"')
         from services.learner_memory import clean_summary
         from services.evidence_review import grounded_numbers
-        return clean_summary(text, subject) if grounded_numbers(text, question[:1600]) else ""
+        if not grounded_numbers(text, question[:1600]):
+            return ""
+        summary = clean_summary(text, subject)
+        if summary:
+            from services.learner_memory import preserve_quantities
+            return preserve_quantities(summary, question, subject, intent)
+        return ""
     except Exception:
         pass
     return ""
@@ -269,8 +275,14 @@ def _lesson(kernel, data):
     from services.formative import context_only
     requested = (learnable and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
                  and (data.get("_profile") or {}).get("remember"))
+    requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
+                          and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
     if requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
+        if not note and getattr(student,"_finding",None) and student._finding.checked:
+            from services.learner_memory import verified_attempt
+            note = kernel._optional("summary", lambda: verified_attempt(
+                question, subject, intent, student._finding), "")
         kernel.journal.note("proposed" if note else "empty")
         if note:
             label = {"revision":"本人订正", "reason":"本人推理", "transfer":"迁移尝试",

@@ -19,7 +19,7 @@ REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect",
 SIGNALS = {"unknown", "pause", "assent", "attempt", "reason", "revision", "transfer", "stuck"}
 
 
-BUILD = "novis-20270102.1"
+BUILD = "novis-20270102.2"
 JUDGMENTS = {"unobserved", "self_report", "attempt", "uncertain", "conflict",
              "reasoned", "transfer_candidate", "reproduction"}
 SKILLS = {"wait", "listen", "clarify", "invite", "model_step", "check_reason",
@@ -88,14 +88,39 @@ def _receipt(receipt, row, issues):
         issues.append("重登后未取用摘要")
 
 
-def _teach(room, question, attempt):
+def capture_rejection(raw, row):
+    # Read only fixed fields from the terminal frame even if decode() will
+    # reject the absent teacher text. Never emit drafts or private excerpts.
+    frames = raw.replace("\r\n", "\n").strip().split("\n\n")
+    done = [json.loads(frame.partition("\ndata: ")[2]) for frame in frames
+            if frame.startswith("event: done\ndata: ")]
+    if len(done) != 1 or done[0].get("status") != "failed":
+        return
+    receipt = done[0]
+    if receipt.get("build") == BUILD:
+        row["build"] = BUILD
+    reason = receipt.get("rejection")
+    row["rejection"] = reason if reason in ("evidence", "format") else None
+    row["memory_saved"] = receipt.get("memory_saved") is True
+    if receipt.get("memory_source") == "student_only":
+        row["memory_source"] = "student_only"
+    elif row["memory_saved"]:
+        row.setdefault("review", []).append("拦截后保存的摘要来源待核对")
+    if any(x.startswith(("event: presentation\n", "event: study_note\n")) for x in frames):
+        row.setdefault("review", []).append("拦截后出现正文或内部事件")
+
+
+def _teach(room, question, attempt, row=None):
     header = ("X-PAEG-Quota", "acceptance")
     room.http.addheaders.append(header)
     try:
-        return decode(room.call("POST", "teach/stream", dict(
+        raw = room.call("POST", "teach/stream", dict(
             learner_id=room.uid, lesson=room.lesson, subject="general", subtopic="",
             grade_level="high_school", mode="teach", interactive=False,
-            concept=question, attempt_token=attempt)))
+            concept=question, attempt_token=attempt))
+        if row is not None:
+            capture_rejection(raw, row)
+        return decode(raw)
     finally:
         room.http.addheaders.remove(header)
 
@@ -132,7 +157,7 @@ def run_dialogue(subject, issue, *, cases=CASES):
                 previous = state["notes"]
             start = time.monotonic()
             try:
-                answer, receipt = _teach(room, question, attempt)
+                answer, receipt = _teach(room, question, attempt, row)
                 row["answer"] = safe_answer(answer, room, attempt)
                 row["characters"] = len(answer)
                 row["questions"] = len(re.findall("[?？]", answer))

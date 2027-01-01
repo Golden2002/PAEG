@@ -325,3 +325,48 @@ def submission_evidence(model, question, subject, intent):
     if chosen:
         return {"source":"student_only", "subject":subject, "excerpts":chosen}
     return None
+
+
+def verified_attempt(question, subject, intent, finding):
+    """When an abstractive note failed, use only checked first-party attempts.
+
+    Never salvage an unverified paraphrase. Reuse consent/privacy gates and
+    select entire clauses deterministically, without another provider call.
+    """
+    if (not finding.checked or finding.evidence != "quoted"
+            or finding.signal not in ("reason", "transfer", "revision", "attempt")
+            or finding.judgment in ("reproduction", "unobserved", "self_report")
+            or subject not in ("math","physics","biology","chemistry")
+            or not re.search(r"[0-9]", question)):
+        return ""
+    proposal = submission_evidence(None, question, subject, intent)
+    if not proposal:
+        return ""
+    text = "。".join(proposal["excerpts"])
+    if not re.search(r"[0-9]", text):
+        return ""
+    return clean_summary(text, subject)
+
+
+def preserve_quantities(summary, question, subject, intent):
+    """Prefer a complete student clause if a valid summary drops a condition.
+
+    No number is copied alone. Exclude commands and interrogative clauses.
+    If replacement would lose another known value or omit a negation, abstain.
+    """
+    if subject not in ("math","physics","biology","chemistry"):
+        return summary
+    def numbers(value):
+        return set(re.findall(r"[0-9]+(?:[.][0-9]+)?%?", value.replace("％","%")))
+    before = numbers(summary)
+    if numbers(question) <= before:
+        return summary
+    proposal = submission_evidence(None, question, subject, intent)
+    if not proposal:
+        return summary
+    text = "。".join(proposal["excerpts"])
+    if (not before < numbers(text) or not numbers(question) <= numbers(text)
+            or re.search(r"其实不|纠正|说错|改为|应为|更正|写错|并非|并不|漏看", question)
+            and not re.search(r"其实不|纠正|说错|改为|应为|更正|写错|并非|并不|漏看", text)):
+        return summary
+    return clean_summary("本人提交（待核实）· " + text, subject) or summary

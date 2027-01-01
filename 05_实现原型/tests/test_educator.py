@@ -106,3 +106,68 @@ def test_preserve_learner_language_and_formulae():
     for value in ("原句：先看。再算。", "“先看。再算。”是两句指令。", "$先看。再算。$", "Oui."):
         assert not prose_issue(value,"请分析。")
     assert not prose_issue("先看。再算。", "逐字复述。")
+
+
+@pytest.mark.parametrize("text", ["我以为它会朝相反方向。", "我用新价格除原来的价格，这样做行吗？"])
+def test_mixed_question_and_attempt_even_if_planner_sees_only_question(text):
+    d,f,r,_,calls = inspect(text, intent="explain")
+    assert len(calls) == 1 and d.signal == f.signal == "attempt"
+    assert r["judgment"] == "uncertain" and r["evidence"] == "observed"
+
+
+def test_one_symbol_conclusion_with_explicit_reason():
+    text = "因为两个量互为相反数，所以和等于0。"
+    s = dict(kind="reason",evidence="0",basis="两个量互为相反数",related=True,check="consistent")
+    d,f,*_ = inspect(text,s,[dict(role="assistant",content="说说依据。",move="bridge")])
+    assert f.judgment=="reasoned" and d.reflection=="reduce_support"
+    assert inspect(text,dict(s,basis="0"))[1].judgment == "attempt"
+    assert inspect(text,dict(s,basis="不在原文",check="conflict"))[1].judgment == "conflict"
+
+
+def test_learner_chooses_representation_or_completes_the_sentence():
+    from services.dialogue_strategy import select
+    from types import SimpleNamespace
+    p = SimpleNamespace(self_description="我想自己补完整句子。")
+    assert select(p,"french","language","我的句子有问题吗？",{}) == "one_change"
+    assert select(p,"french","language","直接给我完整句子。",{}) == ""
+    q = "J’ai habité à Nantes depuis… 先别替我写完整句子。"
+    assert select(p,"french","language",q,{}) == "one_change"
+    from services.dialogue_strategy import check_move
+    assert check_move("one_change", "J’ai habité à Nantes pendant trois mois.",q)
+    assert select(p,"physics","explain","能让我先画出来吗？",{}) == "sketch"
+    assert select(p,"physics","explain","我不想画，直接回答。",{}) == ""
+
+
+def test_no_invented_method_from_result_alone():
+    from services.evidence_review import invented_procedure
+    q="我写了12平方米。"
+    assert invented_procedure(q,"你算的12平方米，是把两个边长直接相乘。")
+    assert not invented_procedure(q,"如果你用了长乘宽，就要先确认这是否是长方形。")
+    assert not invented_procedure(q,"这个结果与直接相乘相符。")
+    assert not invented_procedure("我把这个长方形的长与宽相乘。","你把长与宽相乘是正确的。")
+
+
+def test_no_numeric_paraphrase_survives_fallback_and_privacy_still_applies():
+    from services.learner_memory import verified_attempt
+    text = "一秒内车厢向东走6米，乘客相对车厢向西走2米，所以乘客相对地面向东走了4米。"
+    f=u.Finding("reason","reasoned","quoted",True)
+    def extract(q, finding=f):
+        return verified_attempt(q, "physics", "feedback", finding)
+    assert extract(text) == text[:-1]
+    assert not extract(text,u.Finding())
+    assert not extract(text+"不要保存。")
+    assert not extract("我的学号为123456。"+text)
+
+
+def test_clauses_preserve_quantities_without_adding_standalone_numbers():
+    from services.learner_memory import preserve_quantities
+    text="调查了18个样方，有9个样方发现了杂草。能推算共有多少株吗？"
+    short="已知9个样方出现杂草"
+    def keep(q, prior=short):
+        return preserve_quantities(prior,q,"biology","explain")
+    saved = keep(text)
+    assert "18个样方" in saved and "9个样方" in saved and "多少株" not in saved
+    assert "待核实" in saved
+    assert keep(text+"不要保存。") == short
+    assert keep("我有9块地。请用100字解释。") == short
+    assert keep("9个样方加上18个样方吗？") == short

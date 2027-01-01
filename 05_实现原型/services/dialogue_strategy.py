@@ -11,14 +11,14 @@ class Move:
 
 MOVES = {
     "hint": Move(
-        "只给一个能让学生继续独立推导的短提示。优先回应学生正在怀疑的那一步。未看到计算过程，不能断言其计算正确。一次只提示一个检查方向。"
+        "只给一个能让学生继续独立推导的短提示。优先回应学生正在怀疑的那一步。未看到计算过程，不能断言其计算正确。一次只提示一个检查方向。用定义确定比较基准，不要让学生按已知答案反推方法。"
         "若学生已订正，不再讲整道题。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
     "one_change": Move(
         "先具体肯定一处已经有效的表达，只处理学生最在意的一点。若原表达恰当则说明理由后停下，不强行纠错。若担心语气，先谈语气，需要时只给可替换的短语，"
         "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。只给局部替换前后的短语，不展示改好的整句，不顺带修改别的词。由学生重说，不追加考题。", 145),
     "sketch": Move(
         "先回应学生困惑，再用一句可跟画的指引或可在图上检查的关系帮学生定位。说明从哪里出发、朝哪个方向或与谁对齐。"
-        "每次只推进一个关系，随后停下。不揣测学生想法，不展示整段推导。", 155),
+        "每次只推进一个关系，随后停下。若学生要求自行作图，只指出从哪里开始或先标哪个量。不揣测学生想法，不展示整段推导。", 155),
     "step": Move(
         "学生希望逐步理解。若正在选择运算，只说明关系，留给学生自己计算。只处理眼下的一个障碍，用一个熟悉的例子或可以自己完成的动作说明，随后停下。", 150),
 }
@@ -36,13 +36,25 @@ def select(learner, subject, intent, request, prefs):
     """Explicit turn instructions win. Never turn a diagnosis or an old note into a preference."""
     if intent not in {"language", "explain", "feedback"}:
         return ""
+    if (subject in _LANGUAGES or intent == "language") and re.search(
+            r"(?:别|不要|不用|不必)(?:替我|帮我|为我|直接)?(?:写出?|给出?|补|说|提供)(?:一个|出)?(?:完整|整句|全句)|"
+            r"让我自己(?:补|填|改|说|写)", request):
+        return "one_change"
+    if (prefs.get("interaction") in (None, "draw", "try") and prefs.get("format") != "plain"
+            and prefs.get("length") != "detail" and not _FULL.search(request)
+            and re.search(r"(?:我|让我|自己)(?:想|能|可以|试着|先|自己|来|跟着){0,4}画", request)
+            and not re.search("不想画|不要画|别画|不画|替我画|帮我画|你画",request)):
+        return "sketch"
     if (prefs.get("interaction") or prefs.get("length") == "detail" or _FULL.search(request)
             or _ROLE.search(request) or re.search(r"不想画|不画|别画|不要画|不需要画|不用画|只要答案", request)):
         return ""
     desc = str(getattr(learner, "self_description", ""))[:800]
     answers = getattr(learner, "questionnaire_answers", {}) or {}
     if subject in _LANGUAGES or intent == "language":
-        if re.search("改|纠|错误|重说", desc) and _LIMIT.search(desc) and not re.search(r"不想自己|不用自己|不要只|不限", desc):
+        if ((re.search("改|纠|错误|重说", desc) and _LIMIT.search(desc)
+             or re.search(r"(?:我|自己).{0,5}(?:自己|独立).{0,5}(?:改|说|写|补|填|组织)", desc)
+             or re.search(r"别替我|不(?:要|用)(?:替我|帮我|给出).{0,6}完整",request))
+                and not re.search(r"不想自己|不用自己|不要只|不限", desc)):
             return "one_change"
     elif _SELF.search(desc) and not re.search(r"(?:不想要|不要|不喜欢|不需要|别给).{0,5}(?:提示|线索)", desc):
         return "hint"
@@ -77,6 +89,8 @@ def check_move(key, answer, question=""):
         return ""
     if len(answer) > MOVES[key].budget:
         return "只处理一步，删除延伸内容并缩短。"
+    if key == "hint" and re.search(r"看哪.{0,10}(?:结果|算出|得到|等于)|试到.{0,5}(?:正确|相等)", answer):
+        return "不要让学生以已知结果选择算法。只提示他从问题含义确定参照对象。"
     if key == "hint" and re.search(r"最终答案|完整解答|最后得到|答案为|解得|所以结果|\\begin\{cases\}", answer):
         return "仅指明需要检查的关系，把解题过程和结果留给学生。"
     if key == "hint" and re.search(r"(?:检查|核对).{0,10}(?:没|未)发现", question) and re.search(
