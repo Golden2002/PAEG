@@ -88,7 +88,7 @@ def run_teaching_stage(agent, paeg, args, prompt, state):
         state["session"] = session
         state["kernel"] = TeachingKernel(
             paeg, session, history=getattr(learner, "recent_history", []),
-            subtopic=args.get("subtopic") or "", free_form=state.get("workflow") == "teach_concept")
+            channel="workflow", subtopic=args.get("subtopic") or "", free_form=state.get("workflow") == "teach_concept")
     kernel = state["kernel"]
     if agent in ("diagnostor", "planner", "presenter"):
         return kernel.advance(agent, prompt=prompt)

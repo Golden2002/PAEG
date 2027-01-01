@@ -18,6 +18,7 @@ class Turn:
     preset: str | None = None
     pending: dict = field(default_factory=dict)
     status: str = "processing"
+    journal: object | None = None
 
 
 receipts = ContextVar("paeg_model_receipts", default=None)
@@ -35,8 +36,16 @@ def isolated(fn):
     def run(*args, **kwargs):
         parent = current.get()
         token = current.set(Turn(parent.deep, parent.preset) if parent else Turn())
+        turn = current.get()
         try:
-            return fn(*args, **kwargs)
+            value = fn(*args, **kwargs)
+            if turn.journal:
+                turn.journal.finish("completed")
+            return value
+        except BaseException:
+            if turn.journal:
+                turn.journal.finish("failed")
+            raise
         finally:
             current.reset(token)
     return run
@@ -171,6 +180,8 @@ def teaching_events(factory, data, learner, token):
             if source is not None:
                 source.close()
         finally:
+            if turn and turn.journal:
+                turn.journal.finish("waiting" if stage == "waiting_for_answer" and state == "completed" else state)
             finish_attempt(learner, token, state)
             if turn:
                 turn.status = state

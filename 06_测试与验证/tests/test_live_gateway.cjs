@@ -145,3 +145,21 @@ test('a single durable claim prevents double dispatch across transports and acco
   assert.equal((await call('alice',86403,'/api/teach','?bad')).status,400);
   assert.equal(generated,3);
 });
+test('SQLite enforces the claim boundary even when both readers saw no row',()=>{
+  const gateway=fs.readFileSync(path.join(root,'deploy/public_trial/gateway.js'),'utf8');
+  const sql=gateway.match(/stmt\('(INSERT INTO inference_usage\(bucket,[^']+)'/)[1];
+  const schema=fs.readFileSync(path.join(root,'deploy/public_trial/schema.sql'),'utf8');
+  execFileSync('python',['-B','-c',`
+import sqlite3,sys,json
+schema, sql=json.load(sys.stdin)
+db=sqlite3.connect(':memory:')
+db.executescript(schema)
+def claim(key,now):
+    return db.execute(sql,(key,now+86400,now)).fetchone()
+assert claim('a',20)==(1,)
+assert claim('a',21) is None
+assert claim('b',21)==(1,)
+assert claim('a',86419) is None
+assert claim('a',86420)==(1,)
+`],{input:JSON.stringify([schema,sql])});
+});

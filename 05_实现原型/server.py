@@ -549,6 +549,7 @@ def metrics():
         _slo = slo_summary()
     except Exception:
         _slo = {}
+    from services.stage_journal import summary as execution_summary
     # §3.82 B3 ⭐ OTel 导出（trace 全链路 + 失败分类）
     _otel = {}
     try:
@@ -567,8 +568,9 @@ def metrics():
         "metrics": _m,
         "events_count": _ev_count,
         "slo": _slo,
+        "teaching_execution": execution_summary(),
         "otel": _otel,
-        "note": "P95/错误率/token 成本分模式埋点深化为下轮（总需求与执行标准 D1）",
+        "note": "教学执行指标仅统计有记录的阶段和模型用量，未完成的执行单独列出。",
         "timestamp": datetime.now().isoformat(),
     })
 

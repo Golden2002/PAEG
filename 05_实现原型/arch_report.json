@@ -332,6 +332,8 @@
         "blueprints.teaching",
         "paeg",
         "server",
+        "services.live_classroom",
+        "services.stage_journal",
         "services.teaching_stream",
         "services.workflow_runtime",
         "workflows_hub"
@@ -340,6 +342,7 @@
         "blueprints.teaching",
         "paeg",
         "server",
+        "services.live_classroom",
         "services.teaching_stream",
         "services.workflow_runtime"
       ],
@@ -414,6 +417,8 @@
   ],
   "connectivity_rate": 1.0,
   "key_chains": {
+    "公网同步与流式 → 统一课堂 → TeachingKernel": true,
+    "真实阶段 → 脱敏记录 → 运行指标": true,
     "chat → run_agent_loop → tools": true,
     "teach → paeg.teach → TeachingKernel": true,
     "teach_stream → generate_events → TeachingKernel": true,
@@ -426,7 +431,7 @@
     "出题/方法/元问题路由 (meta_router)": true
   },
   "scan_errors": {},
-  "scanned_modules": 189,
+  "scanned_modules": 196,
   "scope": "从 server.py 可静态导入的本地模块。调用和蓝图注册按语法树识别，未执行分支或模型。",
-  "timestamp": "2027-01-01T08:07:24.184237+00:00"
+  "timestamp": "2027-01-01T09:58:06.940003+00:00"
 }

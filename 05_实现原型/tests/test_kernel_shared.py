@@ -455,3 +455,48 @@ def test_legacy_missing_subject_gets_general_but_blank_is_invalid():
     assert request_error(body) == "" and body["subject"] == "general"
     for subject in ("", "  ", None, 42):
         assert request_error({**body, "subject": subject})
+
+
+def test_three_real_adapters_replay_without_model_or_learner_content(rig, monkeypatch, tmp_path):
+    from services.stage_journal import replay, summary
+    db = tmp_path / "audit.db"
+    monkeypatch.setenv("PAEG_STAGE_DB", str(db))
+    request = _payload()
+    assert rig.client.post("/api/teach", json=request).status_code == 200
+    _stream(rig.client, _payload())
+    assert all(r.status == "success" for r in rig.hub.run("teach_minimal", _payload()))
+    called = list(rig.calls)
+    traces = replay()
+    assert len(traces) == 3
+    assert {events[0]["channel"] for events in traces.values()} == {"sync", "stream", "workflow"}
+    for run, events in traces.items():
+        assert len(run) == 32
+        assert [e["seq"] for e in events] == list(range(1, 8))
+        assert [e["stage"] for e in events] == [*STAGES, "end"]
+        assert events[-1]["status"] == "completed"
+    assert all(s["outcomes"] == {"completed": 1} for s in summary()["channels"].values())
+    assert rig.calls == called
+    for private in (request["concept"], request["learner_id"], "熵的定义", "prompt_trace"):
+        assert private.encode() not in db.read_bytes()
+
+
+def test_wait_cancel_error_and_retry_are_distinct_attempts(rig, monkeypatch, tmp_path):
+    from services.stage_journal import summary
+    monkeypatch.setenv("PAEG_STAGE_DB", str(tmp_path / "audit.db"))
+    _stream(rig.client, _payload(interactive=True, strict_checkpoint=True))
+    stream = rig.client.post("/api/teach/stream", json=_payload(), buffered=False)
+    for chunk in stream.response:
+        if b"event: presentation" in chunk:
+            break
+    stream.close()
+    with monkeypatch.context() as fault:
+        fault.setattr(rig.core.presenter, "run", lambda **kw: {})
+        assert dict(_stream(rig.client, _payload()))["done"]["status"] == "failed"
+        rows = rig.hub.run("teach_minimal", _payload())
+        assert rows[2].status == "failed" and rows[3].status == "blocked"
+    _stream(rig.client, _payload())
+    result = summary()["channels"]
+    assert result["stream"]["outcomes"] == {"completed": 1, "cancelled": 1, "waiting": 1, "failed": 1}
+    assert result["stream"]["failure_rate"] == .25
+    assert result["workflow"]["failed_stages"] == {"presenter": 1}
+    assert result["workflow"]["outcomes"] == {"failed": 1}

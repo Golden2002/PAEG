@@ -1090,7 +1090,7 @@ def _generate_turn(data, _rollout_id, services: TeachingServices, _generation):
         _topic = _state["original_concept"] if _is_continuation else _base_concept
         _fs_shared.concept = _topic if _waiting else concept
         kernel = TeachingKernel(paeg, _fs_shared, history=_chat, subtopic=subtopic,
-                                student_input=data["concept"], teaching_topic=_topic)
+                                student_input=data["concept"], teaching_topic=_topic, channel="stream")
         tone_info = kernel.tone
 
         # §3.79 ⭐ SRS 复习提醒注入（间隔重复教学闭环：到期卡温和提醒，不打断）

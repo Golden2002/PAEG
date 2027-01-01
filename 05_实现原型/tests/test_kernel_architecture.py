@@ -25,10 +25,11 @@ def test_imports_and_calls_are_separate_and_no_module_is_executed(tmp_path):
     assert not any(result["key_chains"].values())
 
 
-def test_migrated_blueprints_and_three_kernel_paths(monkeypatch, tmp_path):
+def test_migrated_blueprints_and_four_kernel_paths(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     data = report()
     paths = [v for k, v in data["key_chains"].items() if "TeachingKernel" in k]
-    assert len(paths) == 3 and all(paths)
+    assert len(paths) == 4 and all(paths)
+    assert data["key_chains"]["真实阶段 → 脱敏记录 → 运行指标"]
     assert all(row["connected"] for row in data["modules"] if row["module"].startswith("blueprints."))
     assert not Path("arch_report.json").exists()

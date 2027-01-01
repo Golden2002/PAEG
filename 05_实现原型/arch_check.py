@@ -148,7 +148,16 @@ def report(root=IMPL):
     graph = "services.workflow_runtime"
     chat_wired = used("server", chat)
     kernel_wired = calls(kernel, "lesson", "self.advance", "self.feedback")
+    live = "services.live_classroom"
     chains = {
+        "公网同步与流式 → 统一课堂 → TeachingKernel": calls(sync, "teach", f"{live}.respond")
+            and calls("server", "teach_stream", f"{live}.respond")
+            and calls(live, "events", f"{kernel}.TeachingKernel", "_lesson")
+            and calls(live, "_lesson", "kernel.lesson") and kernel_wired,
+        "真实阶段 → 脱敏记录 → 运行指标": calls(kernel, "__init__", "services.stage_journal.Journal")
+            and calls(kernel, "advance", "self._record")
+            and calls(kernel, "_record", "self.journal.record")
+            and calls("server", "metrics", "services.stage_journal.summary"),
         "chat → run_agent_loop → tools": chat_wired and used(chat, "tool_registry")
             and calls("tool_registry", "run_agent_loop", "execute_tool")
             and any(target == "tool_registry.run_agent_loop" for _, target in scanned[chat].calls),

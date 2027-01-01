@@ -157,7 +157,11 @@ class WorkflowsHub:
             key = workflow_schema(wf_id)["required"][0]
             if not isinstance(params.get(key), str) or not params[key].strip():
                 raise ValueError(f"缺少参数 {key}")
-        return execute(wf.steps, lambda step, values: self._run_step(step, params, values))
+        outcomes = execute(wf.steps, lambda step, values: self._run_step(step, params, values))
+        kernel = params["_session_state"].get("kernel")
+        if kernel and any(row.status != "success" for row in outcomes):
+            kernel.journal.finish("failed")
+        return outcomes
 
     def invoke(self, wf_id: str, args: dict = None) -> str:
         try:
