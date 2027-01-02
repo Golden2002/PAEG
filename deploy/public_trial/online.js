@@ -26,7 +26,7 @@
         init = {...init, body:JSON.stringify({identifier:name,nickname:data.nickname,verifier})};
       }
       if ((path.startsWith('/api/teach') || path==='/api/affection') && typeof init.body==='string') {
-        init={...init,body:JSON.stringify({...JSON.parse(init.body),lesson})};
+        init={...init,body:JSON.stringify({...JSON.parse(init.body),lesson:window.LessonShelf?.lesson || lesson})};
       }
       return net(input,{...init,credentials:'same-origin',cache:'no-store',redirect:'error'});
     }
@@ -316,6 +316,7 @@
   };
   addEventListener('DOMContentLoaded',()=>{
     id('new-lesson').onclick=()=>{
+      if (window.LessonShelf) return window.LessonShelf.create();
       if (window._genAbort) {alert('请等待本轮回答完成，或先停止生成。');return;}
       if ((id('question-input').value.trim() || id('chat-window').querySelector('.msg')) && !confirm('开始新会话后，将清空当前页面的对话。只会保留已保存的画像和你同意保存的学习摘要。')) return;
       lesson=crypto.randomUUID();

@@ -157,6 +157,10 @@ class ComposerHistory(unittest.TestCase):
         p.click("#rr-mode-teach")
         p.press(self.box, "ArrowUp")
         self.assertEqual(p.input_value(self.box), "此前的问题")
+        p.reload()
+        p.wait_for_selector(".shelf-go")
+        self.assertEqual(1, p.locator(".msg.user").count())
+        self.assertNotIn("不应归入课堂问题的倾诉", p.inner_text("body"))
 
     def test_touch_controls_and_session_boundaries(self):
         p = self.load()

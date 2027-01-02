@@ -20,6 +20,11 @@ test('classroom build ships no preset interception', () => {
   assert(Object.keys(refs).every(key=>/^K[0-9a-f]{20}$/.test(key)));
   assert(Object.values(refs).some(entry=>entry.startsWith('串联电路的电流')));
   assert.match(page, /src="\/online\.js"/);
+  const live=fs.readFileSync(path.join(out,'online.js'),'utf8');
+  const exclusion=vm.runInNewContext(live.slice(live.lastIndexOf('window.PAEG_NO_STORAGE = ')),{window:{}});
+  for (const text of ['请不要保存这条提问','请勿记住我的名字','不要保存','我想学习假设检验']) {
+    assert.equal(exclusion.test(text),vm.runInContext('noStorage',ctx).test(text));
+  }
   for (const f of ['trial.js', 'courses.json']) {
     assert(!page.includes(f)); assert(!fs.existsSync(path.join(out,f)));
   }

@@ -80,7 +80,7 @@ class ComposerImageTests(unittest.TestCase):
             return route.fulfill(path=ROOT / "deploy/public_trial/online.js")
         if path == "/api/health":
             return route.fulfill(json=dict(status="ok", accounts=True, live=True, connected=True,
-                                           learner_session="u" + "3" * 32, nickname="合成学生"))
+                                           shelf_scope="image-login", learner_session="u" + "3" * 32, nickname="合成学生"))
         if path == "/api/image-capabilities":
             self.services.append(path)
             return route.fulfill(json=self.capabilities)
@@ -137,6 +137,7 @@ class ComposerImageTests(unittest.TestCase):
         self.page.wait_for_function("window.__e2eDone===1")
         self.assertEqual(len(self.turns), 1)
         self.assertTrue(self.turns[0]["image"].startswith("data:image/jpeg;base64,"))
+        self.assertEqual(self.page.locator("#shelf-items li").count(), 0)
         self.assertEqual(self.turns[0]["concept"], "我想自己解题。")
         self.assertFalse(self.services)
         self.assertIsNone(self.page.locator("#image-thumb").get_attribute("src"))

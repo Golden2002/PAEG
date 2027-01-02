@@ -95,7 +95,8 @@ async function account(req, env) {
       if (signup && /UNIQUE constraint failed: accounts\.identifier_tag/.test(String(e))) return fail('该化名已注册，请登录或换一个。',409);
       throw e;
     }
-    return response({ok:true,user_id:current.uid,nickname:current.nickname},200,token);
+    const shelf = typeof liveRequest==='function' ? {shelf_scope:await tag('browser-history',tokenTag)} : {};
+    return response({ok:true,user_id:current.uid,nickname:current.nickname,...shelf},200,token);
   }
   const user = session && await stmt('SELECT a.uid,a.nickname,a.grade,a.description,a.answers FROM accounts a '+
     'JOIN sessions s ON s.uid=a.uid WHERE s.tag=? AND s.expires>?',session,now).first();

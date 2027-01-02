@@ -280,7 +280,7 @@ const ReadingRoom = (() => {
               el('span', String(text).trim().slice(0,120)));
     item.append(go);
     questions.append(item);
-    index.hidden = false;
+    index.hidden = Boolean(window.LessonShelf) && questions.childElementCount < 2;
     questions.scrollTop = questions.scrollHeight;
   }
   const mobile = matchMedia('(max-width: 850px)');
@@ -391,12 +391,13 @@ const ReadingRoom = (() => {
     const id = h.learner_session;
     const account = h.accounts !== true ? 'offline'
       : typeof id === 'string' && id.startsWith('u') ? 'member' : 'guest';
-    if (root.dataset.account === account && (account !== 'member' || id === STATE.learnerId)) return;
+    if (root.dataset.account === account && (account !== 'member' || (id === STATE.learnerId && window.LessonShelf?.matches(h.shelf_scope)!==false))) return;
     const member = account === 'member';
     if (root.dataset.account !== 'pending') resetChat(true);
     clearProfile();
     root.dataset.account = account;
     if (id) STATE.learnerId = id;
+    window.LessonShelf?.session(member ? h.shelf_scope || crypto.randomUUID() : '', account, !!h.shelf_scope);
     STATE.nickname = member ? h.nickname || '学习者' : '访客';
     byId('learner-name').textContent = STATE.nickname;
     byId('user-btn').textContent = member ? '退出' : '登录/注册';
@@ -430,7 +431,7 @@ const ReadingRoom = (() => {
     menu.scrollTop = 0;
     sidebar.scrollTop = 0;
     // 长表单高于手机视口。对齐尾部会把标题滚到固定的关闭按钮下方。
-    if (!mobile.matches) card.scrollIntoView({block:'start'});
+    card.scrollIntoView({block:'start'});
   };
   byId('delete-account').onclick = () => {
     if (root.dataset.account !== 'member') return;

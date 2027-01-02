@@ -1,4 +1,4 @@
-/* 当前课堂的编辑历史。仅使用页面内存，不读取会话记录或学习摘要。 */
+/* 编辑历史只使用内存。恢复课堂时由已选会话的学生原话重新构造。 */
 window.ComposerHistory = (() => {
   'use strict';
   const input = document.getElementById('question-input');
@@ -149,6 +149,11 @@ window.ComposerHistory = (() => {
   window.addEventListener('pagehide', reset);
   update();
   return {
+    restore(questions) {
+      entries.length=0;
+      for (const q of questions.slice(-limit)) if (q && q!==entries[0]) entries.unshift(q);
+      position=-1;draft=pending=null;update();
+    },
     composing: () => composing,
     busy() {
       message('上一条回复尚未完成。你可以继续编辑，完成后再发送。', 'busy');

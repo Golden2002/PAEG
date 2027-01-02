@@ -1,0 +1,48 @@
+#lesson-shelf {order:-2;flex:none;min-width:0;padding:22px 0 12px}
+.shelf-heading,.shelf-actions,#shelf-items li {display:flex;align-items:center;gap:6px}
+#lesson-shelf .shelf-heading h3,#shelf-editor h2 {margin:0 auto 0 0}
+#lesson-shelf h3 {font:700 16px/1.55 var(--font-display);letter-spacing:.05em}
+#lesson-shelf button,.shelf-interrupted button,#shelf-save {
+  color:var(--ink);display:flex;align-items:center;justify-content:center;
+  border:0;cursor:pointer;background:none;min-height:36px;min-width:34px;
+  border-radius:8px;font:inherit;padding:3px;line-height:1.55
+}
+#lesson-shelf button:hover,#shelf-items li:has([aria-current]) {background:var(--surface)}
+#lesson-shelf button:focus-visible,.shelf-interrupted button:focus-visible {
+  outline:2px solid var(--ink);outline-offset:-2px
+}
+#shelf-notice,#shelf-items small {font-size:12px;color:var(--text-dim);line-height:1.6}
+#shelf-notice {margin:3px 0 11px}
+#shelf-find,#shelf-name {display:block;border:0;background:var(--surface);color:var(--text);padding:9px;
+  font-size:16px;border-radius:9px;box-sizing:border-box;width:100%;margin:8px 0}
+#shelf-name {background:var(--surface-2)}
+#shelf-items {margin:0 -6px;list-style:none;padding:0;overflow:auto;max-height:min(33dvh,350px);scrollbar-width:thin}
+#shelf-items li {padding:1px 4px 1px 10px;border-radius:10px;min-width:0;font-size:14px}
+#shelf-items li+li {margin-top:3px}
+#shelf-items .shelf-go {align-items:start;flex-direction:column;gap:4px;text-align:left;min-width:0;
+  padding:8px 0;flex:1;color:var(--text)}
+#shelf-items .shelf-go[aria-current] {color:var(--ink);font-weight:600}
+#shelf-items small {font-weight:400}
+#shelf-items .shelf-go span {max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#shelf-items .shelf-go span:first-child {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;
+  white-space:normal;overflow-wrap:anywhere;text-align:left}
+#shelf-items .shelf-go .shelf-excerpt {font-size:13px;color:var(--text-dim);font-weight:400}
+#shelf-items .shelf-more {font-size:18px;align-self:stretch;line-height:1}
+#shelf-items .shelf-more:hover {background:var(--ink-wash)}
+#shelf-editor {border-radius:18px}
+#shelf-editor label {display:block;margin:16px 0;font-size:15px}
+#shelf-editor .shelf-actions {margin-top:16px;justify-content:space-between}
+#shelf-editor #shelf-save {padding:8px 20px;background:var(--blue);color:white}
+#shelf-delete {color:var(--danger)}
+.shelf-interrupted {display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 14px;padding-inline:10px;
+  color:var(--text-dim);font-size:14px;line-height:1.7}
+.shelf-interrupted button {color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+#lesson-shelf:not([hidden])~#rr-index {order:-1;border:0;padding:12px 0}
+#lesson-shelf:not([hidden])~#rr-index ol {max-height:145px}
+#lesson-shelf:not([hidden])~#student-profile {order:0}
+#rr-side:has(#lesson-shelf:not([hidden])) #student-profile {scroll-margin-top:0}
+#rr-side:has(#lesson-shelf:not([hidden])) .sidebar {padding-bottom:44px}
+@media(max-width:850px) {
+  #lesson-shelf {padding-top:8px}
+  #lesson-shelf .shelf-heading button,#lesson-shelf .shelf-more {min-width:40px;min-height:42px}
+}

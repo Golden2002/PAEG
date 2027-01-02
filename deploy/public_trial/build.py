@@ -35,7 +35,7 @@ def build(target, accounts=False, live=False):
         shutil.copytree(UI / folder, target / folder)
     for name in ["type/noto-sc-heading.woff2", "type/cormorant-signature.woff2", "type/OFL.txt",
                  "vendor/marked.min.js", "reading-room.js", "reading-room.css",
-                 "composer-history.js", "composer-history.css", "composer-image.js", "composer-image.css"]:
+                 "lesson-shelf.js", "lesson-shelf.css", "composer-history.js", "composer-history.css", "composer-image.js", "composer-image.css"]:
         (target / "assets" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(UI / "assets" / name, target / "assets" / name)
     shutil.copytree(APP / "studio_web", target / "studio")
@@ -47,7 +47,9 @@ def build(target, accounts=False, live=False):
         references = {_record("K", locator, "", locator, excerpt)["id"]: excerpt
                       for _, _, locator, excerpt in _public_index()}
         (target / "references.json").write_text(json.dumps(references, ensure_ascii=False), encoding="utf8")
-        shutil.copyfile(here / "online.js", target / "online.js")
+        online = (here / "online.js").read_text(encoding="utf8")
+        online += "\nwindow.PAEG_NO_STORAGE = new RegExp(" + json.dumps(_NO_STORAGE.pattern) + ", 'iu');"
+        (target / "online.js").write_text(online, encoding="utf8")
     else:
         records = [dict(row, approved=False) for row in CATALOG.values()]
         (target / "courses.json").write_text(json.dumps(records, ensure_ascii=False), encoding="utf8")

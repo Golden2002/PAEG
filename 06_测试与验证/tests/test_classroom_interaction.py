@@ -29,6 +29,7 @@ class ClassroomInteraction(unittest.TestCase):
                 return route.fulfill(path=rr.ROOT / "deploy/public_trial/online.js")
             if uri == "/api/health":
                 return route.fulfill(json=dict(live=True, accounts=True, connected=True,
+                    shelf_scope="test-login" if fixture.member else None,
                     learner_session=fixture.uid if fixture.member else "web_guest"))
             if uri == "/api/study":
                 return route.fulfill(json=getattr(self, "study", {"enabled": False, "notes": []}))

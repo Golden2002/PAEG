@@ -135,6 +135,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
     return response({status:status.connected?'ok':'degraded',...status,accounts:true,
+      ...(user ? {shelf_scope:await tag('browser-history',session)} : {}),
       live:true,acceptance_quota:1,version:'1.5.3',preview:false,learner_session:user?.uid || 'web_guest'});
   }
   if (basic.has(path) && method==='GET') {

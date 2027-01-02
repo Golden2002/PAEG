@@ -1523,6 +1523,8 @@ body {
 <script src="assets/reading-room.js" defer></script>
 <link rel="stylesheet" href="assets/composer-history.css">
 <script src="assets/composer-history.js" defer></script>
+<link rel="stylesheet" href="assets/lesson-shelf.css">
+<script src="assets/lesson-shelf.js" defer></script>
 <link rel="stylesheet" href="assets/composer-image.css">
 <script src="assets/composer-image.js" defer></script>
 </head>
@@ -1533,7 +1535,7 @@ body {
 
 <!-- 顶栏 -->
 <header class="topbar">
-  <button id="profile-menu" class="rr-icon" aria-label="展开学习侧栏" title="展开学习侧栏" aria-haspopup="dialog" aria-controls="rr-side" aria-expanded="false">
+  <button id="profile-menu" class="rr-icon" aria-label="展开学习侧栏，查看历史会话与个人画像" title="历史会话与个人画像" aria-haspopup="dialog" aria-controls="rr-side" aria-expanded="false">
     <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/></svg>
   </button>
   <div class="brand">
@@ -1749,8 +1751,21 @@ body {
 
   <!-- 左栏 -->
   <aside class="sidebar" aria-label="学习侧栏">
+    <nav id="lesson-shelf" hidden aria-label="历史会话">
+      <div class="shelf-heading"><h3>历史会话</h3>
+        <button id="shelf-search" type="button" aria-label="搜索对话" title="搜索对话" aria-expanded="false" aria-controls="shelf-find">
+          <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="6.8"/><path d="m15 15 6 6"/></svg>
+        </button>
+        <button id="shelf-settings" type="button" aria-label="管理历史会话" title="管理历史会话" aria-haspopup="dialog">
+          <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
+        </button>
+      </div>
+      <input type="search" id="shelf-find" aria-label="搜索标题和对话内容" placeholder="搜索标题和对话内容" hidden>
+      <p id="shelf-notice" role="status"></p>
+      <ol id="shelf-items"></ol>
+    </nav>
     <nav id="rr-index" aria-label="本次课堂的提问" hidden>
-      <h3>本次提问</h3><ol></ol>
+      <h3>本次会话中的提问</h3><ol></ol>
     </nav>
     <section class="rr-topics preview-only">
       <h3>体验课题</h3>
@@ -2058,6 +2073,22 @@ body {
     <button class="rr-btn" id="confirm-delete">确认永久删除</button>
   </div>
   <p id="delete-feedback" role="status"></p>
+</dialog>
+<dialog id="shelf-editor" class="rr-dialog rr-sheet" aria-labelledby="shelf-title">
+  <form id="shelf-form">
+    <div class="shelf-heading"><h2 id="shelf-title">管理历史会话</h2>
+      <button type="button" class="rr-text" data-dismiss>关闭</button>
+    </div>
+    <label id="shelf-name-wrap">会话标题<input id="shelf-name" maxlength="60" autocomplete="off"></label>
+    <div id="shelf-policy">
+      <p>只在当前浏览器中保存本次登录期间的课堂文字和闲聊。每次登录最多保留最近 40 个会话，每个会话最多保留最近 100 轮。退出登录时清除。每次打开课堂时，浏览器会清理超过七天没有更新的记录。共用设备上建议关闭保存。</p>
+      <p>倾诉、带图对话和未发送的草稿不保存。重新打开记录不会自动向模型发送内容。历史记录与跨会话学习摘要可以分别删除。</p>
+      <label><input type="checkbox" id="shelf-keep"> 在此浏览器保存课堂对话</label>
+    </div>
+    <div class="shelf-actions"><button class="rr-text" id="shelf-delete" type="button">删除会话</button>
+      <button id="shelf-save" type="submit">保存</button>
+    </div>
+  </form>
 </dialog>
 <dialog id="rr-side" class="rr-dialog" aria-label="学习侧栏">
   <button data-dismiss class="rr-text" type="button">
@@ -3199,6 +3230,7 @@ window._finalizeGeneration = () => {
 // ─── 教学主流程（v0.19：流式输出） ───
 async function teach(question, subject, subtopic, followUp = false, image = null) {
   const hasImage = Boolean(image);
+  const journal = window.LessonShelf?.begin(question, currentMode, hasImage);
   const pending = STATE.checkpoint;
   const context = pending || {
     learner_id: STATE.learnerId,
@@ -3267,6 +3299,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
 
     while (!receivedDone) {
       const { done, value } = await reader.read();
+      if (STATE.learnerId!==context.learner_id || controller!==window._genAbort) return;
       buffer += (done ? decoder.decode() + '\n\n' : decoder.decode(value, { stream: true }));
       buffer = buffer.replace(/\r\n/g, '\n');
       let idx;
@@ -3388,6 +3421,8 @@ async function teach(question, subject, subtopic, followUp = false, image = null
             }
             if (!social) ReadingRoom.enableTransfer(mainBubble, context, obj);
             if (window.PAEG_EDGE) window.PaegPractice?.finish(obj,mainBubble);
+            await journal?.complete(allText, obj, mainBubble, context);
+            if (controller!==window._genAbort || STATE.learnerId!==context.learner_id) return;
           }
           window.__e2eDone = (window.__e2eDone || 0) + 1;
           if (STATE.learnerId === context.learner_id) {
@@ -3426,7 +3461,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
       }
       if (done) break;
     }
-    if (!receivedDone) throw new Error('连接提前中断。请检查网络后重试。');
+    if (!receivedDone || (journal && !allText)) throw new Error('连接提前中断。请检查网络后重试。');
     reader.releaseLock();
 
     // 最终渲染（marked + 公式修复 + MathJax）
@@ -3444,8 +3479,13 @@ async function teach(question, subject, subtopic, followUp = false, image = null
     loadMetaLog();
   } catch (e) {
     removeThinking(thinking);
-    if (STATE.learnerId !== context.learner_id) return;
+    if (STATE.learnerId !== context.learner_id || controller!==window._genAbort) return;
     window.ComposerHistory?.failed(controller);
+    if (journal) {
+      mainBubble?.remove();
+      journal.fail(controller.signal.aborted ? '已停止生成。' : e.friendly || e.message || '暂时无法取得回复。');
+      return;
+    }
     // v0.27 ⭐ 打断（AbortError）→ 友好提示，不显示"出错了"
     if (e && (e.name === 'AbortError' || (e.message || '').includes('abort'))) {
       addMsg('paeg', '<small>已停止生成。你可以继续提问，我会接着聊。</small>');
@@ -4169,7 +4209,7 @@ function applyLogin(result) {
     const guest = window.PAEG_EDGE && document.documentElement.dataset.account === 'guest';
     const guestDraft = guest ? questionInput.value : '';
     const selected = guest ? subjectSelect.value : '';
-    ReadingRoom.setSession({accounts:true, learner_session:result.user_id, nickname:result.nickname});
+    ReadingRoom.setSession({accounts:true, learner_session:result.user_id, nickname:result.nickname, shelf_scope:result.shelf_scope});
     if (selected) {
       subjectSelect.value = selected;
       if (!subjectSelect.value) subjectSelect.value = selected === 'college_english' ? 'english' : '';
@@ -4694,7 +4734,11 @@ askBtn.addEventListener('click', () => {
   }
   if (!withImage && window._resourcesModeActive()) { fetchResources(); return; }
   const originalDraft = questionInput.value;
-  addMsg('user', q);
+  if (window.LessonShelf?.loading) {
+    window.LessonShelf.whenReady();
+    return;
+  }
+  if (withImage || !window.LessonShelf?.retry(q,currentMode)) addMsg('user', q);
   questionInput.value = '';
   questionInput.dispatchEvent(new Event('input'));
   if (withImage) {
