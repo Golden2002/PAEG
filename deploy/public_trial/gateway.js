@@ -47,6 +47,9 @@ function selectTopic(rows,selected,question) {
     if(named) selected=subjects[named[0]];
   }
   const words=topicWords(focus.slice(0,600));
+  // Same bounded, clause-local reference as services.topic_memory.
+  const ref=recall && focus.match(/[这那]([袋盒箱组堆排筐瓶罐杯包套批串束篮盘])([一-鿿]{1,4})(?=[，。！？、,?\s]|$)/u);
+  const object=ref && new RegExp(ref[1]+'[^，。！？、,?；;\\n]{0,12}'+ref[2],'u');
   const topics=new Map();
   for(const row of rows.slice(0,12)) {
     const {subject,key}=splitTopic(row);
@@ -57,7 +60,7 @@ function selectTopic(rows,selected,question) {
     if(!topics.has(bucket))topics.set(bucket,{key,subject,score:0,rows:[]});
     const item=topics.get(bucket);
     if(subject!==item.subject) continue;
-    const score=[...topicWords(row.note)].filter(t=>words.has(t)).length;
+    const score=object ? Number(object.test(row.note)) : [...topicWords(row.note)].filter(t=>words.has(t)).length;
     item.rows.push({row,score});
     item.score=Math.max(item.score,score);
   }

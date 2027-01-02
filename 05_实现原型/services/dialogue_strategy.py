@@ -127,3 +127,18 @@ def computed_for_student(question, answer):
         return set(re.findall(r"\d+(?:\.\d+)?", value))
     return bool(numbers(answer) - numbers(question)
                 or re.search(r"[=＝]|最终答案|计算结果|算得|结果为", answer))
+
+
+def coaching_edit(action, scaffold, question, answer):
+    """Only request editing of an approved draft. Never block on teaching style."""
+    if action == "probe" and re.search(r"收到|不能说明|不代表|是否掌握|还不能判断|你说.{0,5}懂", answer):
+        return "保留让学生自己说明依据的那个问题，省去对学生说过的话和理解程度的评论。"
+    if scaffold != "hint" or _FULL.search(question):
+        return ""
+    # A hint can name a relation, but a computed intermediate value can
+    # answer the very question we want the learner to think about.
+    if len(answer) > 115 or (re.search(r"\d", question) and computed_for_student(question, answer)):
+        return ("学生希望自己思考。只保留一个必要的提示或一个关键问题。"
+                "若问题要求学生自己找出某个量，请删去老师先行给出的数值及推算过程。"
+                "核对推理时保留判断所需的条件，不再附加练习。")
+    return ""

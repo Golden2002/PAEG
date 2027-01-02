@@ -40,6 +40,15 @@ def explicit_switch(text):
     return bool(_FRESH.search(text))
 
 
+def object_reference(focus):
+    """Recover a compressed noun phrase, e.g. 那袋球 from 袋中装有三枚红球.
+    Match only in one clause, with a bounded gap. Ties still require clarification.
+    """
+    match = re.search(r"[这那]([袋盒箱组堆排筐瓶罐杯包套批串束篮盘])([一-鿿]{1,4})(?=[，。！？、,?\s]|$)", focus)
+    if match:
+        return re.compile(match[1] + r"[^，。！？、,?；;\n]{0,12}" + match[2])
+
+
 def terms(text):
     result = set()
     for word in _WORD.findall(_GENERIC.sub(" ", text.lower())):
@@ -187,10 +196,12 @@ def route(question, selected, threads, *, recalled="", edge_mode="", note_subjec
                 return use(t)
         return new("recall", known)
     words = terms(focus[:600])
+    reference = object_reference(focus) if recall else None
     ranking = []
     for t in pool:
         text = "\n".join([t.anchor] + [v["content"] for v in t.messages if v["role"]=="user"])
-        ranking.append((len(words & terms(text)), t))
+        score = int(bool(reference.search(text))) if reference else len(words & terms(text))
+        ranking.append((score, t))
     score = max((value for value, _ in ranking), default=0)
     winners = [t for value,t in ranking if value == score and value]
     if recall:

@@ -214,3 +214,9 @@ def test_minimal_recovery_is_reverified_and_bounded(approved):
             respond(Model(), msg, "两个式子相等。")
     assert reviewed == ["两式相等。"] and len(requests) == 3
     assert requests[-1] == msg.user
+
+
+def test_require_antecedent_for_dependent_claims():
+    for q in ("我把它们放在一起。", "前者一定更大吗？", "Je les ai vues."):
+        assert "antecedent" in er.focus_for(q, [])
+    assert "antecedent" not in er.focus_for("Les enfants arrivent.", [])

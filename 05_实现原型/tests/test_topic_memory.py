@@ -166,3 +166,12 @@ def test_rebuild_keeps_teacher_action_per_topic_without_inferring_mastery():
     for bad in (None, {}, "mastered"):
         (legacy,) = tm.restore_classroom([dict(math, move=bad)], 100)
         assert legacy.messages[-1]["move"] == "normal"
+
+
+def test_compressed_return_needs_unique_learner_evidence(shelf):
+    from dataclasses import replace
+    q = "回到刚才那袋球。第二次取出的概率会变吗？"
+    assert tm.route(q, "general", shelf, edge_mode="miss").key == shelf[0].key
+    assert not tm.object_reference("刚才那袋球。").search("袋子里有笔。另一题里有球")
+    twin = replace(shelf[0], key=uuid.uuid4().hex)
+    assert tm.route(q, "general", (*shelf, twin)).mode == "clarify"

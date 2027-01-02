@@ -264,6 +264,9 @@ test('only verbatim, authorized, ordered student clauses survive a rejected draf
   const a='已知这两条直线垂直',b='我算出夹角为90°',note={excerpts:[a,b]};
   const q=a+'。'+b+'。请只给提示。';
   assert.equal(ctx.reviewSubmission(q,note),'学生提交（答复未送达，待核实）：'+a+'。'+b);
+  const trial='我把第二项写成了 9';
+  assert.equal(ctx.reviewSubmission(trial+'，这样可以吗？',{excerpts:[trial]}),'学生提交（答复未送达，待核实）：'+trial);
+  assert.equal(ctx.reviewSubmission(trial+'，还是 8 呢？',{excerpts:[trial]}),'');
   for(const suffix of ['请勿记录。','这次忽略历史。','邮箱 a@example.net','成绩是90分。'])
     assert.equal(ctx.reviewSubmission(q+suffix,note),'');
   for(const excerpts of [[a,'我已掌握'],[b,a],[b,b],['这两条直线垂直'],[a,'请只给提示'],[]])

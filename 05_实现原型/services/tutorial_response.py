@@ -275,6 +275,7 @@ def respond(model, prompt, question):
         compact = ("根据本轮问题重新组织简明的回答，核对题设和学生实际请求。"
                    "保留学生指定的格式和限定。不要复述此前的修改意见。")
     from services.discourse import Frame, needs_editor, EDIT
+    from services.dialogue_strategy import coaching_edit
     from llm_api import ModelError
     format_retried = False
     if verdict:
@@ -435,8 +436,9 @@ def respond(model, prompt, question):
             if approved:
                 if not answer or len(answer)>=len(approved[0]):
                     return deliver(*approved)
+            edit = coaching_edit(action_key, move, question, answer)
             if issue == "surplus" or (issue=="none" and not attempt and
-                    needs_editor(question,answer) and not visual and not days and not verdict):
+                    (edit or needs_editor(question,answer)) and not visual and not days and not verdict):
                 # A stylistic observation is an approval, never a factual failure.
                 # Give an initial answer at most one optional, independently
                 # verified revision. No post-validation edits or sentence cuts.
@@ -446,7 +448,7 @@ def respond(model, prompt, question):
                 approved = answer, control
                 # Separate the editing context from the planner, profile and
                 # private history. Re-run all checks before using the revision.
-                system = EDIT
+                system = EDIT + edit
                 user = json.dumps({"student_request":question,"draft":answer},ensure_ascii=False)
                 continue
             if issue != "none":

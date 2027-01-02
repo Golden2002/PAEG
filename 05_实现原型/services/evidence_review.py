@@ -172,6 +172,10 @@ def grounded_numbers(summary, question):
 # These are checks to perform, never premises. Only a named category from the
 # planner can select instructions. A category cannot establish an answer.
 FOCUS = {
+    "antecedent": "先从当前题面、同题学生原话和相关摘要中找出指代对象，核对所需属性。"
+                  "找到时点明指代对象，再回答当前问题。找不到时，不可凭常见情形补齐。"
+                  "例如法语复数代词本身不能确定所指名词的语法性别。性别未知且影响词形时，"
+                  "请列出相应条件下的两种写法或询问所指名词。不能默认阳性，也不把示例当成已知。",
     "supplement": "学生刚刚补读、发现或转述的题设属于新条件。核对学生利用新条件进行的推理即可，"
                   "不得假设学生试图从旧条件推导出新条件，不要再重复条件不足时的告诫。",
     "diagram": "看不到原图时，只采用学生明确说明的方向和标记。数值相符不证明学生实际用了哪种算法。"
@@ -190,6 +194,8 @@ def focus_for(text, proposed):
     keys = set()
     if isinstance(proposed, list):
         keys.update(k for k in proposed[:3] if isinstance(k, str) and k in FOCUS)
+    if re.search(r"它们|他俩|她们|前者|后者|指代|所指|上述两者|\bles\s+(?:ai|as|a|avons|avez|ont|avais|avait|avaient)\b", text, re.I):
+        keys.add("antecedent")
     if re.search(r"漏看|补充.{0,6}条件|题(?:目|干).{0,8}(?:还写|还说|还给|还有|另有)|原题还|我看清了", text):
         keys.add("supplement")
     if (re.search(r"图上|图中|示意图|原图|箭头|虚线", text)

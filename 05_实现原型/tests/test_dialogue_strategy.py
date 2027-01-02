@@ -147,3 +147,11 @@ def test_same_question_profile_memory_factorial(profile, remember):
     assert note not in prompt.system
     assert not desc or desc not in prompt.system
     assert "[0,3]" not in json.dumps(prompt.trace)
+
+
+def test_coaching_edit_keeps_the_thinking_with_the_learner():
+    from services.dialogue_strategy import coaching_edit
+    assert coaching_edit("probe", "", "懂了", "我收到了，但这还不能说明你会了。原因是什么？")
+    assert coaching_edit("normal", "hint", "12 个球，摸出一个。", "还剩 11 个。剩下几个？")
+    assert not coaching_edit("normal", "hint", "12 个球，请直接给出数值。", "还剩 11 个。")
+    assert not coaching_edit("normal", "step", "12 个球", "还剩 11 个。")

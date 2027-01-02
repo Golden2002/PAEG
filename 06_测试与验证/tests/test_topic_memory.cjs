@@ -124,3 +124,11 @@ test('image tools use distinct quotas and never receive learner metadata', async
     assert.doesNotMatch(JSON.stringify(db.prepare('SELECT * FROM inference_usage').all()),/image\/jpeg/);
   } finally { db.close(); }
 });
+
+test('compressed references are clause-local and require a unique topic',()=>{
+  const q='回到刚才那盒卡。我把第二个分母减了 1，分子还用 7，行吗？';
+  const cards={subject:'math:'+a,note:'盒里有 7 张蓝卡、5 张黄卡'};
+  assert.equal(ctx.selectTopic([rows[1],cards],'general',q).key,a);
+  assert.equal(ctx.selectTopic([cards,{...cards,subject:'math:'+b}],'general',q).mode,'ambiguous');
+  assert.equal(ctx.selectTopic([{...cards,note:'盒中有硬币。第二道题有卡片'}],'general',q).key,'');
+});

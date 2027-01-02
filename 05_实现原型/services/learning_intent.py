@@ -315,6 +315,8 @@ def resolve_subject(question, prior):
     from services.learner_memory import _IGNORE_HISTORY
     question = _IGNORE_HISTORY.sub("", question).strip(" ，。,:：")
     found = detect_subject(question[:150], llm=None).get("subject")
+    if "分母" in question and "分子" in question and not re.search(r"化学|生物|分子式|分子量", question):
+        return "math"
     # Require a pair of domain cues before overriding an unclassified turn.
     if not found or found in {"general", "learning"}:
         if re.search(r"抽取|抽出|随机抽|摸出|抽样|任取|摸球", question) and re.search(
