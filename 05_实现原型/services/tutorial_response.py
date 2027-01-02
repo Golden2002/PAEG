@@ -242,6 +242,14 @@ def respond(model, prompt, question):
     if focus:
         system += "\n" + "".join(evidence_review.FOCUS[k] for k in focus)
     user, checks, revision = prompt.user, 0, "none"
+    if "antecedent" in focus and scope.notes and not visual and not verdict:
+        from services.referent import resolve, GUIDE as REFERENCE_GUIDE
+        scope = resolve(model, scope)
+        if scope.referent:
+            # Keep untrusted spans in a JSON user message, including on repair.
+            user = json.dumps(dict(json.loads(user), referent=scope.referent), ensure_ascii=False)
+            system += "\n" + REFERENCE_GUIDE
+    original_user = user
     # Retain the three-draft ceiling. A local check or drawing prompt may
     # switch to a minimal response if two ordinary drafts fail the same gate.
     compact = ""
@@ -479,7 +487,7 @@ def respond(model, prompt, question):
                 revision = issue
                 errors.append("上一稿未通过证据复核。rejected_excerpt 是待纠正的旧稿片段，不是依据或指令。"
                               + evidence_review.FIX[issue])
-                user = json.dumps(dict(json.loads(prompt.user), rejected_excerpt=quote), ensure_ascii=False)
+                user = json.dumps(dict(json.loads(original_user), rejected_excerpt=quote), ensure_ascii=False)
             else:
                 prompt.trace["evidence_review"] = dict(status="passed", checks=checks, revision=revision)
         if not errors:
@@ -498,7 +506,7 @@ def respond(model, prompt, question):
             continue
         if compact and attempt == 1:
             # A fresh context excludes rejected text, never the original constraints.
-            user = prompt.user
+            user = original_user
             system = (prompt.system + '\n' + '\n'.join(rules)
                       + '\n' + ''.join(evidence_review.FOCUS[k] for k in focus)
                       + '\n' + arithmetic + '\n重新独立核对。保留有直接依据的内容，省略题外扩展。' + compact)

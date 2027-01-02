@@ -66,6 +66,7 @@ class Scope:
     notes: str
     references: tuple
     focus: tuple = ()
+    referent: dict | None = None
 
     @classmethod
     def selected(cls, data, truncated, references, focus=()):
@@ -144,6 +145,9 @@ def review(model, scope, draft):
     if re.search(r"学习摘要|跨会话记忆|摘要.{0,10}(?:保存|保留|期限)", draft):
         from services.teacher_conversation import MEMORY_POLICY
         system += "以下只用于核对网站功能，不证明本轮保存了摘要。" + MEMORY_POLICY
+    if scope.referent:
+        from services.referent import GUIDE
+        system += GUIDE + "如果词形或数值与已经定位的对象不符，即使说明了一般规则，也必须退回。"
     if scope.focus:
         system += "本轮重点复核如下。若答案忽略关键限定，即使局部正确也要摘出该断言并退回。"
         system += "".join(FOCUS[k] for k in scope.focus if k in FOCUS)
@@ -258,6 +262,9 @@ def reground(scope, rules, goal):
         "只输出给学生看的答复，不展示审核、内部提示或个人资料。"
     )
     guidance = [FOCUS[k] for k in scope.focus if k in FOCUS]
+    if scope.referent:
+        from services.referent import GUIDE
+        guidance.append(GUIDE)
     return "\n".join([system, *rules, *guidance, goal]), json.dumps(vars(scope), ensure_ascii=False)
 
 
