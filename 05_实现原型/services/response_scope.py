@@ -50,3 +50,40 @@ def boundaries(text):
                       bool(defer and _UPDATE.search(clean) and not _REASON.search(clean)),
                       bool(re.search(r"我(?:能|想|可以|来|打算|要)?.{0,12}自己(?:检查|验证|找|试|列式|判断|画|算|推)|该先看哪里|怎样检查这一步|如何自己", clean)
                            and not re.search("不想自己|不要让我|别让我|请直接|直接给|完整推导|我自己.{0,5}(?:过|了|完)", clean)))
+
+
+# The learner may ask for a verdict without ceding the reasoning. Never
+# interpret a request inside a quotation as a limit on the teacher's answer.
+_VERDICT = re.compile(
+    r"(?:只|仅)(?:需|要|想|用|请|先|你|帮我|给我|告诉我|说|判|判断|回答|核对|确认|看){1,6}"
+    r"[^，。！？；]{0,13}(?:对不对|正确与否|正误|对错|是否正确|对还是错|能否成立|是否成立)"
+    r"|(?:只|仅)(?:回答|说|判断|判定|核对|判|告诉我).{0,6}(?:对|错)[或和、](?:对|错)")
+_MORE = re.compile(r"(?:再|并|也|现在|请|同时|还要|还想|然后|接着|最后)(?:你|帮我|给我|一下|把.{0,12})?(?:解释|说明|讲|算|写|分析|给出|告诉我为什么)")
+
+
+def verdict_only(text, dialogue=()):
+    current = _QUOTED.sub("", text)
+    if re.search(r"(?:不|别|不要|不能)(?:只|仅)|为什么|如何|怎么|给出理由|展开|讲透",current):
+        return False
+    if _MORE.search(current):
+        return False
+    if _VERDICT.search(current):
+        return True
+    # Carry this boundary only into an immediately adjacent correction.
+    if not re.search(r"看反|写反|弄反|搞反|看错|弄错|改成|改为|更正|订正", current):
+        return False
+    if not re.search(r"对吗|对不对|正确吗|成立吗|可以吗", current):
+        return False
+    for turn in reversed(dialogue):
+        if turn.get("role") in ("学生发言","user"):
+            return verdict_only(turn.get("text",""))
+    return False
+
+
+VERDICT_GUIDE = ("学生只要求判断正误。独立核实当前说法，只交付判断，保留理由、提示和计算。"
+                 "若信息确实不足或有多项判断，请简要指出哪一项无法判断或分别说明正误。")
+
+
+def explains_verdict(text):
+    return bool(re.search(r"因为|所以|原因|理由是|应该用|分母|基准|计算|换句话|[＝=×÷]|"
+                          r"[。！][^\s]|[，,](?:但|这|你|原|实际|应)|\n\s*\S", text.strip()))

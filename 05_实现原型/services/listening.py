@@ -46,7 +46,9 @@ def generate(call, model, text, history):
                 for h in (history or [])[-8:] if isinstance(h,dict) and
                 h.get("role") in ("assistant","user") and isinstance(h.get("content"),str)]
     frame = Frame.from_history(text, previous)
-    base = "\n".join((LISTENING, CRAFT, EVIDENCE, frame.guide()))
+    base = "\n".join((LISTENING, CRAFT, EVIDENCE,
+        "不要评价学生记得多清楚，也不必解释你不能推测什么。学生只是想说说时，回应他提到的具体事情，"
+        "不要逐句重述经过或评价他把话说出来这个行为。", frame.guide()))
     prompts = [*previous,dict(role="user",content=text)]
     self_reports = [h["content"] for h in prompts if h["role"]=="user"]
     accepted = None

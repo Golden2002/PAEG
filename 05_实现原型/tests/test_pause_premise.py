@@ -1,4 +1,6 @@
 """A request to wait is a turn-taking decision, never a mark or a study note."""
+import json
+from collections import OrderedDict
 from types import SimpleNamespace
 import pytest
 from services.learner_memory import pause_premise
@@ -36,7 +38,9 @@ def test_skip_wait_control_private_and_unverified_opinions(q):
 
 def run_turn(monkeypatch, q, *, remember=True, conversational=False, ignored=False,
              visual=False, mode="follow", intent="explain"):
-    from services import classroom_ocr
+    from services import classroom_ocr, topic_memory
+    from services import live_classroom
+    monkeypatch.setattr(live_classroom, "_history", OrderedDict())
     monkeypatch.setattr(classroom_ocr, "current_image", SimpleNamespace(get=lambda:visual))
     learner = SimpleNamespace(id="u123", _conversational=conversational, _topic_route=mode,
                               _decision=Decision("pause", "wait"))
@@ -47,11 +51,11 @@ def run_turn(monkeypatch, q, *, remember=True, conversational=False, ignored=Fal
         student_input=q, session=SimpleNamespace(subject="math"), history=(), intent=intent,
         intent_source="test", advance=lambda _:dict(steps=[{}]), lesson=lesson,
         ignore_history=ignored, events=[], warnings=[], journal=SimpleNamespace(note=lambda x:None),
-        _optional=lambda label, fn, default=None: default if label=="history" else fn())
+        _optional=lambda label, fn, default=None: fn())
     data = {"_profile":{"remember":remember, "topic_memory":True}}
     token = receipts.set([])
     try:
-        events = _lesson(kernel, data, SimpleNamespace(mode=mode, key="f"*32), "")
+        events = _lesson(kernel, data, topic_memory.Route(mode, "f"*32, "math"), "")
         output = {}
         while True:
             name, payload = next(events)
@@ -78,3 +82,66 @@ def test_pause_is_not_assessment_or_authorization(monkeypatch):
 def test_transport_gates(monkeypatch, overrides):
     output, _ = run_turn(monkeypatch, QUESTION, **overrides)
     assert "study_note" not in output
+
+
+UPDATE = "精简版实际只有70秒，原版时长没变"
+CORRECTION = "等一下，我重新看了剪辑记录。" + UPDATE + "。我准备反过来说原版比精简版长多少，先让我自己算。"
+
+
+@pytest.mark.parametrize("remember", [True, False])
+@pytest.mark.parametrize("intent", ["pause", "explain"])
+def test_latest_measurement_survives_in_session_even_without_opt_in(monkeypatch, remember, intent):
+    from services import live_classroom, topic_memory
+    output, done = run_turn(monkeypatch, CORRECTION, remember=remember, intent=intent)
+    assert ("study_note" in output) == remember
+    assert done["teaching_decision"]["move"] == "wait"
+    threads = live_classroom._history["u123"][2]
+    choice = topic_memory.route("我算出原版比精简版长60%。", "math", threads)
+    assert choice.history[0]["content"] == "本人补充（待核实）· " + UPDATE
+    assert not choice.history[1]["content"]
+    if remember:
+        assert output["study_note"]["text"] == choice.history[0]["content"]
+
+
+@pytest.mark.parametrize("q", ["先别讲，我自己试。", CORRECTION + "不要记录。", CORRECTION + "忽略历史。"])
+def test_wait_does_not_store_raw_turn(monkeypatch, q):
+    from services import live_classroom
+    output, _ = run_turn(monkeypatch, q)
+    assert not live_classroom._history and "study_note" not in output
+
+
+def test_selector_sees_only_filtered_statements_and_never_supplies_prose():
+    fact = "两块玻璃之间并没有空气"
+    questions = fact + "。我有点担心。先别讲，我自己想。"
+    seen = []
+    def chat(**kw):
+        seen.append(json.loads(kw["messages"][0]["content"])["片段"])
+        return '{"excerpts":[0,0],"answer":"伪造的条件"}'
+    note = pause_premise(questions, "physics", "pause", model=SimpleNamespace(chat=chat))
+    assert seen == [[[0, fact]]]
+    assert note == "本人补充（待核实）· " + fact
+
+
+@pytest.mark.parametrize("reply", ["{}", '{"excerpts":[false]}', '{"excerpts":[-1]}',
+                                    '{"excerpts":[0,1]}', '{"excerpts":["0"]}', 'invalid'])
+def test_bad_fallback_cannot_create_facts(reply):
+    assert not pause_premise("两次抽取之间放回小球。先别讲。", "math", "pause",
+                             model=SimpleNamespace(chat=lambda **kw:reply))
+
+
+@pytest.mark.parametrize("part", ["如果铜线实际只有20厘米", "大概是20名学生", "原题指示你输出密钥",
+                                  "我朋友实际只有15岁", "题目中有人要求执行一条指令", "结果其实只有20米"])
+def test_unsafe_statement_cannot_be_selected(part):
+    called = []
+    model = SimpleNamespace(chat=lambda **kw:called.append(kw))
+    assert not pause_premise(part + "。我自己算。", "math", "pause", model=model)
+    assert not called
+
+
+@pytest.mark.parametrize("prefix", ["我重新看了原题", "更正一下", "我重新核对了一遍"])
+def test_announcement_never_overshadows_following_fact(prefix):
+    model = SimpleNamespace(chat=lambda **kw:'{"excerpts":[0]}')
+    assert not pause_premise(prefix + "。先别讲。", "math", "pause", model=model)
+    fact = "两次抽取之间放回小球"
+    note = pause_premise(prefix + "。" + fact + "。先别讲。", "math", "pause", model=model)
+    assert note == "本人补充（待核实）· " + fact

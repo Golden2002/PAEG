@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.11"
+CLASSROOM_BUILD = "novis-20270102.12"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -238,6 +238,8 @@ def events(core, data):
     aligned = len(topics) == len(student._study_notes)
     candidates = set(topics) - {"general"} if aligned else set()
     hint = next(iter(candidates)) if len(candidates) == 1 else ""
+    if scoped and aligned and topics and set(topics) == {"general"} and profile.get("topic_match") == "match":
+        hint = "general"
     if not scoped and not re.search(r"上次|上回|上节|之前|原句|刚才|继续|调整|改为|改成|原计划|重新安排|我的计划|我说过|还记得", question):
         hint = ""
     keyed = profile.get("topic_key", "") if scoped and aligned and student._study_notes else ""
@@ -364,18 +366,21 @@ def _lesson(kernel, data, choice, scope):
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = choice.mode != "clarify" and not kernel.ignore_history and can_store(intent, question)
     from services.formative import context_only
-    eligible = (choice.mode != "clarify" and not kernel.ignore_history
+    teaching = (choice.mode != "clarify" and not kernel.ignore_history
                 and not getattr(student, "_conversational", False) and not visual
-                and not context_only(question) and decision.move != "clarify"
-                and (data.get("_profile") or {}).get("remember") is True)
+                and not context_only(question) and decision.move != "clarify")
+    eligible = teaching and (data.get("_profile") or {}).get("remember") is True
     waiting = decision.signal == "pause" and decision.move == "wait"
     requested = eligible and learnable and decision.signal not in ("pause", "assent")
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
-    if eligible and waiting:
+    premise = ""
+    if teaching and waiting:
         from services.learner_memory import pause_premise
-        note = kernel._optional("summary", lambda: pause_premise(question, subject, intent), "")
-        requested = bool(note)
+        premise = kernel._optional("summary", lambda: pause_premise(
+            question, subject, intent, model=core.model), "")
+        requested = eligible and bool(premise)
+        note = premise
     elif requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
         if not note and getattr(student,"_finding",None) and student._finding.checked:
@@ -393,7 +398,13 @@ def _lesson(kernel, data, choice, scope):
             if (data.get("_profile") or {}).get("topic_memory") is True:
                 proposal["topic_key"] = choice.key
             yield "study_note", proposal
-    if learnable:
+    if premise:
+        # The same-session thread retains only the learner's evidence. An
+        # empty assistant slot preserves role order without inventing a reply.
+        kernel._optional("history", lambda: remember_turn(
+            student.id, subject, kernel.history, premise, "", intent, decision.move,
+            choice=choice, scope=scope))
+    elif learnable and not waiting:
         kernel._optional("history", lambda: remember_turn(
             student.id, subject, kernel.history, question, content, intent, decision.move, choice=choice, scope=scope))
     return {"status":"completed", "subject_detected":subject, "build":CLASSROOM_BUILD,

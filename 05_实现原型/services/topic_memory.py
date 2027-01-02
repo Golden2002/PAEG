@@ -120,6 +120,16 @@ def route(question, selected, threads, *, recalled="", edge_mode="", note_subjec
         return Route("follow" if t is active else "resume", t.key, t.subject, t.messages, t.intent)
     if fresh:
         return new()
+    # A weak subject guess (e.g. the name of an object in a word problem)
+    # cannot move a correction to a new topic. Keys come from the authorised
+    # single-topic selection. Explicit topic changes and ties still win.
+    correction = re.search(r"更正|重新|弄错|看反|写错|漏[看读数]|改成|改为|不变|补充|核对过",focus)
+    if not explicit and edge_mode == "match" and known and note_subject and (
+            recall or correction or _FOLLOW.search(focus) or subject == "general"):
+        subject = note_subject
+    if active and not explicit and correction and not recall and not known and edge_mode != "ambiguous":
+        if terms(focus) & terms(active.anchor):
+            subject = active.subject
     pool = [t for t in threads if not explicit or t.subject == subject]
     ordinal = _ORDINAL.search(focus)
     if ordinal and not _FRESH.search(focus):

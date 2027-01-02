@@ -94,7 +94,8 @@ def respond(model, prompt, question):
     # A count can quantify a character's line or a subtask, not the whole reply.
     if count and not re.search(r"(?:总共|整段|全文|一共|只用|限用|仅用|最多|不超过).{0,3}$",question[:count.start()]):
         before, after = question[:count.start()], question[count.end():]
-        if (re.search(r"(?:角色|人物|再让|让他|让她|然后让|接着让).{0,16}(?:说|回答|补充|问|写)$",before)
+        if (re.search(r"(?:然后|接着|最后|另外|随后|同时|再)(?:请|替我|帮我|为我|另|给我|用|你|还|再|补|写|编|说|问|给|加|上|出|作|拟){1,7}$",before) and re.search(r"解释|讲|算|列|写|比较|分析|说明|？|[?]",before)
+                or re.search(r"(?:角色|人物|再让|让他|让她|然后让|接着让).{0,16}(?:说|回答|补充|问|写)$",before)
                 or (re.search(r"说|写|补|举|造|翻译",before[-4:]) and
                     re.search(r"[。！？].{0,30}(?:谁|为什么|为何|如何|怎么|是否|请|说明|解释)",after))):
             count = None
@@ -117,7 +118,11 @@ def respond(model, prompt, question):
         # An autonomous invitation to explain may be a sentence, not a quiz
         # with a mandatory question mark or an artificial ban on “why”.
         ask = requested_probe and action_key == "probe"
-    from services.response_scope import boundaries
+    from services.response_scope import boundaries, verdict_only, VERDICT_GUIDE, explains_verdict
+    current_scope = getattr(prompt, "evidence_scope", None)
+    verdict = verdict_only(question, getattr(current_scope, "dialogue", ()))
+    if verdict:
+        ask = False
     scope_limits = boundaries(question)
     rules = list(scope_limits.guidance())
     carbon = (action_key != "wait" and intent in ("explain","feedback")
@@ -156,7 +161,9 @@ def respond(model, prompt, question):
         rules.append("以本轮是否请求建议为准。请勿追加练习、提问、评价或转入授课。")
     if french:
         rules.append("本轮只用法语回答，保留自然的法语标点，不附中文、拼音或翻译。")
-    if action_key == "normal" and prefs.get("interaction") == "ask" and not ask and intent not in ("pause", "support"):
+    if verdict:
+        rules.append(VERDICT_GUIDE)
+    if not verdict and action_key == "normal" and prefs.get("interaction") == "ask" and not ask and intent not in ("pause", "support"):
         rules.append("按要求给练习或提示，保留学生独立作答的机会，暂不显示答案。")
     if sentences and not partial:
         rules.append(f"只写{sentences}句完整的话，每句使用相应语言的句末标点，不加标题或收尾。")
@@ -237,7 +244,9 @@ def respond(model, prompt, question):
     # switch to a minimal response if two ordinary drafts fail the same gate.
     compact = ""
     if scope is not None and not ask and not stem and not sentences:
-        if action_key == "release":
+        if verdict:
+            compact = VERDICT_GUIDE
+        elif action_key == "release":
             compact = ("用一句话核对学生本轮推理，尽量控制在70字以内。直接写出支持或限制结论的一个关系。说清算式的含义，不省略必要的谓语。"
                        "用普通文字和简单运算符，不用排版命令，不复述原题，不提醒已经解决的旧问题。")
         elif prefs.get("interaction") == "tell" and scope.notes and intent in ("explain", "feedback"):
@@ -294,6 +303,8 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
+        if verdict and explains_verdict(answer) and not re.search("无法判断|不能确定|不足|分别|第一|第二|前者|后者", answer):
+            errors.append(VERDICT_GUIDE)
         prose_error = prose_issue(answer, question)
         if prose_error:
             errors.append(prose_error)

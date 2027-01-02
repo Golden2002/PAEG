@@ -13,7 +13,7 @@ def test_bidirectional_check_uses_student_input_only():
                dict(role="教师答复",text="80件和90件相差10件。"))
     scope = Scope(current, history, "99件，101件", ())
     hint = checks(scope)
-    assert "-25%" in hint and "100/3%" in hint and "90" not in hint and "101" not in hint
+    assert "减少了25%" in hint and "100/3%" in hint and "90" not in hint and "101" not in hint
     assert not checks(Scope(current,history[1:],"",()))
     model = Drafts("减少四分之一。",'{"issue":"none","quote":""}')
     msg = Messages("课堂","{}",{"layers":[]},evidence_scope=scope)
@@ -37,5 +37,42 @@ def test_line_of_dialogue_does_not_constrain_whole_response():
 
 
 def test_decimal_comparison():
-    hint = checks(Scope("从1.5千克增加到2.1千克，增长率是40%吗？",(),"",()))
-    assert "40%" in hint and "-200/7%" in hint
+    hint = checks(Scope("从1.5千克增加到2.1千克，两个方向的增长率分别是多少？",(),"",()))
+    assert "40%" in hint and "减少了200/7%" in hint
+
+
+def test_direction_is_recalculated_after_a_correction():
+    assert "增加了25%" in checks(Scope("从80件到100件，我写成多20%。",(),"",()))
+    assert "减少了20%" in checks(Scope("原有100件，现有80件，把“多”改成“少”，20%不动。",(),"",()))
+
+
+def test_asked_for_verdict_only():
+    from services.response_scope import verdict_only
+    q = "只告诉我这句话对不对。"
+    history = ({"role":"学生发言","text":q},)
+    assert verdict_only(q)
+    assert verdict_only("只判正误，我还要试一次。")
+    assert verdict_only("我看反了，应该改成第三行，对吗？",history)
+    assert not verdict_only("我想知道为什么，请解释。",history)
+    assert not verdict_only("请翻译“只告诉我这句话对不对”。")
+    assert not verdict_only("不要只判正误。")
+    model=Drafts("正确。因为质量守恒。","正确。")
+    msg=Messages("课堂","{}",{"layers":[]})
+    assert respond(model,msg,q)=="正确。"
+
+
+def test_count_for_final_example_is_local():
+    model=Drafts("金属受热会膨胀。温度升高后，金属桥面会变长。")
+    msg=Messages("课堂","{}",{"layers":[]})
+    assert "金属桥面" in respond(model,msg,"请解释热膨胀。最后替我写一句说明。")
+
+
+def test_topic_correction_has_priority_over_weak_classification():
+    from services.topic_memory import route
+    old="f"*32
+    for subject in ("general","math"):
+        turn=route("我重新清点了一下，小说一共有32册。", "general", (),
+                   recalled=old,edge_mode="match",note_subject=subject)
+        assert turn.key==old and turn.subject==subject
+    assert route("换一道题，我想问物理。","general",(),recalled=old,
+                 edge_mode="match",note_subject="math").key != old
