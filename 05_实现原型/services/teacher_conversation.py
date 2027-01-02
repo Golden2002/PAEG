@@ -8,8 +8,8 @@ from __future__ import annotations
 from difflib import SequenceMatcher
 import json
 import re
-from services.intent_attention import GUIDE
-from services.teaching_language import GUIDE as STYLE, expression_review, proofread, prose_issue
+from services.discourse import CRAFT, Frame, REDUNDANT
+from services.teaching_language import expression_review, proofread, prose_issue
 
 
 _WHO = re.compile(
@@ -79,20 +79,14 @@ def _brief(kind, question, repeated):
         return ("你是爱弥儿。回应本轮问候、致谢或告别。可以只问好。"
                 "若邀请学生开始学习，就问他今天想从什么问题开始学习。告别时不提问。")
     if kind == "capability":
-        return _PUBLIC + (MEMORY_POLICY if repeated else "") + ("可以继续谈同一项功能，举个具体的使用例子。"
-                          if repeated else "以学生打算做的一件事为例，说明你怎样帮助他。使用自然的动词，不要照读功能说明。")
-    parts = [_IDENTITY_FACT]
-    if not _ORIGIN_REQUEST.search(question) and "怎样的老师" not in question:
-        parts.append("用第一人称介绍自己，写明中文名和人工智能教师身份。")
+        return _PUBLIC + ("沿用学生已经知道的信息，用具体的例子说明一项实际用途。" if repeated
+                          else "选取学生能直接尝试的事情，说明他可以怎样提出问题和你能怎样帮助他。")
     if _ORIGIN_REQUEST.search(question):
-        parts += [_ORIGIN, "直接说出中文名和署名的关系。笔名指整个署名。无需再做自我介绍，不要推想命名动机。"]
-    elif "怎样的老师" in question:
-        parts += [_PRACTICE, "请从一个具体的课堂情境谈起，说明你会怎样教这位学生。称呼对方为你，保持叙述视角一致。无需再报姓名。"]
-    elif repeated or _PRACTICE_REQUEST.search(question):
-        parts += [_PRACTICE, "保留必要的身份信息，结合一种教学选择简短说明。"]
-    else:
-        parts += ["简明地回答我是谁。仅在学生问及来历或理念时再作解释。"]
-    return "".join(parts)
+        return _ORIGIN + "用第一人称交代中文名和完整署名的关系，不补写命名动机。"
+    if "怎样的老师" in question:
+        return _PRACTICE + "以教师的第一人称用一件课堂上的事说明教学选择。直接同学生说话。"
+    return _IDENTITY_FACT + ("结合一种教学选择介绍自己。" + _PRACTICE
+                            if _PRACTICE_REQUEST.search(question) else "直接说出你的中文名和人工智能教师身份即可。")
 
 
 _IMPERSONATION = re.compile(r"我(?:就)?是(?:一位|一个)?(?:真人|人类|西蒙娜|薇依)|我不是(?:人工智能|AI)|埃米尔|埃弥尔", re.I)
@@ -150,13 +144,8 @@ def _problem(kind, answer, previous, question):
     if (kind=="introduction" and not _ORIGIN_REQUEST.search(question)
             and "怎样的老师" not in question and ("爱弥儿" not in answer or not _IDENTITY.search(answer))):
         return "请用中文名爱弥儿直接说明你的人工智能教师身份。"
-    if kind=="capability" and (len(answer)<15 or re.fullmatch(r"[^。！？!?]+[？?]",answer) or not re.search(
-            r"题|图|练|解释|阅读|核对|学习|解答|复习|讲|推理|原句|语法|检查|讨论|示范|对话|摘要",answer)):
+    if kind=="capability" and re.fullmatch(r"[^。！？!?]+[？?]", answer):
         return "先说清一项能做的事，举出学生可以直接尝试的例子。"
-    def compact(s):
-        return re.sub(r"[\W_]+","",s)
-    if kind!="conversation" and any(compact(answer)==compact(s) or _overlap(answer,s) for s in previous):
-        return "保留同一事实，换一种更简短的说法。无需补充新的信息。"
     return prose_issue(answer, question)
 
 
@@ -173,11 +162,14 @@ def reply(model, kind, question, history):
     if repeated:
         payload["earlier"] = [{"role":h["role"],"content":h["content"][:450]}
                               for h in history[same[-1]:same[-1]+2]]
-    system = "\n".join((_brief(kind,question,repeated), _BOUNDARY, GUIDE, STYLE))
+    frame = Frame.from_history(question, history[same[-1]:same[-1]+2] if repeated else ())
+    base = "\n".join((_brief(kind, question, repeated), _BOUNDARY, CRAFT, frame.guide()))
+    error = ""
     # Linguistic suggestions get one retry. They never replace the existing
     # identity, capability and quality checks or invalidate a usable answer.
     acceptable = None
-    for attempt in range(3 if repeated else 2):
+    for attempt in range(2):
+        system = base + ("\n" + error if error else "")
         try:
             answer = model.chat(system=system, messages=[{"role":"user","content":json.dumps(payload,ensure_ascii=False)}],
                                 temperature=.55, max_tokens=520)
@@ -191,15 +183,15 @@ def reply(model, kind, question, history):
             suggestion = expression_review(answer,question,social=True,greeting=kind=="conversation")
             if attempt:
                 control["revised"] = True
-            if suggestion is None:
+            # Stable identity facts and an explicit repeat are legitimate.
+            error = frame.editorial(answer) or (suggestion.guidance if suggestion else "")
+            if not frame.detailed and any(_overlap(answer, s) for s in previous):
+                error = REDUNDANT
+            if not error:
                 return answer, control
             if acceptable is None:
                 acceptable = answer, control
-            if attempt:
-                break
-            error = suggestion.guidance
         payload.pop("earlier", None)
-        system += "\n" + error
     if acceptable:
         return acceptable
     raise FormatError("未生成可核对的对话答复")

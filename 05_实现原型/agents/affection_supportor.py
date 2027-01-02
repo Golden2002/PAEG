@@ -84,6 +84,10 @@ class AffectionSupportor:
             result = generate(shared._safe_chat_with_retrieval, model, text, history)
             if result:
                 return result
+            # A rejected ordinary reply cannot fall through to the legacy
+            # emotion classifier. Never manufacture an interpretation.
+            return dict(content="", mode="affection", crisis=False,
+                        language_control=dict(checked=True, protected=False, revised=False))
         # 加载情绪支持原则
         core = self._load_principles()
         grade_cn = ""

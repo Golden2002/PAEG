@@ -59,13 +59,15 @@ def select(intent, move, finding, scaffold, prefs):
         return "clarify"
     if finding.judgment == "conflict":
         return "challenge"
+    if move == "release":
+        return "check_reason"
     if prefs.get("interaction") == "tell":
         return "explain"
     if move == "probe" or prefs.get("interaction") == "ask":
         return "invite"
     if move == "bridge":
         return "model_step"
-    if move == "release" or finding.judgment in ("reasoned", "transfer_candidate"):
+    if finding.judgment in ("reasoned", "transfer_candidate"):
         return "check_reason"
     if intent in ("language", "review") or scaffold == "one_change":
         return "practice"

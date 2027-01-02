@@ -40,12 +40,16 @@ REVIEW = (
     "允许独立的新例、明确假设、一般性规律、指出可能性和中性探问。提示无需给全解，"
     "若有充分条件而明确声称无法确定也应退回。"
     + LANGUAGE_REVIEW +
+    "用学生自己的陈述核对所有心理归因和暗示，尤其是转述、否认、猜测及前后更正。"
+    "只有答案完整、准确且符合学生要求，唯独出现可以整句省去的同义复述或题外扩写，才允许建议精简，标为 surplus。"
+    "必要铺垫、学生要求的重述、完整推导和有帮助的例子应当保留，长度本身不能作为退回理由。"
     "教师可如实介绍自己是人工智能教师爱弥儿（Émile Novis）。不要替教师补写答案。"
     '仅输出单个JSON对象。通过时输出 {"issue":"none","quote":""}。'
-    '退回时 issue 仅选 missing_premise、mechanism、attribution、incorrect、overrefusal、language 之一，'
+    '退回时 issue 仅选 missing_premise、mechanism、attribution、incorrect、overrefusal、language、surplus 之一，'
     'quote 必须从 draft 中逐字连续摘录最关键的有问题片段，1至100字。不输出理由或其它字段。'
 )
 FIX = {
+    "surplus": "保留全部必要信息和理由。省去与当前问题无关或重复的说明。",
     "language": "先确定这句话要说明的关系，明确动作主体、对象、适用条件及变化方向。删去无关的过程叙述，不改动事实、术语、算式、引文及外语例句。",
     "missing_premise": "去掉未经给出的前提，区分可以确定和还不能确定的部分，核对问句中的暗示。",
     "mechanism": "只保留可验证的关系。删除无据的过程解释。若学生询问该过程，说明为何目前不能确定。",
@@ -103,6 +107,13 @@ def review(model, scope, draft):
     goal = communication_goal(scope.current)
     if goal:
         system += "复核以下表达要求。若说话者、提问目的或视角明显错误，判为 language。" + goal
+    from services.discourse import Frame
+    frame = Frame.from_history(scope.current, scope.dialogue)
+    risk = frame.boundary(draft)
+    if risk:
+        system += "核对这一处可能的归因或边界问题，结合学生原话独立判断。" + risk
+    if frame.editorial(draft):
+        system += "请核对前后重复的句子是否承担了新的作用。"
     suggestion = expression_review(draft, scope.current)
     if suggestion:
         system += "另请核对以下表达建议是否适用。只有原句造成误解时才退回。" + suggestion.guidance

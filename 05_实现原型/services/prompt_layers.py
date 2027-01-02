@@ -288,7 +288,9 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
             from services.educator import compile_turn
             guide = compile_turn(trace, getattr(learner, "_finding", None), student, selected, bool(notes))
             policy("teaching_skill", guide, 1060)
-        policy("teaching_language", GUIDE, 650)
+        from services.discourse import CRAFT, Frame
+        frame = Frame.from_history(student, () if isolated else ctx.history)
+        policy("teaching_language", GUIDE + CRAFT + frame.guide(), 650)
         # A prompt to retrieve or make a schedule must not trigger an unrelated
         # transfer exercise, teacher monologue or auto-generated question.
         if not scene.use_feedback:

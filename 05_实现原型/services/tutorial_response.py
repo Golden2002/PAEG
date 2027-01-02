@@ -248,13 +248,30 @@ def respond(model, prompt, question):
         # copy of the same prompt with every prior repair instruction.
         compact = ("根据本轮问题重新组织简明的回答，核对题设和学生实际请求。"
                    "保留学生指定的格式和限定。不要复述此前的修改意见。")
+    from services.discourse import Frame
+    from llm_api import ModelError
     format_retried = False
+    original_system = system
+    approved = None
+
+    def deliver(text, audit):
+        prompt.trace["language_control"] = audit
+        from services.educator import completed
+        completed(prompt.trace)
+        if rules:
+            prompt.trace['layers'].append('response_check')
+        return text
+
     for attempt in range(3):
         from llm_api import ModelOutputError
         try:
             msg = model.chat(system=system, messages=[{'role':'user','content':user}],
                          temperature=.25 if not attempt else .05, max_tokens=400 if ask else 3500)
-        except ModelOutputError:
+        except (ModelError, TimeoutError, ConnectionError) as exc:
+            if approved:
+                return deliver(*approved)
+            if not isinstance(exc, ModelOutputError):
+                raise
             if format_retried:
                 raise
             format_retried = True
@@ -360,15 +377,34 @@ def respond(model, prompt, question):
         if violation:
             errors.append("重写本轮的无据断言。" + evidence_review.FOCUS[violation])
         if errors:
+            if approved:
+                return deliver(*approved)
             if format_retried and not compact:
                 break
             format_retried = True
         elif scope is not None:
             try:
                 issue, quote = evidence_review.review(model, scope, answer)
-            except ValueError as exc:
+            except (ValueError, ModelError, TimeoutError, ConnectionError) as exc:
+                if approved:
+                    return deliver(*approved)
+                if not isinstance(exc, ValueError):
+                    raise
                 raise ReviewError("复核结果无效") from exc
             checks += 1
+            if approved and issue != "none":
+                return deliver(*approved)
+            if issue == "surplus":
+                # A stylistic observation is an approval, never a factual failure.
+                # Give an initial answer at most one optional, independently
+                # verified revision. No post-validation edits or sentence cuts.
+                prompt.trace["evidence_review"] = dict(status="passed", checks=checks, revision=revision)
+                if attempt or ask or stem or sentences or Frame(question).detailed:
+                    return deliver(answer, control)
+                approved = answer, control
+                system = original_system + "\n" + evidence_review.FIX[issue]
+                user = prompt.user
+                continue
             if issue != "none":
                 if (checks == 2 and not compact) or attempt == 2:
                     raise ReviewError("未通过课堂证据复核")
@@ -383,12 +419,8 @@ def respond(model, prompt, question):
             else:
                 prompt.trace["evidence_review"] = dict(status="passed", checks=checks, revision=revision)
         if not errors:
-            prompt.trace["language_control"] = control
-            from services.educator import completed
-            completed(prompt.trace)
-            if rules:
-                prompt.trace['layers'].append('response_check')
-            return answer
+            return deliver(answer, control)
+        system = original_system
         if compact and attempt == 1:
             # A fresh context excludes rejected text, never the original constraints.
             user = prompt.user
