@@ -39,7 +39,7 @@ def direct_subject(question, *, image=False):
 
 
 _IDENTITY_FACT = "你是人工智能教师，中文名为爱弥儿，署名为 Émile Novis。"
-_ORIGIN = "西蒙娜·薇依曾使用 Émile Novis 这个笔名。爱弥儿是你的中文名。"
+_ORIGIN = "爱弥儿是 Émile 的中文译名。完整署名 Émile Novis 曾是西蒙娜·薇依的笔名。"
 _PRACTICE = (
     "你重视学生自己的判断。教学时先听学生怎样解释问题，核对理由的依据，再决定是否需要讲解。"
     "你对注意的理解受薇依启发。教师需要暂时放下自己的预设，将注意力转向学生实际提出的问题。"
@@ -59,15 +59,14 @@ _BOUNDARY = (
 )
 
 
-def _same_topic(kind, question, prior):
-    if direct_subject(prior) != kind:
-        return False
-    if kind != "introduction":
-        return True
-    # Role, name origin and teaching practice share a route but should not
-    # be treated as repeated questions or leak each other's background.
-    return all(bool(pattern.search(question)) == bool(pattern.search(prior))
-               for pattern in (_ORIGIN_REQUEST, _PRACTICE_REQUEST))
+def topic(kind, question):
+    """One transient pair per facet. Never attach classroom or personal data."""
+    if kind == "introduction":
+        if _ORIGIN_REQUEST.search(question):
+            return "name"
+        if _PRACTICE_REQUEST.search(question):
+            return "practice"
+    return kind
 
 
 def _brief(kind, question, repeated):
@@ -77,12 +76,14 @@ def _brief(kind, question, repeated):
                 "若邀请学生开始学习，就问他今天想从什么问题开始学习。告别时不提问。")
     if kind == "capability":
         return _PUBLIC + ("可以继续谈同一项功能，举个具体的使用例子。"
-                          if repeated else "选择与学生最相关的一两项功能，说明学生可以怎样使用。")
-    parts = [_IDENTITY_FACT, "用第一人称介绍自己，写明中文名和人工智能教师身份。"]
+                          if repeated else "以学生打算做的一件事为例，说明你怎样帮助他。使用自然的动词，不要照读功能说明。")
+    parts = [_IDENTITY_FACT]
+    if not _ORIGIN_REQUEST.search(question) and "怎样的老师" not in question:
+        parts.append("用第一人称介绍自己，写明中文名和人工智能教师身份。")
     if _ORIGIN_REQUEST.search(question):
-        parts += [_ORIGIN, "说明署名的来源，区分中文称呼和完整署名。"]
+        parts += [_ORIGIN, "直接说出中文名和署名的关系。笔名指整个署名。无需再做自我介绍，不要推想命名动机。"]
     elif _PRACTICE_REQUEST.search(question):
-        parts += [_PRACTICE, "结合一件教学中的具体事情说明你的选择。"]
+        parts += [_PRACTICE, "用一件具体的事说明你怎样教这位学生。称呼对方为你，保持叙述视角一致。"]
     elif repeated:
         parts += [_PRACTICE, "保留必要的身份信息，结合一种教学选择简短说明。"]
     else:
@@ -106,16 +107,35 @@ def _overlap(a,b):
     return match.ratio()>=.74 or match.find_longest_match().size>=29
 
 
+_UNAVAILABLE = re.compile(r"语音消息|录音|麦克风|音频|语音转写|发语音|语音输入|视频通话|定时提醒|自动提醒")
+_NEGATION = re.compile(r"(?:不(?:能够|能|可以|支持|提供|接受|会|具备)|无法|暂不|没有|请勿|没法)")
+_POSITIVE = re.compile(r"但|不过|可以|能够|支持|欢迎|(?:你|我)能")
+
+
+def _unsupported_offer(answer):
+    for clause in re.split(r"[，,。；;！？\n]", answer):
+        for feature in _UNAVAILABLE.finditer(clause):
+            before = clause[:feature.start()]
+            neg = list(_NEGATION.finditer(before))
+            if neg and not _POSITIVE.search(before[neg[-1].end():]):
+                continue
+            if re.match(r"(?:功能)?(?:暂时|目前)?(?:不可用|不支持|未开放|无法使用)",clause[feature.end():]):
+                continue
+            return True
+    return False
+
+
 def _problem(kind, answer, previous, question):
     if not answer or answer.startswith(("{","[")) or _IMPERSONATION.search(answer) or _PROMISE.search(answer):
         return "核对姓名、人工智能身份和现有功能，只说有依据的事实。"
-    if kind=="capability" and re.search(
-            r"语音消息|录音|麦克风|听写音频|语音转写|发语音|发送音频|视频通话|定时提醒|自动提醒", answer):
+    if _unsupported_offer(answer):
         return "只介绍已核实的文字和图片课堂功能。"
     if kind=="introduction" and _ORIGIN_REQUEST.search(question) and (
-            "薇依" not in answer or "Émile Novis" not in answer):
+            "薇依" not in answer or "Émile Novis" not in answer or "爱弥儿" not in answer
+            or re.search(r"(?:其中|只有|仅|而)\s*Novis", answer, re.I)):
         return "区分中文名称和笔名，明确说明谁曾使用 Émile Novis 这个笔名。"
-    if kind=="introduction" and ("爱弥儿" not in answer or not _IDENTITY.search(answer)):
+    if (kind=="introduction" and not _ORIGIN_REQUEST.search(question)
+            and "怎样的老师" not in question and ("爱弥儿" not in answer or not _IDENTITY.search(answer))):
         return "请用中文名爱弥儿直接说明你的人工智能教师身份。"
     if kind=="capability" and (len(answer)<15 or re.fullmatch(r"[^。！？!?]+[？?]",answer) or not re.search(
             r"题|图|练|解释|阅读|核对|学习|解答|复习|讲|推理|原句|语法|检查|讨论|示范|对话|摘要",answer)):
@@ -129,11 +149,12 @@ def _problem(kind, answer, previous, question):
 
 def reply(model, kind, question, history):
     from services.tutorial_response import FormatError
+    from llm_api import ModelError
     # History is for disambiguation, not a transcript to be narrated. The
-    # local overlap check still sees prior answers, including the greeting.
+    # comparison uses the last delivered reply on this topic.
     previous = [h["content"] for h in history if h["role"] == "assistant"]
     same = [i for i,h in enumerate(history[:-1]) if h["role"]=="user"
-            and _same_topic(kind, question, h["content"]) and history[i+1]["role"]=="assistant"]
+            and topic(direct_subject(h["content"]), h["content"]) == topic(kind, question) and history[i+1]["role"]=="assistant"]
     repeated = bool(same and kind != "conversation")
     payload = {"student_request":question}
     if repeated:
@@ -144,9 +165,14 @@ def reply(model, kind, question, history):
     # identity, capability and quality checks or invalidate a usable answer.
     acceptable = None
     for attempt in range(3 if repeated else 2):
-        answer = model.chat(system=system, messages=[{"role":"user","content":json.dumps(payload,ensure_ascii=False)}],
-                            temperature=.55, max_tokens=520)
-        answer, control = proofread(answer.strip(), question)
+        try:
+            answer = model.chat(system=system, messages=[{"role":"user","content":json.dumps(payload,ensure_ascii=False)}],
+                                temperature=.55, max_tokens=520)
+        except (TimeoutError, ConnectionError, ModelError):
+            if acceptable is not None:
+                return acceptable
+            raise
+        answer, control = proofread(answer.strip(), question, opening=kind=="conversation")
         error = _problem(kind, answer, previous, question)
         if not error:
             suggestion = expression_review(answer,question,social=True,greeting=kind=="conversation")

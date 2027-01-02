@@ -8,6 +8,7 @@ from services.teaching_language import GUIDE as LANGUAGE, expression_review, pro
 
 def generate(call, model, text, history):
     """Use one copy of the dialogue. The critic never edits a protected draft."""
+    from llm_api import ModelError
     previous = [dict(role=h["role"],content=h["content"][:1000])
                 for h in (history or [])[-8:] if isinstance(h,dict) and
                 h.get("role") in ("assistant","user") and isinstance(h.get("content"),str)]
@@ -17,7 +18,12 @@ def generate(call, model, text, history):
     prompts = [*previous,dict(role="user",content=text)]
     acceptable = None
     for attempt in range(2):
-        raw = call(model, system, messages=prompts, max_tokens=520, include_kb=False)
+        try:
+            raw = call(model, system, messages=prompts, max_tokens=520, include_kb=False)
+        except (TimeoutError, ConnectionError, ModelError):
+            if acceptable is not None:
+                return acceptable
+            raise
         if not isinstance(raw,str) or not raw.strip():
             return acceptable
         answer, control = proofread(raw.strip(),text)

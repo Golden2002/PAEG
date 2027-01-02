@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.6"
+CLASSROOM_BUILD = "novis-20270102.7"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -187,18 +187,20 @@ def listening_response(model, learner, text):
 
 def _direct(core, uid, question, scope, kind, history):
     """Use the authenticated turn transport, without creating pupil observations."""
-    from services.teacher_conversation import reply
+    from services.teacher_conversation import reply, topic
     from services.intent_attention import attend
     attention = attend(question)
-    route = topic_memory.Route("follow" if history else "fresh", "social", "general", history)
+    # Keep only the last delivered pair per topic, never a transcript.
+    route = topic_memory.Route("fresh", topic(kind, question), "general", ())
     answer, control = reply(core.model, kind, question, history)
     calls = receipts.get() or []
     model = next((entry["model"] for entry in calls if entry.get("model")), None)
     if not model:
         raise RuntimeError("model unavailable")
     yield "presentation", {"step_id":1, "content":answer, "step_type":"conversation"}
-    with _lock:
-        topic_memory.remember(_conversations,uid,scope,route,question,answer,"conversation","normal",time.monotonic())
+    if kind != "conversation":
+        with _lock:
+            topic_memory.remember(_conversations,uid,scope,route,question,answer,"conversation","normal",time.monotonic())
     yield "done", dict(status="completed", conversation=kind, build=CLASSROOM_BUILD,
         model=model, language_control=control, intent_attention=attention.receipt(),
         memory_saved=False, memory_used=False, profile_used=False,
@@ -223,11 +225,13 @@ def events(core, data):
             _history, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
         conversations = () if isolated else topic_memory.topics_for(
             _conversations, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
-    from services.teacher_conversation import direct_subject
+    from services.teacher_conversation import direct_subject, topic
     from services.classroom_ocr import current_image
     direct = direct_subject(question, image=bool(current_image.get()))
     if direct and not isolated:
-        yield from _direct(core, uid, question, scope, direct, conversations[-1].messages if conversations else ())
+        key = topic(direct, question)
+        previous = next((t.messages for t in conversations if t.key == key), ())
+        yield from _direct(core, uid, question, scope, direct, previous)
         return
     student._conversational = data.get("mode") == "chat"
     topics = profile.get("note_subjects", [])

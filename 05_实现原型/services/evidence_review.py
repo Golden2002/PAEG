@@ -2,7 +2,7 @@
 import json
 import re
 from dataclasses import dataclass
-from services.chinese_expression import REVIEW as LANGUAGE_REVIEW
+from services.chinese_expression import REVIEW as LANGUAGE_REVIEW, communication_goal
 
 POLICY = (
     "先分清题设、学生试答或猜想、适用的学科规律和可推出的结论。按最新补充或更正更新相应条件，"
@@ -100,6 +100,9 @@ def review(model, scope, draft):
     # The reviewer sees the same draft as the learner. Local hints are
     # questions for the reviewer, never extra evidence or a veto on a lesson.
     from services.teaching_language import expression_review
+    goal = communication_goal(scope.current)
+    if goal:
+        system += "复核以下表达要求。若说话者、提问目的或视角明显错误，判为 language。" + goal
     suggestion = expression_review(draft, scope.current)
     if suggestion:
         system += "另请核对以下表达建议是否适用。只有原句造成误解时才退回。" + suggestion.guidance

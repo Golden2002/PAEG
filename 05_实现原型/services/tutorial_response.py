@@ -173,7 +173,11 @@ def respond(model, prompt, question):
         rules.append(f"正文连标点和公式最多{max_chars}个字符。直接回答，删除非必要内容和排版。")
     if plain:
         rules.append("只用文字，不画图表。")
-    if not stem and prefs.get('interaction') == 'tell' and intent != 'language':
+    from services.chinese_expression import communication_goal
+    goal = communication_goal(question)
+    if goal:
+        rules.append(goal)
+    if not goal and not stem and prefs.get('interaction') == 'tell' and intent != 'language':
         rules.append("本轮不向学生提问。")
     from services.dialogue_strategy import (MOVES, check_move, operation_choice,
                                             OPERATION_GUIDE, computed_for_student)
@@ -342,7 +346,7 @@ def respond(model, prompt, question):
             errors.append(f"上一稿过长。请压缩到{max(1, max_chars*3//4)}字以内，直接给出核心判断。")
         if plain and _NOT_PLAIN.search(answer):
             errors.append("移除所有图和表格。")
-        if not stem and prefs.get('interaction')=='tell' and intent != "language" and re.search(r"[?？]\s*$",answer):
+        if not goal and not stem and prefs.get('interaction')=='tell' and intent != "language" and re.search(r"[?？]\s*$",answer):
             errors.append("请以完整陈述句结束，不得反问或布置问题。")
         if sentences and not partial and sentence_count(answer) != sentences:
             errors.append(f"严格遵守{sentences}句话的限制。")

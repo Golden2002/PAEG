@@ -46,6 +46,22 @@ _INCOMPLETE = re.compile(r"你(?:向我|跟我)?问好[，,]\s*我(?:就|也)?�
 _LANGUAGE_TASK = re.compile(r"改写|翻译|措辞|原句|逐字|照抄|语病|语法|造句|引用|分析句|比喻|润色|修辞")
 
 
+# Only a free-standing question from a teacher to a single learner has
+# an unambiguous addressee. A span following a quotation may be mid-sentence.
+_INVITATION = re.compile(
+    r"(?P<boundary>^|[。！!？?\n])(?P<time>\s*(?:(?:今天|这次|接下来|现在|明天|这节课)[，,]?\s*)?)"
+    r"(?=(?:想|希望|打算|准备|愿意)(?:要|先)?(?:从|学|讨论|了解|复习|解决|研究|练习)"
+    r"[^。！？\n]{0,20}(?:什么|哪些|哪一|哪个|哪门)[^。！？\n]{0,12}[？?])")
+
+
+def address_learner(span, *, initial):
+    def complete(match):
+        if not initial and not match["boundary"]:
+            return match[0]
+        return match[0] + "你"
+    return _INVITATION.sub(complete, span)
+
+
 @dataclass(frozen=True)
 class Revision:
     category: str
@@ -62,14 +78,33 @@ def inspect(plain, request, *, social=False, greeting=False, listening=False):
         return Revision("relevance", "直接回答学生眼前的问题。删去交谈经过、对答复步骤的说明、同义反复和关于内部约束的声明。")
     if _INCOMPLETE.search(plain):
         return Revision("participants", "若需要交代交谈过程，请指明问候的对象和回复的对象，使用完整动词。")
-    if _SHIFT.search(plain) and not re.search(r"目光|身体|衣服|舞台|镜头|视线|摄影", request + plain):
+    if any(_SHIFT.search(sentence) and not re.search(r"身体|衣服|舞台|镜头|视线|摄影", sentence)
+           for sentence in re.split(r"[。！？；\n]", plain)):
         return Revision("meaning", "说明原来关注什么、后来关注什么。例如教师暂时放下自己的预想，仔细听学生怎样解释眼前的问题。")
     if listening:
         # A short acknowledgement is often appropriate. A near-verbatim
         # monologue usually adds nothing. Only request a softer second draft.
         def normalized(s):
-            return re.sub(r"(?:你说|你提到|你刚才说|我听到)|[你我\W_]", "", s)
+            return re.sub(r"(?:你说|你提到|你刚才说|我听到|自己)|[你我\W_]", "", s)
         a, b = normalized(request[:1200]), normalized(plain[:1200])
-        if len(a) >= 12 and SequenceMatcher(None, a, b, autojunk=False).ratio() >= .84:
+        if re.search(r"所以|这就是为什么|这让你|确实会让|难怪你|导致你|之所以", plain) and not re.search(
+                r"因为|所以|导致|原因|为什么|怎么回事|这让我", request):
+            return Revision("cause", "学生没有请你解释原因。保留他表达的不确定性，不要断言两件事之间的因果关系，也不补写他的行为或感受。")
+        match = SequenceMatcher(None, a, b, autojunk=False)
+        if len(a) >= 12 and (match.ratio() >= .84 or
+                              match.find_longest_match().size >= max(16, len(b) * .38)):
             return Revision("echo", "不要仅将学生原话中的人称改为第二人称。回应他在意的一件事，给他继续表达的机会，不代替他判断原因。")
     return None
+
+
+def communication_goal(question):
+    """Focus on the requested utterance and perspective, not just its topic."""
+    hints = []
+    if (re.search(r"怎么问|怎样问|如何问|向.{1,8}提问|想问.{1,8}(?:哪|怎|是否|为什么|能否|什么)|问句", question)
+            and re.search(r"帮我写|帮我说|替我写|代写|拟一|怎么说|怎样说|怎么问|如何问|写一|译成|翻译成", question)):
+        hints.append("分清说话人、听话人和谈论的对象。学生需要一句可向别人提出的问题时，"
+                     "请用他的口吻直接写出问句，保留他想问的内容。不要替对方作答或改成命令。")
+    if re.search(r"你(?:所说|说|提到|理解|讲|强调|看重)的.{0,10}(?:注意|责任|理解|判断|倾听|尊重)", question):
+        hints.append("学生问你怎样理解教学中的一个观念。请从教师的角度说明它怎样影响你在课堂中的选择，"
+                     "把你的理解和他人的原话分开。不要声称记得未提供的对话。")
+    return "".join(hints)

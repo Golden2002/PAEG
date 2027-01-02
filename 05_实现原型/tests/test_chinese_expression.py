@@ -111,3 +111,57 @@ def test_a_different_question_about_the_same_person_is_not_repetition():
     model = Drafts("我是爱弥儿，一名人工智能教师。我会和你一起核查推理的依据。")
     reply(model, "introduction", "你是怎样的老师？", history)
     assert "earlier" not in model.calls[0]["messages"][0]["content"]
+
+
+def test_learner_subject_only_for_the_actual_greeting():
+    draft = "你好！今天想从什么问题开始学习？"
+    answer, control = reply(Drafts(draft), "conversation", "你好", [])
+    assert answer == "你好！今天你想从什么问题开始学习？" and control["revised"]
+    assert proofread(draft, "分析语法")[0] == draft
+    assert proofread("“"+draft+"”", "你好", opening=True)[0] == "“"+draft+"”"
+    assert proofread(answer, "你好", opening=True)[0] == answer
+    assert proofread("接下来想复习哪一章？", "你好", opening=True)[0] == "接下来你想复习哪一章？"
+
+
+def test_only_editorial_retries_recover_from_an_outage():
+    class Flaky:
+        def __init__(self, first=None):
+            self.first = first
+        def chat(self, **kwargs):
+            if self.first:
+                text, self.first = self.first, None
+                return text
+            raise TimeoutError()
+    draft = "你好。今天想从哪里开始？"
+    assert reply(Flaky(draft), "conversation", "你好", [])[0] == draft
+    with pytest.raises(TimeoutError):
+        reply(Flaky("我是真人。"), "conversation", "你好", [])
+    original = "我每次看书时都在想着昨天同学和我说的那句话。"
+    model = Flaky(original.replace("我","你"))
+    assert generate(lambda *a,**k: model.chat(), None, original, [])["content"] == original.replace("我","你")
+
+
+def test_denial_and_positive_promise_in_separate_clauses():
+    good = "目前不支持语音消息，你可以发图片或用文字提问。"
+    for wrong in ("你可以上传音频文件，我能帮你练习发音。",
+                  "我不能接听电话，但支持上传音频文件来练习发音。"):
+        assert reply(Drafts(wrong, good),"capability","你有哪些功能",[])[0] == good
+
+
+def test_multi_sentence_review():
+    text = "请把镜头从砝码上移开。把注意力从自己身上移开。"
+    assert expression_review(text, "物理课").category == "meaning"
+    student = "我坐下来读书，读了两三页才发现一直在想昨天和朋友说过的话。先听我说，别急着教我方法。"
+    assert expression_review("好。你坐下来读书，读了两三页，才发现自己一直在想昨天和朋友说过的话。", student, listening=True)
+    assert expression_review("这件事确实会让你坐不住。", student, listening=True).category == "cause"
+
+
+def test_request_to_write_a_question_is_not_a_request_to_answer_it():
+    from services.chinese_expression import communication_goal
+    question = "我想问同学哪条线是法线。帮我写一句话。"
+    assert "问句" in communication_goal(question)
+    assert not communication_goal("请问哪条线是法线？")
+    assert "教师" in communication_goal("你所说的倾听是什么意思？")
+    model = Drafts('{"issue":"none","quote":""}')
+    review(model,Scope(question,(),"",()),"哪条线是法线？")
+    assert "说话者" in model.calls[0]["system"]

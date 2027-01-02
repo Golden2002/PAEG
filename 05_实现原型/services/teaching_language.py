@@ -46,7 +46,7 @@ _DIRECTIVE = re.compile(r"(^|[。\n！？])([ \t]*)(先算一下|先想一想|�
 _VERB = {"先算一下": "请你先计算", "先想一想": "请你先思考", "先看一下": "请你先观察"}
 
 
-def proofread(text, question):
+def proofread(text, question, *, opening=False):
     from language_refiner import fix_known_gaffes
 
     # No transformations when the entire task is a literal transcription.
@@ -58,6 +58,8 @@ def proofread(text, question):
             return span
         if start == 0:
             span = _PREFIX.sub("", span)
+        if opening:
+            span = chinese_expression.address_learner(span, initial=start == 0)
         span = chinese_usage.correct(fix_known_gaffes(span), question)
         span = re.sub(r"我们先来看看(?=.{0,18}(?:为什么|为何|哪|怎么|怎样|如何|原因|是否))", "我们先分析", span)
         span = span.replace("我们先来看看", "我们先看")
