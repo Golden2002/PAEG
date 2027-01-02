@@ -385,3 +385,25 @@ test('effect is private, bound to one committed note, never refreshed by a dupli
   assert.equal(db.prepare('SELECT count(*) n FROM study_effects').get().n,0);
   db.close();
 });
+
+test('latest measurements override a complete stale set, not a missing condition or requested comparison',()=>{
+  const old={note:'题设：演示小车质量为5千克，移动6米，用时4秒。学生判断：需要调整。'};
+  const revised={note:'本人订正（待核实）· 题设：演示小车质量为5千克，移动8米，用时4秒。学生判断：记录有误。'};
+  const latest='沿用上次演示小车最后核实的数据。';
+  const input=[old,revised];
+  assert.deepEqual(Array.from(ctx.currentPremises(input,latest)),[revised]);
+  assert.equal(input.length,2);
+  for(const q of ['比较最后和最初的数据。','用上次的数据。','请对照最后两次测量。'])
+    assert.equal(ctx.currentPremises(input,q).length,2);
+  for(const note of ['题设：演示小车移动8米，用时4秒。学生判断：质量5千克。','题设：假如演示小车质量为5千克，移动8米，用时4秒。','题设：木块质量为5千克，速度8米每秒，用时4秒。'])
+    assert.equal(ctx.currentPremises([old,{note}],latest).length,2);
+});
+
+test('ordinal bindings require a unique explicit position and previously approved noun phrase',()=>{
+  const approved='目标：学习法语；原句：le livre；原句：la fenêtre';
+  const source='第一幅是书（le livre），第二幅是窗（la fenêtre）。';
+  assert.equal(ctx.bindOrdinal(source,approved),'目标：学习法语；原句：第一幅是le livre；原句：第二幅是la fenêtre');
+  for(const s of ['如果'+source,source.replace('第二幅','第一幅'),source.replace('le livre','Paul').replace('la fenêtre','Alice')])
+    assert.equal(ctx.bindOrdinal(s,approved),approved);
+  assert.equal(ctx.bindOrdinal(source,'原句：le livre rouge'),'原句：le livre rouge');
+});

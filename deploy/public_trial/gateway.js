@@ -33,6 +33,35 @@ function topicWords(value) {
   }
   return result;
 }
+// Build a read-only view for a request explicitly referring to the corrected
+// record. Keep the stored originals available for comparisons and user edits.
+function currentPremises(notes, question) {
+  if (notes.length<2 || !/(?:最后|最新|重新|更正后|订正后|改正后|修正后|核实后|核对后)/u.test(question)
+      || /最初|原先|改前|订正前|更正前|新旧|对照|比较|前后分别/u.test(question)) return notes;
+  const latest=notes.at(-1);
+  const premise=s=>s.split(/(?:学生判断|学生提问|本人尝试：|待核实：|待解决：)/u)[0].split('题设：').at(-1);
+  const current=premise(latest.note);
+  if (!/(?:有误|核对|订正|记错|修正|更正|读错|抄错|记录错误)/u.test(latest.note)) return notes;
+  if (!latest.note.includes('题设：') || /学生提交|假如|假设|如果|可能|也许|不确定/u.test(current)) return notes;
+  // Require the learner's new record to supply a complete set of measured
+  // inputs, not just an answer with a matching number or unit.
+  const units=s=>Array.from(s.matchAll(/[-+−]?\d+(?:\.\d+)?\s*(千米每小时|米每秒|平方米|平方厘米|立方米|毫升|千克|毫克|千米|厘米|毫米|小时|分钟|秒|摄氏度|焦耳|牛顿|千瓦|瓦特|伏特|欧姆|安培|伏|欧|安|瓦|米|克|升|元|Ω|℃|kg|cm|mm|km|m\/s|V|A|N|J|W|s|m|g|%)/gu),m=>m[1]);
+  const active=units(current);
+  if (active.length<2) return notes;
+  const replaced=notes.slice(0,-1).every(row=>{
+    if(!row.note.includes('题设：')||row.note.startsWith('学生提交')) return false;
+    const prior=premise(row.note), inventory=active.slice(), old=units(prior);
+    if (!old.length || ![...topicWords(current)].some(term=>topicWords(prior).has(term))) return false;
+    for(const unit of old) {
+      const i=inventory.indexOf(unit);
+      if(i<0) return false;
+      inventory.splice(i,1);
+    }
+    return true;
+  });
+  return replaced ? [latest] : notes;
+}
+
 function selectTopic(rows,selected,question) {
   const empty=(mode='none')=>({mode,key:'',notes:[]});
   if(!rows.length||isolateHistory.test(question)) return empty();
@@ -92,7 +121,7 @@ function selectTopic(rows,selected,question) {
   const reserved=new Set([group[0],update,pendingFact,anchor,...group].filter(Boolean));
   const chosen=new Set([...reserved].slice(0,3));
   const notes=group.filter(v=>chosen.has(v)).reverse().map(x=>x.row);
-  return {mode:best.score||recall?'match':'latest',key:best.key,notes};
+  return {mode:best.score||recall?'match':'latest',key:best.key,notes:currentPremises(notes,question)};
 }
 function recallNotes(rows,selected,question) {
   return selectTopic(rows,selected,question).notes;
@@ -100,6 +129,21 @@ function recallNotes(rows,selected,question) {
 
 // Last check before storage, shared by synchronous and streamed replies.
 // Use the current message only for classification. Never copy raw chat to D1.
+// Preserve the explicit order of noun phrases already approved by the
+// extractor. Do not add a person, address or any new lexical material.
+function bindOrdinal(question, text) {
+  if (!text || !text.includes("原句：") || /假如|如果|可能|不确定|是否|不是|还是|记错|改成/u.test(question)) return text;
+  const pairs=[...question.matchAll(/(第[一二三四五六七八九十1-9](?:站|项|处|种|组|幅|个|段|句))(?:是|为|[：:])[^，。；？！()（）]{0,12}[（(]((?:la|le|les|une?|the|die|der|das) [a-zà-ɏ]{2,20}(?: [a-zà-ɏ]{2,20}){0,2})[)）]/gu)];
+  if(new Set(pairs.map(m=>m[1])).size!==pairs.length) return text;
+  let result=text;
+  for(const [,slot,phrase] of pairs){
+    if(!text.split("；").includes("原句："+phrase)) continue;
+    const next=result.replace("原句："+phrase,"原句："+slot+"是"+phrase);
+    if(next.length<=180) result=next;
+  }
+  return result;
+}
+
 function reviewSummary(question, text) {
   const value=text.trim();
   // A change of delivery style is not a new problem, finding or correction.
@@ -339,7 +383,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   const save=async note=>{
     if (!active || typeof note?.subject!=='string'||!/^[a-z_]{2,50}$/.test(note.subject)||noStorage.test(data.concept)) return false;
     const reviewed=note.source==='student_only' ? reviewSubmission(data.concept,note) :
-      plain(note.text,180) ? reviewSummary(data.concept,note.text) : '';
+      plain(note.text,180) ? bindOrdinal(data.concept,reviewSummary(data.concept,note.text)) : '';
     if (!reviewed || !plain(reviewed,180)) return false;
     // Repeating identical evidence under a fresh token must not displace
     // previous learning records. Read back the existing record under the
