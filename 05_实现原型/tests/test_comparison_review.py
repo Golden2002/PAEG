@@ -58,7 +58,7 @@ def test_asked_for_verdict_only():
     assert not verdict_only("不要只判正误。")
     model=Drafts("正确。因为质量守恒。","正确。")
     msg=Messages("课堂","{}",{"layers":[]})
-    assert respond(model,msg,q)=="正确。"
+    assert respond(model,msg,q)=="正确。" and len(model.calls)==1
 
 
 def test_count_for_final_example_is_local():
@@ -76,3 +76,32 @@ def test_topic_correction_has_priority_over_weak_classification():
         assert turn.key==old and turn.subject==subject
     assert route("换一道题，我想问物理。","general",(),recalled=old,
                  edge_mode="match",note_subject="math").key != old
+
+
+@pytest.mark.parametrize("text",[
+    "不对。不过，如果把两端颠倒，就成立。",
+    "对。前半句正确，后半句错误。",
+    "不对。更正一下，我刚才读反了。",
+    "在速度不变的前提下正确。"])
+def test_qualified_verdict_cannot_be_split(text):
+    from services.response_scope import render_verdict
+    assert render_verdict(text)==text
+
+
+def test_projected_verdict_is_reviewed_and_can_be_refused():
+    import json
+    q="我说一个小时就是三十分钟。你只用说对不对。"
+    model=Drafts("对。你自己再试试。",'{"issue":"incorrect","quote":"对。"}',
+                 "不对。",'{"issue":"none","quote":""}')
+    msg=Messages("课堂","{}",{"layers":[]},evidence_scope=Scope(q,(),"",()))
+    assert respond(model,msg,q)=="不对。"
+    assert json.loads(model.calls[1]["messages"][0]["content"])["draft"]=="对。"
+    assert json.loads(model.calls[3]["messages"][0]["content"])["draft"]=="不对。"
+
+
+def test_replacing_the_retrieval_cue_does_not_make_a_new_topic():
+    from services.topic_memory import route,Topic
+    item=Topic("f"*32,"math",(),"explain",1,2,"一个容器里共装了八升水。")
+    q="我漏数了两次。最后读数是十。等我一下，我自己算。"
+    assert route(q,"general",[item]).key==item.key
+    assert route("换一道题。"+q,"general",[item]).key!=item.key

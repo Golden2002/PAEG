@@ -404,7 +404,7 @@ def pause_premise(question, subject, intent, *, model=None):
     parts = _bounded_excerpts(segments, selected[-4:])
     if not parts:
         return ""
-    return clean_summary("本人补充（待核实）· " + "。".join(parts), subject)
+    return clean_summary("本人补充或更正（待核实）· " + "。".join(parts), subject)
 
 
 def submission_evidence(model, question, subject, intent):

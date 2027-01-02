@@ -19,7 +19,7 @@ REVISIONS = {"none", "missing_premise", "mechanism", "attribution", "incorrect",
 SIGNALS = {"unknown", "pause", "assent", "attempt", "reason", "revision", "transfer", "stuck"}
 
 
-BUILD = "novis-20270102.12"
+BUILD = "novis-20270102.13"
 JUDGMENTS = {"unobserved", "self_report", "attempt", "uncertain", "conflict",
              "reasoned", "transfer_candidate", "reproduction"}
 SKILLS = {"wait", "listen", "clarify", "invite", "model_step", "check_reason",

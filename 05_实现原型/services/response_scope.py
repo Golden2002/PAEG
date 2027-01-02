@@ -87,3 +87,18 @@ VERDICT_GUIDE = ("学生只要求判断正误。独立核实当前说法，只�
 def explains_verdict(text):
     return bool(re.search(r"因为|所以|原因|理由是|应该用|分母|基准|计算|换句话|[＝=×÷]|"
                           r"[。！][^\s]|[，,](?:但|这|你|原|实际|应)|\n\s*\S", text.strip()))
+
+
+def render_verdict(answer):
+    """Select a complete verdict before factual review, never a conditional fragment."""
+    if re.search(r"但|不过|除非|条件是|只有|不一定|如果|前提|假如|其余|前半|后半|一部分|无法|不能确定|还要看|并非|未必|要看", answer):
+        return answer
+    first = re.match(r"^\s*(?:\*\*)?((?:你(?:的)?(?:判断|说法|答案|结论|计算|这句话))?(?:是)?"
+                     r"(?:完全)?(?:正确|错误|不正确|不成立|成立|不对|对|错)(?:的|了)?)(?:\*\*)?[。！]"
+                     r"(?:\*\*)?\s*(?=\S)",answer)
+    if not first:
+        return answer
+    tail = answer[first.end():]
+    if re.search("更正|不对|错误|不成立|不正确|算错|有误|说错|应改|漏掉|再想|重新判断|[？?]",tail):
+        return answer
+    return first[1]+"。"

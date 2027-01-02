@@ -180,6 +180,13 @@ def route(question, selected, threads, *, recalled="", edge_mode="", note_subjec
         if len(pool) > 1:
             return new("clarify")
         return new("recall" if note_subject and subject == note_subject else "fresh")
+    if (active and not explicit and not known and not recall and not _NEW_REQUEST.search(focus)
+            and correction and edge_mode not in {"miss","ambiguous"}):
+        # An adjacent correction may replace the very words and numbers used
+        # as retrieval cues. Do not split it from an unambiguous active item.
+        from services.formative import wants_space
+        if wants_space(question) and (not winners or winners == [active]):
+            return use(active)
     if active and active.subject == subject:
         # A natural follow-up takes precedence over a coincidental word in
         # an older exercise, e.g. “这两个速度为什么要相加？”.

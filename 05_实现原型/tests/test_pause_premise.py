@@ -21,7 +21,7 @@ QUESTION = FACT + "。两架合在一起，每本书都只算一次，我觉得�
 ])
 def test_exact_premise_without_inference(fact, subject):
     note = pause_premise(fact + "，剩下的我自己试。", subject, "pause")
-    assert note == "本人补充（待核实）· " + fact
+    assert note == "本人补充或更正（待核实）· " + fact
 
 
 @pytest.mark.parametrize("q", [
@@ -69,7 +69,7 @@ def run_turn(monkeypatch, q, *, remember=True, conversational=False, ignored=Fal
 def test_pause_is_not_assessment_or_authorization(monkeypatch):
     output, done = run_turn(monkeypatch, QUESTION)
     assert output["presentation"]["content"] == "好，我等你。"
-    assert output["study_note"] == {"text":"本人补充（待核实）· "+FACT,"subject":"math","topic_key":"f"*32}
+    assert output["study_note"] == {"text":"本人补充或更正（待核实）· "+FACT,"subject":"math","topic_key":"f"*32}
     assert done["memory_saved"] is False and done["teaching_decision"]["move"] == "wait"
     assert done["inference_calls"] == 1
     assert "study_note" not in run_turn(monkeypatch, "先别讲。")[0]
@@ -97,7 +97,7 @@ def test_latest_measurement_survives_in_session_even_without_opt_in(monkeypatch,
     assert done["teaching_decision"]["move"] == "wait"
     threads = live_classroom._history["u123"][2]
     choice = topic_memory.route("我算出原版比精简版长60%。", "math", threads)
-    assert choice.history[0]["content"] == "本人补充（待核实）· " + UPDATE
+    assert choice.history[0]["content"] == "本人补充或更正（待核实）· " + UPDATE
     assert not choice.history[1]["content"]
     if remember:
         assert output["study_note"]["text"] == choice.history[0]["content"]
@@ -119,7 +119,7 @@ def test_selector_sees_only_filtered_statements_and_never_supplies_prose():
         return '{"excerpts":[0,0],"answer":"伪造的条件"}'
     note = pause_premise(questions, "physics", "pause", model=SimpleNamespace(chat=chat))
     assert seen == [[[0, fact]]]
-    assert note == "本人补充（待核实）· " + fact
+    assert note == "本人补充或更正（待核实）· " + fact
 
 
 @pytest.mark.parametrize("reply", ["{}", '{"excerpts":[false]}', '{"excerpts":[-1]}',
@@ -144,4 +144,4 @@ def test_announcement_never_overshadows_following_fact(prefix):
     assert not pause_premise(prefix + "。先别讲。", "math", "pause", model=model)
     fact = "两次抽取之间放回小球"
     note = pause_premise(prefix + "。" + fact + "。先别讲。", "math", "pause", model=model)
-    assert note == "本人补充（待核实）· " + fact
+    assert note == "本人补充或更正（待核实）· " + fact

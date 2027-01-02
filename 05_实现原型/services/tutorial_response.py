@@ -118,11 +118,13 @@ def respond(model, prompt, question):
         # An autonomous invitation to explain may be a sentence, not a quiz
         # with a mandatory question mark or an artificial ban on “why”.
         ask = requested_probe and action_key == "probe"
-    from services.response_scope import boundaries, verdict_only, VERDICT_GUIDE, explains_verdict
+    from services.response_scope import boundaries, verdict_only, VERDICT_GUIDE, explains_verdict, render_verdict
     current_scope = getattr(prompt, "evidence_scope", None)
     verdict = verdict_only(question, getattr(current_scope, "dialogue", ()))
     if verdict:
         ask = False
+        if action_key in ("probe","bridge","release"):
+            action_key = "normal"
     scope_limits = boundaries(question)
     rules = list(scope_limits.guidance())
     carbon = (action_key != "wait" and intent in ("explain","feedback")
@@ -195,7 +197,7 @@ def respond(model, prompt, question):
         rules.append("本轮不向学生提问。")
     from services.dialogue_strategy import (MOVES, check_move, operation_choice,
                                             OPERATION_GUIDE, computed_for_student)
-    move = prompt.trace.get("scaffold")
+    move = None if verdict else prompt.trace.get("scaffold")
     leave_calculation = operation_choice(move, question)
     if leave_calculation:
         rules.append(OPERATION_GUIDE)
@@ -273,6 +275,8 @@ def respond(model, prompt, question):
     from services.discourse import Frame
     from llm_api import ModelError
     format_retried = False
+    if verdict:
+        system += "\n" + VERDICT_GUIDE + "不要公开推导过程。结论可以只有几个字。"
     original_system = system
     approved = None
 
@@ -303,8 +307,16 @@ def respond(model, prompt, question):
         if attempt:
             control["revised"] = True
         errors = []
-        if verdict and explains_verdict(answer) and not re.search("无法判断|不能确定|不足|分别|第一|第二|前者|后者", answer):
-            errors.append(VERDICT_GUIDE)
+        if verdict and explains_verdict(answer):
+            # A single, unqualified verdict can be separated from its working.
+            # Review the exact resulting text. Do not throw away a qualified
+            # answer merely because it contains more than one clause.
+            short = render_verdict(answer)
+            if short != answer:
+                control["revised"] = True
+                answer = short
+            elif attempt == 0 and not re.search("无法判断|不能确定|不足|分别|第一|第二|前者|后者",answer):
+                errors.append(VERDICT_GUIDE)
         prose_error = prose_issue(answer, question)
         if prose_error:
             errors.append(prose_error)
