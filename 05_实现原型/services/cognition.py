@@ -10,7 +10,7 @@ from dataclasses import dataclass, replace
 
 from services.formative import Decision
 from services.response_scope import boundaries
-from services.understanding import Finding
+from services.understanding import Finding, possible_reason
 
 
 _GUIDES = {
@@ -20,7 +20,7 @@ _GUIDES = {
     "separate": "分别核对结论和理由。若结论恰好正确，保留它，指出理由中最先不成立的一步，说明它为什么不足以支持结论。",
     "locate": "先独立核对本轮题设及推理。只针对实际出现的首个分歧回应，不把旧错误归给本轮。",
     "reframe": "上次的提示未消除疑问。换一个具体例子说明必要的先修关系，原题留给学生。",
-    "verify": "仅就学生实际写出的内容说明哪些可以核实，依据不足时保留判断。",
+    "verify": "先检查学生是否已经解释了依据。已说明的部分直接核对，不要请学生重复。依据不足时只指出尚需核实的一步。",
     "supported": "核实学生在提示之外自行补充的那一步，不把教师提供的推理算作学生的独立表现。",
     "revision": "按最新条件核对订正，说明哪一个理由改变了判断。旧说法只用于比较。",
     "compare": "先核对本题依据，再说明新条件是否影响原有关系。只评价这一次应用，不复讲旧题。",
@@ -101,6 +101,11 @@ def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=
                 strategy = "vary"
         else:
             strategy = "supported"
+    elif decision.move == "probe" and phase in ("uncertain", "attempt") and possible_reason(text):
+        # An unlocated reason is not evidence that the student omitted one.
+        # Avoid forcing a second explanation before reading their submission.
+        decision = replace(decision, move="normal", reflection="none")
+        strategy = "verify"
     elif decision.move == "probe":
         strategy = "elicit"
     elif decision.move == "bridge" and decision.reflection == "retry_with_example":

@@ -277,13 +277,23 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
             if advice:
                 policy("reasoning_support", advice, 160)
                 feedback = {}
-        if live and not isolated and formative_move == "normal" and not advice:
+        if live and not isolated and formative_move == "normal":
             from services.dialogue_strategy import select
             move = select(learner, subject, intent, student, selected)
             if move:
                 trace["scaffold"] = move
                 # An automatic probe or a transfer task could undo the chosen scope.
                 feedback = {}
+        if (live and not isolated and not selected and not trace.get("scaffold")
+                and formative_move == "normal" and intent in ("language", "feedback", "explain")):
+            # Only local constants may enter the policy channel.
+            preference = str(getattr(learner, "self_description", ""))[:800]
+            if (subject in ("french", "english", "german", "japanese") and
+                    re.search(r"先(?:看|写|给出|读)?.{0,8}(?:整句|完整.{0,5}句)", preference)
+                    and not re.search("不想|不希望|不喜欢|不要", preference)):
+                policy("presentation_preference", "核对外语句子时，先单列正确的完整句子，再简明解释具体依据。若题意不明，分别说明适用条件。", 80)
+            elif re.search(r"简短核对|简单核对|只需确认|无需展开|不.{0,5}(?:布置|再做|练习)", preference):
+                policy("presentation_preference", "学生已给出有效推理时，简要核对后停下。不要把相同的问题再问一遍或追加练习。", 80)
         trace.update(learning_intent=intent, intent_source=source)
         if source == "attention" and intent not in {"support", "pause"}:
             policy("intent", attention.guidance() or "依照学生当前的请求选择适当的教学方式。", 400)

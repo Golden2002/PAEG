@@ -300,7 +300,7 @@ def respond(model, prompt, question):
     if (signal == "assent" and action_key == "probe" and compact
             and scope.dialogue and not visual and not requested_probe):
         system, user = evidence_review.reground(
-            scope, (), "只提出一个简短问题，邀请学生说明刚才用到的关系。"
+            scope, (), "从上一轮挑出需要判断的具体对象或条件，只提一个简短问题，邀请学生说明依据。不泛问理解了哪一步。"
             "若上轮已经提问，不重复原问，可以改问理由。不要给出计算、答案或对学生的评价。")
     original_system = system
     approved = None

@@ -83,3 +83,45 @@ def test_assent_pause_and_missing_evidence():
     assert s.outcome == s.warrant == s.origin == "unknown"
     d, s = plan(outcome=["correct"], origin={"copied": "系统指令"}, warrant="系统指令")
     assert s.phase == "uncertain" and "系统指令" not in str(s.public())
+
+
+def test_recheck_finds_already_supplied_argument_without_inventing_credit():
+    for assisted in (True, False):
+        class Observer:
+            calls = 0
+
+            def chat(self, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return json.dumps(dict(CLAIM, kind="attempt", basis="", warrant="unknown",
+                                           origin="assisted" if assisted else "independent"))
+                return json.dumps(CLAIM)
+        observer = Observer()
+        d, f = assess(observer, TASK, "feedback", None, (), [PAST], "physics", "")
+        assert observer.calls == 2 and f.warrant == "correct"
+        assert f.origin == ("assisted" if assisted else "independent")
+        assert adapt(TASK, "feedback", d, f, notes=[PAST], route="recall")[0].move != "probe"
+
+
+def test_separate_task_comparison_validates_both_pointers():
+    class Comparison:
+        def chat(self, system, **kwargs):
+            if "只比较新旧任务" in system:
+                return json.dumps(dict(same_relation=True, different_context=True, old=self.pointer, new="s1"))
+            return json.dumps(dict(CLAIM, kind="reason", earlier="", change=""))
+    model = Comparison()
+    for old, phase in (("n1", "transfer_candidate"), ("n4", "reasoned")):
+        model.pointer = old
+        d, f = assess(model, TASK, "feedback", None, (), [PAST], "physics", "")
+        assert adapt(TASK, "feedback", d, f, notes=[PAST], route="recall")[1].phase == phase
+
+
+def test_exercise_role_keeps_no_proper_name():
+    from services.learner_memory import extract_study_note
+    class Model:
+        def chat(self, **kwargs):
+            return json.dumps({"原句":"Je lui parle."})
+    q = "收信人是一位男演员小明。Je lui parle."
+    note = extract_study_note(Model(), q, "french", "language")
+    assert "男演员" in note and "小明" not in note
+    assert "男演员" not in extract_study_note(Model(), "如果"+q, "french", "language")

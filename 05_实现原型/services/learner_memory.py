@@ -124,6 +124,11 @@ def extract_study_note(model, question, subject, intent):
                      r"(?:一位|一个|一名|两位|两个|两名|三名|三位|三个|几位|几名)?(?:小?女孩|小?男孩|[男女](?:同学|学生|生|士|人|性))"
                      r"(?=[在说讲写给，。；！]|$)", original)
     role_uncertain = re.search(r"如果|假如|不确定|是不是|可能是|不再是|不是|也许|假设|还是|到底|性别不明|是我|是否|(?:人|生|孩|性|士)吗", original)
+    # In foreign-language exercises retain only the explicit grammatical
+    # referent. Do not copy a name, employer or personal description.
+    if not role and subject in {"french", "english", "german"} and re.search(r"[a-zA-ZÀ-ɏ]{2,}", original):
+        role = re.search(r"(?:采访对象|谈话对象|对话对象|收信人|受访者|剧中人物|故事人物|句子主语)"
+                         r"(?:是|为)(?:一位|一名|一个)?[男女](?:作家|读者|老师|学生|演员|同学|顾客|士|性)", original)
     if role and not role_uncertain:
         kept.insert(0, "题中角色：" + role[0])
     for field in _STUDY_FIELDS:

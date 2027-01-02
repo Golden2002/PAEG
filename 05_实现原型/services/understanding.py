@@ -15,6 +15,7 @@ ASSESS = (
     "学生可能一边求助一边尝试。只要学生已经解释了依据，即使写在结论之前、使用日常语言或理由错误，也要区分依据是否存在与依据是否正确。请合看分散在不同语句的结论和理由。订正题目中的数值本身不构成推理。仅提问或转述用 unknown，仅表示听懂用 assent，仍有障碍用 stuck。"
     "只给结果或猜想用 attempt。说明结果及理由用 reason，自行更正并说明依据用 revision。"
     "在新情境中运用同一关系并说明理由，无论成败都用 transfer，仅换数字、重复旧结论不算迁移。"
+    "学生交付的结果、式子或外语原句是结论，说明自己为何这样写的规则是理由；两者不一致也要分别判断。"
     "outcome 评估结论本身，warrant 另评理由能否推出结论。各自核对，缺少依据时填 unknown，切勿由一项推定另一项。"
     "origin 只判断本次作答。复述已有解答选 echo，借用了针对本题的关键提示选 assisted，"
     "学生自行给出本题的依据选 independent。学过类似例题或教师仅问理由并不等于得到本题提示。无法区分填 unknown。"
@@ -22,6 +23,7 @@ ASSESS = (
     "exact_sums_only 仅核对独立加减算式。related 表示是否紧接上一次讨论的同一关系。"
     "evidence 选择陈述本人结论的片段编号，basis 选择说明理由或操作的片段编号。请填写 spans 中对应的键，如 s1、s2，不要改写公式或数字。"
     "无法定位留空。结论和理由可以出自同一段。reason、revision、transfer 必须同时提供结论和理由。"
+    "只填一个最能支持该项判断的编号。若是跨情境应用，请在 notes 找旧关系，与现在的对象和条件对照，不要求学生主动提及上次。"
     "仅迁移时用 earlier 逐字摘录能唯一定位旧题的旧摘要或旧发言，4至80字，change 填体现新情境的本轮片段编号。只返回 JSON。"
     '{"kind":"unknown|attempt|reason|revision|transfer|stuck|assent","evidence":"","basis":"","earlier":"",'
     '"change":"","outcome":"correct|incorrect|unknown","warrant":"correct|incorrect|unknown",'
@@ -98,6 +100,52 @@ def _prior_source(obj, history, notes, current):
     return True, *matches[0]
 
 
+def possible_reason(text):
+    """A reason to reread, never evidence that the reasoning is valid."""
+    return bool(re.search(r"因为|因此|所以|依据|根据|由此|由于|理由|从而|这说明|据此|我(?:用|按|把).{1,32}(?:得|算|乘|除|加|减)", formative._QUOTED.sub("", text)))
+
+
+def _recheck(model, payload, text, parsed, result):
+    """One additional reading of ambiguous evidence, never a vote for passing.
+
+    A malformed or missing verdict is still missing. Asking the teacher to
+    elicit a reason already supplied by the learner is an avoidable error.
+    Do not regrade a located conflict or search for a more favorable verdict.
+    """
+    if not isinstance(parsed, dict) or not payload["spans"] or _REPORT.search(text):
+        return None
+    if result and (result["kind"] not in ("attempt", "unknown") or result["check"] == "conflict"):
+        return None
+    if not possible_reason(text):
+        return None
+    # No draft, previous verdict, profile or new materials in the second read.
+    instructions = ("请先查找是否已经有理由，哪怕理由不成立或散布在不同句子中。"
+                    "若有，选择一个最关键的依据片段、一个结论片段并分别检验。"
+                    "仅陈述条件或提问不构成论证。没有证据时保留未知。")
+    try:
+        candidate = _observe(model, payload, instructions)
+        located = _observed(text, candidate)
+        if not located or located["kind"] not in _REASON:
+            return None
+        if result and parsed.get("origin") in ("assisted", "echo"):
+            candidate["origin"] = parsed["origin"]
+        if result and parsed.get("outcome") in ("correct", "incorrect") and candidate.get("outcome") != parsed["outcome"]:
+            # Disagreement on a result suppresses credit, not the student's argument.
+            candidate["outcome"] = "unknown"
+            located["check"] = "unknown"
+        return candidate, located
+    except Exception:
+        return None
+
+
+def _observe(model, payload, emphasis=""):
+    raw = model.chat(system=ASSESS if not emphasis else emphasis + ASSESS,
+                     messages=[dict(role="user", content=json.dumps(payload, ensure_ascii=False))],
+                     temperature=0, max_tokens=480)
+    raw = re.sub(r"^`{3}(?:json)?\s*|\s*`{3}$", "", raw.strip())
+    return _located(json.loads(raw), list(payload["spans"].values()))
+
+
 def _observed(text, obj):
     if not isinstance(obj, dict):
         return None
@@ -157,15 +205,25 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
         payload["exact_sums_only"] = arithmetic
     result = None
     try:
-        answer = model.chat(system=ASSESS, messages=[dict(role="user",content=json.dumps(
-            payload, ensure_ascii=False))], temperature=0, max_tokens=420)
-        answer = re.sub(r"^\x60{3}(?:json)?\s*|\s*\x60{3}$", "", answer.strip())
-        parsed = _located(json.loads(answer), spans)
+        parsed = _observe(model, payload)
         result = _observed(text, parsed)
+        reread = _recheck(model, payload, text, parsed, result)
+        if reread:
+            parsed, result = reread
     except Exception:
         # The user can still receive teaching. No fabricated fallback verdict.
         pass
     anchor, note_index = "none", -1
+    # Task comparison is independent of correctness: even an invalid
+    # inference can reveal a misconception across different applications.
+    if (result and result["kind"] == "reason" and not history and notes
+            and parsed.get("origin") == "independent"
+            and parsed.get("warrant") in ("correct", "incorrect")):
+        from services.transfer_link import locate
+        link = locate(model, payload["notes"], payload["spans"])
+        if link:
+            parsed.update(link)
+            result["kind"] = "transfer"
     if result and result["kind"] == "transfer":
         located, anchor, note_index = _prior_source(parsed, history, payload["notes"], text)
         if note_index >= 0:
