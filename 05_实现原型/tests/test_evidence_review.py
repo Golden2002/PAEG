@@ -245,3 +245,21 @@ def test_agreement_and_within_draft_retractions():
     assert set(er.focus_for("Je les ai reçus. 这里的过去分词怎么变？", [])) == {"antecedent", "agreement"}
     assert er.retracts_draft("这里不用变。经过检查，我上面说“不用变”是错的。")
     assert not er.retracts_draft("我上面说“不用变”是错的。应使用复数。")
+
+
+def test_assent_does_not_replay_complete_solution_plan():
+    scope = er.Scope("嗯，明白了。", (dict(role="学生发言",text="第二步的依据是什么？"),), "", ())
+    msg = Messages("完整讲授计划", '{"task":"完整讲解"}',
+                   {"layers":[], "teaching_decision":{"move":"probe","signal":"assent"}}, evidence_scope=scope)
+    prompts = []
+
+    class Model:
+        def chat(self, system, messages, **kwargs):
+            if "课堂证据复核员" in system:
+                return '{"issue":"none","quote":""}'
+            prompts.append((system,messages[0]["content"]))
+            return "原因是 14/18。" if len(prompts) == 1 else "你是根据哪个条件作出判断的？"
+
+    assert respond(Model(), msg, scope.current) == "你是根据哪个条件作出判断的？"
+    assert len(prompts) == 2
+    assert all("完整讲授计划" not in s and "完整讲解" not in u and "第二步" in u for s,u in prompts)

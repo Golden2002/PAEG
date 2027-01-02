@@ -280,6 +280,15 @@ def respond(model, prompt, question):
     format_retried = False
     if verdict:
         system += "\n" + VERDICT_GUIDE + "不要公开推导过程。结论可以只有几个字。"
+    # Self-reports add no new premise. A full solution plan competes with
+    # the invitation to explain. Keep only the approved evidence and the
+    # one communicative goal, with the same review path as all other drafts.
+    signal = prompt.trace.get("teaching_decision", {}).get("signal")
+    if (signal == "assent" and action_key == "probe" and compact
+            and scope.dialogue and not visual and not requested_probe):
+        system, user = evidence_review.reground(
+            scope, (), "只提出一个简短问题，邀请学生说明刚才用到的关系。"
+            "若上轮已经提问，不重复原问，可以改问理由。不要给出计算、答案或对学生的评价。")
     original_system = system
     approved = None
 
@@ -476,6 +485,10 @@ def respond(model, prompt, question):
         if not errors:
             return deliver(answer, control)
         system = original_system
+        if (compact and action_key == "probe" and signal == "assent"
+                and not visual and not requested_probe and revision == "none"):
+            system += "\n" + formative.GUIDES["probe"]
+            continue
         if (compact and attempt == 1 and scope.current and not visual
                 and revision != "none" and action_key != "wait"):
             system, user = evidence_review.reground(scope, rules, compact)
