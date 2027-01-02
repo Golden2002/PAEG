@@ -132,7 +132,11 @@ function recallNotes(rows,selected,question) {
 // Preserve the explicit order of noun phrases already approved by the
 // extractor. Do not add a person, address or any new lexical material.
 function bindOrdinal(question, text) {
-  if (!text || !text.includes("原句：") || /假如|如果|可能|不确定|是否|不是|还是|记错|改成/u.test(question)) return text;
+  if (!text || !text.includes("原句：") || /假如|如果|可能|不确定|是否|不是|还是|记错/u.test(question)) return text;
+  // A subsequent correction to a student's sentence does not change a
+  // separately stated list. Never bind a position being reassigned.
+  const context=question.replace(/把(?:去|到|从|写|前往)第[一二三四五六七八九十1-9](?:站|项|处|种|组|幅|个|段|句)(?:改成|改为|换成|换为)\s*(?=[A-Za-zÀ-ɏ])/gu,"");
+  if (/第[一二三四五六七八九十1-9](?:站|项|处|种|组|幅|个|段|句)[^，。；！？]{0,12}(?:改成|改为|换成|换为)/u.test(context)) return text;
   const pairs=[...question.matchAll(/(第[一二三四五六七八九十1-9](?:站|项|处|种|组|幅|个|段|句))(?:是|为|[：:])[^，。；？！()（）]{0,12}[（(]((?:la|le|les|une?|the|die|der|das) [a-zà-ɏ]{2,20}(?: [a-zà-ɏ]{2,20}){0,2})[)）]/gu)];
   if(new Set(pairs.map(m=>m[1])).size!==pairs.length) return text;
   let result=text;

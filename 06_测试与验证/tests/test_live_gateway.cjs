@@ -407,3 +407,10 @@ test('ordinal bindings require a unique explicit position and previously approve
     assert.equal(ctx.bindOrdinal(s,approved),approved);
   assert.equal(ctx.bindOrdinal(source,'原句：le livre rouge'),'原句：le livre rouge');
 });
+
+test('a correction in a separate sentence does not erase an ordered referent',()=>{
+  const q='第一站是书店（la librairie），第二站是学校（le collège）。';
+  const note='原句：la librairie；原句：le collège';
+  assert.equal(ctx.bindOrdinal(q+'我把去第二站改成 Je vais au collège.',note),'原句：第一站是la librairie；原句：第二站是le collège');
+  assert.equal(ctx.bindOrdinal(q+'把第二站改成书店。',note),note);
+});
