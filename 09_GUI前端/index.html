@@ -221,7 +221,7 @@ if (typeof marked === 'undefined') {
 
 /* 全局过渡（主题切换平滑） */
 body, .sidebar, .card, .msg-bubble, .topbar, .input-bar, .chat-window {
-  transition: background-color .3s ease, color .3s ease, border-color .3s ease;
+  transition: background-color .18s ease, border-color .18s ease;
 }
 
 /* v0.19.25：独立对话类型标签（学习方法/知识库） */
@@ -1537,10 +1537,16 @@ body {
     <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="4" width="19" height="16" rx="2"/><path d="M9 4v16m4-11 3 3-3 3"/></svg>
   </button>
   <div class="brand">
-    <div class="brand-logo"><img src="assets/icons/paeg-logo.svg" alt="PAEG Logo" class="logo-svg" /></div>
+    <div class="brand-logo" aria-hidden="true">
+      <svg viewBox="0 0 44 44" fill="currentColor">
+        <path d="M21.5 39C16 32 7 31 2 31V12c7 0 14 4 18 10Z"/>
+        <path d="M23 39c4-10 13-15 19-16v10c-6-1-13 1-19 6Z"/>
+        <path d="M23 31C21 21 24 9 39 4c0 12-5 16-10 20l6-13c-6 7-8 13-12 20Z" fill="var(--clay)"/>
+      </svg>
+    </div>
     <div>
       <div class="brand-name">爱弥儿 <em lang="fr">Émile Novis</em></div>
-      <div class="brand-sub">PAEG · 教育智能体</div>
+      <div class="brand-sub">PAEG　教育智能体</div>
     </div>
   </div>
   <div class="topbar-right">
@@ -1877,11 +1883,12 @@ body {
       <button class="mode-btn" data-mode="knowledge" title="查看我的知识库：我收着哪些资料" role="tab" aria-selected="false">知识库</button>
       <button class="mode-btn" data-mode="affection" title="难过、焦虑、迷茫……想找人说说话" role="tab" aria-selected="false">倾诉</button>
     </div>
+      <button type="button" class="rr-text" id="new-lesson">＋ 新会话</button>
       <button id="end-interaction" class="rr-text" hidden>结束分步</button>
       <label class="rr-switch" title="每讲一步，等待你的回答再继续"><input type="checkbox" id="interactive" role="switch">分步互动</label>
       <span class="title">与 PAEG 对话 <span class="mode-tag" id="current-mode-tag" style="margin-left:8px;margin-bottom:0;vertical-align:middle;">当前：学科教学</span></span>
     </div>
-    <div class="live-notice"><button type="button" class="rr-text" id="new-lesson">＋ 新会话</button><span>DeepSeek 课堂</span> <small id="image-default-notice">问题与相关学习资料将发送至模型服务，请勿填写敏感信息。</small><small id="image-policy" hidden>带图提问会把图片与问题交给 DeepSeek，使用一次教学额度。图片不会进入历史记录。请勿提供个人信息。</small></div>
+    <div class="live-notice"><span>DeepSeek 课堂</span> <small id="image-default-notice">问题与相关学习资料将发送至模型服务，请勿填写敏感信息。</small><small id="image-policy" hidden>带图提问将向 DeepSeek 发送图片与问题，使用一次教学额度。图片不会进入历史记录。请勿提交个人信息。</small></div>
     <div class="preview-only rr-public">公开体验 · 六个预设课题，无联网大模型。请勿输入真实学生资料。</div>
     <div class="chat-window" id="chat-window" tabindex="-1" aria-label="教学对话">
       <article id="opening">

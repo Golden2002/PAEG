@@ -2,6 +2,8 @@
 
 **v1.5.3-rc.1 · 2027 年 1 月 2 日**　[在线体验](https://paeg-teaching-lab.pages.dev/) · [候选版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.3-rc.1) · [上一个正式版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.2) · [魔搭创空间](https://www.modelscope.cn/studios/Golden2002/Emile_Novis) · [版本与验证](docs/v1.5.3.md)
 
+[课堂首页与字体样张](docs/reading-room/README.md)　比较宋体、黑体和宋黑混排，查看手机与桌面、浅色与深色主题。当前界面已在主分支更新，历史发布包保留原貌。
+
 > 当前公网环境供试用。验收中仍发现正误误判、遗漏题设和答复拦截。请核对关键结论，不宜直接用于评分。
 
 **2027 年 1 月 2 日课堂构建 novis-20270102.14**　[教师的人格与判断](docs/教育者人格与双重主体性.md) · [逐轮公网验收](docs/双重主体性与延迟迁移验收.md)

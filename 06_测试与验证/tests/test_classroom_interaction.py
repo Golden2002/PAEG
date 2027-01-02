@@ -400,6 +400,48 @@ class ClassroomInteraction(unittest.TestCase):
         self.assertEqual(p.input_value("#question-input"), "尚未发送的个人文字")
         self.assertEqual(len(self.fixture.turns), 2)
 
+    def test_profile_heading_clears_sticky_close(self):
+        p = self.load()
+        p.set_viewport_size(dict(width=320, height=568))
+        p.click("#profile-entry")
+        p.wait_for_selector("#desc-textarea")
+        header = p.locator("#student-profile > h3").bounding_box()
+        close = p.locator("#rr-side > button").bounding_box()
+        self.assertGreaterEqual(header["y"], close["y"] + close["height"])
+        self.assertLess(header["y"] + header["height"], 568)
+
+    def test_type_and_reading_width_across_themes(self):
+        p = self.load()
+        p.wait_for_function('document.querySelector(".rr-leaves")?.naturalWidth > 0')
+        p.evaluate("document.fonts.ready")
+        for face in ("NovisTitle", "NovisSignature"):
+            self.assertTrue(p.evaluate(
+                "family => [...document.fonts].some(f=>f.family===family && f.status==='loaded')", face))
+        for width in (320, 390, 768, 850, 940, 1131, 1440):
+            with self.subTest(width=width):
+                p.set_viewport_size(dict(width=width, height=800))
+                self.assertTrue(p.evaluate("""() => {
+                    const q = document.querySelector('#rr-question');
+                    return document.body.scrollWidth<=innerWidth && q.scrollWidth<=q.clientWidth+1 &&
+                       [...document.querySelectorAll('.topbar,.chat-header,.input-bar,.main>.sidebar')]
+                           .every(el=>['Top','Right','Bottom','Left'].every(
+                               side=>parseFloat(getComputedStyle(el)['border'+side+'Width'])===0));
+                }"""))
+        self.content = "### 位移与路程\n\n原路返回时，位移为零。\n\n$$v=0$$"
+        self.fixture.send("为什么平均速度是零？")
+        p.wait_for_selector(".md-content .katex")
+        for width in (320, 390, 1366):
+            p.set_viewport_size(dict(width=width, height=800))
+            for theme in ("dark", "light"):
+                with self.subTest(width=width, theme=theme):
+                    p.evaluate("t=>document.documentElement.dataset.theme=t", theme)
+                    self.assertTrue(p.evaluate("""() => {
+                        const md = document.querySelector('.msg.paeg .md-content');
+                        const size = s => parseFloat(getComputedStyle(md.querySelector(s)).fontSize);
+                        return size('h3')>size('p') && size('p')>=16 &&
+                           md.scrollWidth<=md.clientWidth+1 && document.body.scrollWidth<=innerWidth;
+                    }"""))
+
     def test_mobile_controls_and_sizing(self):
         p = self.load()
         for width,height in ((320,568),(390,844),(768,1024),(820,620),(1366,820)):

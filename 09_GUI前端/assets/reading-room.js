@@ -101,12 +101,9 @@ const ReadingRoom = (() => {
   // 以银杏扇形轮廓和叶脉、割线、力矢量绘制三幅课题插图。
   function plate(subject) {
     const lines = (count, fn) => Array.from({length: count}, (_, i) => fn(i)).join('');
-    const strokes = lines(75, i => `<path d="M${i * 4 - 100} 215l130 -224"/>`);
-    const sun = `<defs><clipPath id="sun"><circle cx="104" cy="108" r="91"/></clipPath></defs>
-      <circle cx="104" cy="108" r="91" fill="var(--sun)" stroke="none"/>
-      <g stroke="var(--clay)" stroke-width=".65" opacity=".5" clip-path="url(#sun)">${strokes}</g>
-      <g opacity=".45" stroke-width=".8"><path stroke-dasharray="3 4" d="M18 244h290M28 259V15"/>
-      <path d="M21 34h14M28 27v14M280 244h14M287 237v14"/></g>`;
+    if (subject === 'biology') {
+      return '<img class="rr-leaves" src="assets/icons/ginkgo.webp" width="950" height="825" alt="">';
+    }
     let figure;
     if (subject === 'book') {
       const leaves = lines(17, i => `<path d="M49 ${72+i*8}q56 -12 121 18q65 -30 121 -18"/>`);
@@ -116,24 +113,6 @@ const ReadingRoom = (() => {
         <g stroke-width=".85">${leaves}</g>
         <path d="M170 72v161M25 238q65 -20 145 15q80 -35 145 -15" stroke-width="1.5"/>
         <path d="M225 51v94l10 -11l10 8V47Z" fill="var(--clay)" stroke="none"/></g>`;
-    } else if (subject === 'biology') {
-      function vein(i) {
-        const t = i / 112;
-        const a = (t - .5) * 2.81;
-        const r = 150 + 23 * Math.sin(t * Math.PI) - 32 * Math.exp(-((i - 52) ** 2) / 6)
-          + 4.3 * Math.sin(29 * t) + 2.4 * Math.sin(i * 1.42) + 1.65 * Math.cos(i * .77);
-        const x = Math.round(170 + r * Math.sin(a));
-        const y = Math.round(201 - r * Math.cos(a));
-        return [x, y, `C${173 + Math.round(76 * Math.sin(a))} ${144 + Math.round(28 * a * a)} ${x - Math.round(16 * Math.sin(a))} ${y + 36} ${x} ${y}`];
-      }
-      figure = `<g transform="translate(9 -2) rotate(-16 170 170)">
-        <path d="M206 267Q167 225 170 200Q173 225 209 265Z" fill="currentColor"/>
-        <path d="M170 201${vein(0)[2]}${lines(113,i => 'L'+vein(i).slice(0,2).join(' '))}Q330 218 170 201Z" fill="var(--ink-wash)" stroke-width="1.3"/>
-        <g>${lines(113, i => `<path stroke-width="${i % 5 ? '.89' : '1.64'}" d="M170 201${vein(i)[2]}"/>`)}</g>
-        </g>
-        <path d="M204 83l38-54h77" stroke="var(--clay)" stroke-width=".9"/>
-        <text x="242" y="23" style="font:italic 12px Georgia,serif" fill="var(--clay)" stroke="none">Ginkgo biloba</text>
-        <circle cx="204" cy="83" r="3" fill="var(--clay)" stroke="none"/>`;
     } else if (subject === 'math') {
       figure = `<path d="M44 202Q159 234 284 25" stroke-width="3"/>
         <path stroke-dasharray="4 4" d="M160 243v-70h87v70M247 243V81"/>
@@ -146,7 +125,7 @@ const ReadingRoom = (() => {
         <circle cx="72" cy="226" r="17"/><circle cx="188" cy="226" r="17"/>
         <path d="M164 134h133l-16 -7m16 7-16 7" stroke="var(--clay)" stroke-width="3"/></g>`;
     }
-    return `<svg viewBox="0 0 340 290" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${sun}${figure}</svg>`;
+    return `<svg viewBox="0 0 340 290" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">${figure}</svg>`;
   }
   const greetings = {
     french: 'Bonjour ! Comment allez-vous ?',
@@ -175,8 +154,9 @@ const ReadingRoom = (() => {
     continuing = value;
     if (opening.hasAttribute('data-welcome')) renderOpening();
   }
-  const welcome = ['我是爱弥儿', '今天你想从什么问题开始学习？',
-    '你可以直接提问。如果你还没有明确的学习目标，我们也可以一起商量。'];
+  const openingQuestion = ['今天你想从', '什么问题开始学习？'];
+  const welcome = ['我是爱弥儿', openingQuestion.join(''),
+    '你可以直接提问，也可以和我一起制订学习计划。'];
   const topicButtons = topics.map(([subject, topic], i) => {
     const pick = () => {
       if (menu.open) menu.close();
@@ -226,7 +206,12 @@ const ReadingRoom = (() => {
     chatWin.setAttribute('role','tabpanel');
     chatWin.setAttribute('aria-labelledby','rr-mode-' + currentMode);
     byId('rr-kicker').textContent = mode?.[0] || (SUBJECT_LABELS[subject] + '　/　' + topic);
-    byId('rr-question').textContent = mode?.[1] || title;
+    const question = byId('rr-question');
+    question.textContent = mode?.[1] || title;
+    if (home) {
+      // 给介词宾语留出完整的一行，小屏仍允许在短语内换行。
+      question.replaceChildren(openingQuestion[0], el('span', openingQuestion[1], 'rr-focus'));
+    }
     byId('rr-context').textContent = home && continuing
       ? '可以接着上次的问题问。想从头开始时，直接说“本轮忽略历史”。'
       : mode?.[2] || clue;
@@ -444,7 +429,8 @@ const ReadingRoom = (() => {
     card.focus({preventScroll:true});
     menu.scrollTop = 0;
     sidebar.scrollTop = 0;
-    card.scrollIntoView({block:'nearest'});
+    // 长表单高于手机视口。对齐尾部会把标题滚到固定的关闭按钮下方。
+    if (!mobile.matches) card.scrollIntoView({block:'start'});
   };
   byId('delete-account').onclick = () => {
     if (root.dataset.account !== 'member') return;
