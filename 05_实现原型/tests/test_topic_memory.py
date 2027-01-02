@@ -118,3 +118,33 @@ def test_rejected_supplement_requires_edge_acknowledgement(edge, monkeypatch):
     profile.update(remember=False, topic_memory=True, memory_scope="off")
     after = ask("那现在能算了吗？")
     assert after["topic_route"] == "fresh" and not after["memory_used"]
+
+
+def test_persisted_classroom_rebuilds_cold_window_without_study_consent(edge, monkeypatch):
+    from services import live_classroom as live
+    client, headers, _ = edge
+    def ask(q, rows):
+        r = client.post("/api/teach", headers=headers, json={
+            "subject":"math", "concept":q, "_profile":{
+                "topic_memory":True, "class_context":rows, "remember":False,"memory_scope":"off"}})
+        assert r.status_code == 200
+        return r.json
+    first = "抽球概率题，盒子里有三个红球和五个白球。"
+    start = ask(first, [])
+    rows = [dict(q=first,a="先计算总数。",thread=start["_thread"],subject="math",intent="explain")]
+    monkeypatch.setattr(live, "_history", OrderedDict())
+    next_turn = ask("那刚才的抽球题里一共有几个球？", rows)
+    assert next_turn["_thread"] == start["_thread"]
+    assert next_turn["topic_route"] == "follow" and not next_turn["memory_used"]
+    assert ask("继续刚才的抽球题。", [])["topic_route"] == "fresh"
+    assert ask("本轮忽略历史，继续刚才的题。", rows)["topic_route"] == "isolated"
+
+
+def test_rebuild_is_bounded_and_topic_scoped():
+    rows = [dict(q=str(i),a="a"*2500,thread="c"*32,subject="math",intent="explain") for i in range(10)]
+    rows.append(dict(q="wrong",a="bad",thread="c"*32,subject="physics",intent="explain"))
+    rows.append(dict(q="wrong",a="bad",thread="invalid",subject="math",intent="explain"))
+    (topic,) = tm.restore_classroom(rows,100)
+    assert len(topic.messages) == tm.MAX_MESSAGES
+    assert topic.subject == "math" and "wrong" not in str(topic)
+    assert len(topic.messages[-1]["content"]) == 1500

@@ -100,6 +100,30 @@ def remember(cache, uid, scope, route, question, answer, intent, move, now):
         cache.popitem(last=False)
 
 
+def restore_classroom(rows, now):
+    """Build bounded subjects only from the edge's authenticated, completed exchanges."""
+    topics = {}
+    if not isinstance(rows, list):
+        return ()
+    for i, row in enumerate(rows[-8:]):
+        if not isinstance(row, dict) or not all(isinstance(row.get(k), str) and row[k]
+                for k in ("thread", "subject", "q", "a", "intent")):
+            continue
+        key, subject = row["thread"], row["subject"]
+        if not _TOPIC.fullmatch(key) or not re.fullmatch("[a-z_]{2,50}", subject):
+            continue
+        prior = topics.get(key)
+        if prior and prior.subject != subject:
+            continue
+        topics.pop(key, None)
+        messages = (*((prior.messages if prior else ())[-(MAX_MESSAGES-2):]),
+                    {"role": "user", "content": row["q"][:1200]},
+                    {"role": "assistant", "content": row["a"][:1500], "move": "normal"})
+        topics[key] = Topic(key, subject, messages, row["intent"][:40],
+                            prior.started if prior else now-8+i, now, prior.anchor if prior else row["q"][:240])
+    return tuple(topics.values())[-MAX_STACK:]
+
+
 def route(question, selected, threads, *, recalled="", edge_mode="", note_subject=""):
     """Select a single history or decline to guess. Threads are oldest first."""
     active = threads[-1] if threads else None

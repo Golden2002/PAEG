@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.14"
+CLASSROOM_BUILD = "novis-20270102.15"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -225,6 +225,10 @@ def events(core, data):
             _history, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
         conversations = () if isolated else topic_memory.topics_for(
             _conversations, uid, scope, time.monotonic(), reset=data.get("new_lesson") is True)
+    # An opened account lesson has its own authoritative, bounded window. Never
+    # blend the model process cache of a different login or a revoked note.
+    if scoped and "class_context" in profile and not data.get("new_lesson"):
+        threads = topic_memory.restore_classroom(profile["class_context"], time.monotonic())
     from services.teacher_conversation import direct_subject, topic
     from services.classroom_ocr import current_image
     direct = direct_subject(question, image=bool(current_image.get()))
@@ -282,6 +286,9 @@ def events(core, data):
     outcome = "cancelled"
     try:
         done = yield from _lesson(kernel, data, choice, scope)
+        if ("class_context" in profile and choice.mode != "clarify" and
+                can_store(done["learning_intent"], question) and not student._conversational):
+            done["_thread"] = choice.key
         outcome = "degraded" if done.get("warnings") else "completed"
     except Exception as exc:
         outcome = "failed"
