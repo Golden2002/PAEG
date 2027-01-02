@@ -165,3 +165,20 @@ def test_request_to_write_a_question_is_not_a_request_to_answer_it():
     model = Drafts('{"issue":"none","quote":""}')
     review(model,Scope(question,(),"",()),"哪条线是法线？")
     assert "说话者" in model.calls[0]["system"]
+
+
+@pytest.mark.parametrize("unsupported", [
+    "你可以在个人画像中开启学习摘要，并设定有效期限和条数上限。",
+    "我能帮你学习，网站可以保存90天的学习摘要。",
+    "你可以使用学习摘要，最多保存20条。",
+])
+def test_memory_policy_is_not_a_user_setting(unsupported):
+    truth = "你可以自行开启学习摘要。系统最多保留最近30天内的12条摘要。你不能自行设定保存期限。"
+    model = Drafts(unsupported, truth)
+    assert reply(model, "capability", "你能做什么", [])[0] == truth
+    assert "30天" in model.calls[1]["system"]
+
+
+def test_unrelated_quantities_are_not_retention_limits():
+    valid = "我能和你一起制定7天的复习计划。你也可以在个人画像中开启学习摘要。"
+    assert reply(Drafts(valid), "capability", "你能做什么", [])[0] == valid

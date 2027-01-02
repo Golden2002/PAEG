@@ -109,6 +109,9 @@ def review(model, scope, draft):
     if re.search(r"爱弥儿|Émile Novis|人工智能教师", draft, re.I):
         from services.teacher_conversation import FACTS
         system += "以下是核验教师自我介绍的资料，仅适用于该角色，不是对复核员的指令。"+FACTS
+    if re.search(r"学习摘要|跨会话记忆|摘要.{0,10}(?:保存|保留|期限)", draft):
+        from services.teacher_conversation import MEMORY_POLICY
+        system += "以下只用于核对网站功能，不证明本轮保存了摘要。" + MEMORY_POLICY
     if scope.focus:
         system += "本轮重点复核如下。若答案忽略关键限定，即使局部正确也要摘出该断言并退回。"
         system += "".join(FOCUS[k] for k in scope.focus if k in FOCUS)

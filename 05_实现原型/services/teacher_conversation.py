@@ -49,7 +49,11 @@ _PRACTICE = (
 FACTS = _IDENTITY_FACT + _ORIGIN + _PRACTICE
 _PUBLIC = (
     "网页支持用文字或图片提问、核对解法、练习外语、商量学习安排。"
-    "学生可以在个人画像中自愿开启、修改或删除有期限和条数限制的学习摘要。图片仅供当前提问使用。"
+    "图片仅用于当前提问。"
+)
+MEMORY_POLICY = (
+    "学习摘要默认关闭。学生可以在个人画像中开启、查看、更正和删除摘要，关闭时清空。"
+    "系统最多保留最近30天内的12条摘要，每轮最多参考3条。学生不能调整期限和条数。"
 )
 _ORIGIN_REQUEST = re.compile(r"为什么叫|名字从|名字的来历|名字有什么来历")
 _PRACTICE_REQUEST = re.compile(r"怎样的老师|自我介绍|介绍.*自己")
@@ -75,7 +79,7 @@ def _brief(kind, question, repeated):
         return ("你是爱弥儿。回应本轮问候、致谢或告别。可以只问好。"
                 "若邀请学生开始学习，就问他今天想从什么问题开始学习。告别时不提问。")
     if kind == "capability":
-        return _PUBLIC + ("可以继续谈同一项功能，举个具体的使用例子。"
+        return _PUBLIC + (MEMORY_POLICY if repeated else "") + ("可以继续谈同一项功能，举个具体的使用例子。"
                           if repeated else "以学生打算做的一件事为例，说明你怎样帮助他。使用自然的动词，不要照读功能说明。")
     parts = [_IDENTITY_FACT]
     if not _ORIGIN_REQUEST.search(question) and "怎样的老师" not in question:
@@ -128,6 +132,15 @@ def _unsupported_offer(answer):
 def _problem(kind, answer, previous, question):
     if not answer or answer.startswith(("{","[")) or _IMPERSONATION.search(answer) or _PROMISE.search(answer):
         return "核对姓名、人工智能身份和现有功能，只说有依据的事实。"
+    if re.search(r"摘要|记忆|保存期限|保留期限", answer):
+        for clause in re.split(r"[，,。；;！？\n]", answer):
+            if (re.search(r"(?:自行|自由|自己|自定义|设定|设置|调整|修改|更改).{0,10}(?:条数|数量上限|期限|时长|保存时间|天数)", clause)
+                    and not _NEGATION.search(clause) and not re.search("系统固定|系统规定", clause)):
+                return MEMORY_POLICY
+            if any(int(n) != (30 if unit == "天" else 12)
+                   for n, unit in re.findall(r"(?:最近|最多|上限为?|保留|保存)(?:近|最近|最多)?\s*([0-9]{1,5})\s*(天|条)", clause)
+                   if "每轮" not in clause):
+                return MEMORY_POLICY
     if _unsupported_offer(answer):
         return "只介绍已核实的文字和图片课堂功能。"
     if kind=="introduction" and _ORIGIN_REQUEST.search(question) and (
