@@ -22,10 +22,29 @@ def _pair(text):
     return values
 
 
+def pair_products(text):
+    """A conditional arithmetic witness. Units and the operation must match."""
+    from services.response_scope import verdict_only
+    if not verdict_only(text) or _SKIP.search(text) or len(_NUMBER.findall(text)) != 4:
+        return ""
+    pairs = re.findall(
+        r"([0-9]{1,9}(?:[.][0-9]{1,5})?)\s*(千米|厘米|毫米|米|秒|分钟|千克|克|升|毫升|个|件|本|人|瓶|盒|箱|杯|元|份|张|支|牛|吨|次)", text)
+    if len(pairs)!=4:
+        return ""
+    (a,x),(b,y),(c,z),(d,w) = pairs
+    if x==y or sorted([x,y])!=sorted([z,w]):
+        return ""
+    left,right = Fraction(a)*Fraction(b),Fraction(c)*Fraction(d)
+    return (f"若这两组都应按乘积比较，精确算术为 {a}×{b}={left}，{c}×{d}={right}。"
+            "请独立核查单位和适用规律。计算相符不能证明选取的关系适用于题意。")
+
+
 def checks(scope):
     """Never infer units, chronology or truth from the order of two numbers."""
-    if not scope or not _COMPARISON.search(scope.current):
+    if not scope:
         return ""
+    if not _COMPARISON.search(scope.current):
+        return pair_products(scope.current)
     values = _pair(scope.current)
     if len(values) < 2 and _CONTINUE.search(scope.current) and not _SKIP.search(scope.current):
         for turn in reversed(scope.dialogue):

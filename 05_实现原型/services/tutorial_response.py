@@ -272,7 +272,7 @@ def respond(model, prompt, question):
         # copy of the same prompt with every prior repair instruction.
         compact = ("根据本轮问题重新组织简明的回答，核对题设和学生实际请求。"
                    "保留学生指定的格式和限定。不要复述此前的修改意见。")
-    from services.discourse import Frame
+    from services.discourse import Frame, needs_editor, EDIT
     from llm_api import ModelError
     format_retried = False
     if verdict:
@@ -430,7 +430,11 @@ def respond(model, prompt, question):
             checks += 1
             if approved and issue != "none":
                 return deliver(*approved)
-            if issue == "surplus":
+            if approved:
+                if not answer or len(answer)>=len(approved[0]):
+                    return deliver(*approved)
+            if issue == "surplus" or (issue=="none" and not attempt and
+                    needs_editor(question,answer) and not visual and not days and not verdict):
                 # A stylistic observation is an approval, never a factual failure.
                 # Give an initial answer at most one optional, independently
                 # verified revision. No post-validation edits or sentence cuts.
@@ -438,8 +442,10 @@ def respond(model, prompt, question):
                 if attempt or ask or stem or sentences or Frame(question).detailed:
                     return deliver(answer, control)
                 approved = answer, control
-                system = original_system + "\n" + evidence_review.FIX[issue]
-                user = prompt.user
+                # Separate the editing context from the planner, profile and
+                # private history. Re-run all checks before using the revision.
+                system = EDIT
+                user = json.dumps({"student_request":question,"draft":answer},ensure_ascii=False)
                 continue
             if issue != "none":
                 if (checks == 2 and not compact) or attempt == 2:
