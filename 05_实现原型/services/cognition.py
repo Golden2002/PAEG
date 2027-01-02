@@ -97,7 +97,8 @@ def check_submission(text, intent, state):
                  r"讲解|帮我改|给出|推导一下|换个|翻译|扮演|帮我写|改写成.{0,5}(?:句|文字)", own):
         return False
     from services.dialogue_strategy import self_revision
-    if self_revision(own) or re.search(r"给.{0,6}(?:提示|线索)|只问|问我", own):
+    from services.response_scope import withholds_condition
+    if self_revision(own) or withholds_condition(own) or re.search(r"给.{0,6}(?:提示|线索)|只问|问我", own):
         return False
     bounds = boundaries(own)
     if bounds.recall_facts or bounds.premise_only or bounds.compare or bounds.defer_solution:

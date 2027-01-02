@@ -203,6 +203,10 @@ def respond(model, prompt, question):
     move = None if verdict else prompt.trace.get("scaffold")
     reserved = not (verdict or stem or prompt.trace.get("close_feedback")) and (prompt.trace.get("reserve_work") or
                 reserve_work(question, intent, action_key, move))
+    from services.response_scope import withholds_condition
+    if reserved and withholds_condition(question):
+        rules.append("学生要自己找出缺少的条件。可以分开核对所问的正误，只提示如何检查已有理由是否足够。"
+                     "不要点明缺少的判据、引入新数值或列出备选解法。可请学生自行寻找反例，不给出反例。")
     if reserved and action_key != "probe" and move != "one_change" and not ask:
         rules.append(RESERVE_GUIDE)
     leave_calculation = operation_choice(move, question)
@@ -272,8 +276,8 @@ def respond(model, prompt, question):
         if verdict:
             compact = VERDICT_GUIDE
         elif prompt.trace.get("close_feedback") and not reserved:
-            compact = ("先核对学生最新给出的结论和理由。已解释清楚时用一两句说明判断依据，"
-                       "无须重演计算或重复追问；只在仍有分歧处说明需修改的地方。")
+            compact = ("先核对学生最新给出的结论和理由。依据完整时只用一句话确认核心关系，"
+                       "省去已提交的反例、计算与推导，不重复追问。只在仍有分歧处说明需修改的地方。")
         elif action_key == "probe":
             compact = ("只邀请学生独立说明上一步的理由。保留原题的对象，省去运算、结论和后续练习。")
         elif move == "one_change":
@@ -506,6 +510,8 @@ def respond(model, prompt, question):
                 if not answer or len(answer)>=len(approved[0]):
                     return deliver(*approved)
             edit = coaching_edit(action_key, move, question, answer)
+            if prompt.trace.get("close_feedback") and len(answer)>75 and not edit:
+                edit = "保留关键判断与必要条件，用一句话直接核对学生尚需确认的依据。删除已说清的例子和计算。"
             if issue == "surplus" or (issue=="none" and not attempt and
                     (edit or needs_editor(question,answer)) and not visual and not days and not verdict):
                 # A stylistic observation is an approval, never a factual failure.

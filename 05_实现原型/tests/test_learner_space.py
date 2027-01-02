@@ -172,3 +172,26 @@ def test_repetition_rejected_as_misattribution_without_marking_understanding():
     m = Replies(json.dumps(dict(issue="attribution", quote=draft)))
     assert review(m, scope, draft) == ("attribution", draft)
     assert "已提交" in m.calls[0]["system"] or "已经提交" in m.calls[0]["system"]
+
+
+def test_negative_instruction_cannot_be_reinterpreted_as_direct_request():
+    from services.response_scope import withholds_condition
+    q = "正方形的面积为121。先核对我的想法，别把缺少的条件直接告诉我。"
+    assert withholds_condition(q) and reserve_work(q,"feedback","normal",None)
+    assert reveals_work(q,"先看看边长能不能取到11。")
+    assert reveals_work(q,"检查边长是否为１１。")
+    assert not reveals_work(q,"请检查你所用的条件是否足以确定边长。")
+    assert not withholds_condition(q+"现在请直接给出完整方法。")
+    assert not withholds_condition("他说“别把方法告诉我”。请你完整讲解。")
+    assert not withholds_condition("不要只给关键条件，请详细说明理由。")
+
+
+def test_hints_can_request_a_counterexample_but_cannot_supply_it(monkeypatch):
+    from services import evidence_review
+    q = "我认为所有四的倍数也是八的倍数。只提示我需要检查什么，不要直接告诉我反例的关键数值。"
+    p = SimpleNamespace(system="课堂", user="{}", trace={"layers":[]}, evidence_scope=Scope(q, (), "", ()))
+    accepted = []
+    monkeypatch.setattr(evidence_review, "review", lambda model, scope, draft: (accepted.append(draft) or "none",""))
+    safe = "你可以自己选几个满足前提的数，检验它们是否一定满足结论。"
+    assert respond(Replies("想想12是否满足结论。", safe), p, q) == safe
+    assert accepted == [safe]

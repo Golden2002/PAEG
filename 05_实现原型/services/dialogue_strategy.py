@@ -171,11 +171,13 @@ RESERVE_GUIDE = (
 
 def reserve_work(question, intent, action, scaffold, description=""):
     """Protect one learner-owned step, never infer it from a low score."""
-    from services.response_scope import _QUOTED, boundaries
+    from services.response_scope import _QUOTED, boundaries, withholds_condition
     if action in ("wait", "clarify") or intent not in ("explain", "feedback", "language"):
         return False
     own = _QUOTED.sub("", question)
     scope = boundaries(own)
+    if not _ROLE.search(own) and withholds_condition(own):
+        return True
     if scope.premise_only or scope.recall_facts or _ROLE.search(own):
         return False
     if scope.defer_solution or scaffold == "one_change" or self_revision(own):
@@ -220,5 +222,13 @@ def reveals_work(question, answer, scope=None):
     if any(expr not in source for expr in re.findall(arithmetic, text)):
         return True
     known = set(re.findall(number, source))
+    from services.response_scope import withholds_condition
+    if withholds_condition(question):
+        # A new factor, threshold or exponent can give away the entire
+        # missing test without an equality or a computed final answer.
+        # List numbering is typography, not a supplied mathematical value.
+        plain = re.sub(r"(?m)^\s*\d+[、.)）]\s+(?!\d)", "", answer)
+        if set(re.findall(number, compact(plain))) - known:
+            return True
     assertions = rf"(?:[=≈]|算得|得到|应为|应是|等于|是|为|变成|增加到|减少到|乘以|除以|加上|减去)[:为是]?(-?{number})"
     return any(value not in known for value in re.findall(assertions, text))

@@ -38,6 +38,25 @@ class Boundaries:
             yield "这次只更新题设。确认最新条件，保持其他条件不变，不据此评价学生的推理。"
 
 
+def withholds_condition(text):
+    """Resolve the polarity of a withheld intermediate step clause by clause.
+
+    A request to check a verdict can coexist with a request to withhold
+    its justification. An embedded 'tell me' must not cancel negation.
+    """
+    reserved = False
+    for clause in re.split(r"[,，。；;!！?？\n]", _QUOTED.sub("", text)):
+        if re.search(r"不(?:要|用|必|需|许)|别|请勿|勿|暂不|先不", clause):
+            if re.search(r"条件|判据|依据|规则|方法|步骤|中间量|关键|证明|推导|缺少|缺的|公式|变量|判别式", clause):
+                if not re.search(r"(?:不要|别|不用)(?:只|仅)|不用保留|别隐瞒|不要省略", clause):
+                    reserved = True
+        elif re.search(r"只(?:需|要)?(?:提醒|提示|告诉我|指出).{0,9}(?:核对|检查|方向|思路)",clause):
+            reserved = True
+        elif re.search(r"(?:现在|改为|还是|直接|请|再|然后).{0,4}(?:给出|讲解|告诉我|说明|写出|解释)", clause):
+            reserved = False
+    return reserved
+
+
 def boundaries(text):
     clean = _QUOTED.sub("", text)
     defer = False
