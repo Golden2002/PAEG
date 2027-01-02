@@ -323,6 +323,21 @@ def respond(model, prompt, question):
         system, user = evidence_review.reground(
             scope, (), "从上一轮挑出需要判断的具体对象或条件，只提一个简短问题，邀请学生说明依据。不泛问理解了哪一步。"
             "若上轮已经提问，不重复原问，可以改问理由。不要给出计算、答案或对学生的评价。")
+    # For bounded feedback, avoid the conflict between a general instruction
+    # to teach the rule and a current request to let the learner discover it.
+    # Reuse the current evidence scope and run the standard approval pipeline.
+    from services.response_scope import feedback_goal
+    bounded = ""
+    if (scope and scope.current and not (ask or visual or stem or days or sentences or verdict)
+            and intent in ("feedback", "explain", "language") and action_key not in ("wait", "clarify")):
+        bounded = feedback_goal(question)
+        if bounded:
+            from dataclasses import replace
+            scope = replace(scope, reserve_work=True, close_feedback=False)
+            reserved = True
+            compact = bounded
+            system, user = evidence_review.reground(scope, (), bounded)
+            original_user = user
     original_system = system
     approved = None
 
@@ -502,7 +517,7 @@ def respond(model, prompt, question):
                         goal += RESERVE_GUIDE
                     # Regenerate from original evidence, never show the
                     # rejected text to the student or the next draft.
-                    system, user = evidence_review.reground(scope, rules, goal)
+                    system, user = evidence_review.reground(scope, () if bounded else rules, bounded or goal)
                     continue
             if approved and issue != "none":
                 return deliver(*approved)
@@ -549,11 +564,13 @@ def respond(model, prompt, question):
         if (compact and attempt == 1 and scope.current and not visual
                 and revision != "none" and action_key != "wait"):
             system, user = evidence_review.reground(scope, rules, compact)
+            if bounded:
+                system, user = evidence_review.reground(scope, (), bounded)
             # Avoid reintroducing the rejected excerpt or referring to it.
             if revision in evidence_review.FIX:
                 system += "\n" + evidence_review.FIX[revision]
             continue
-        if compact and attempt == 1:
+        if compact and attempt == 1 and not bounded:
             # A fresh context excludes rejected text, never the original constraints.
             user = original_user
             system = (prompt.system + '\n' + '\n'.join(rules)

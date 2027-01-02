@@ -121,3 +121,34 @@ def render_verdict(answer):
     if re.search("更正|不对|错误|不成立|不正确|算错|有误|说错|应改|漏掉|再想|重新判断|[？?]",tail):
         return answer
     return first[1]+"。"
+
+
+def feedback_goal(text):
+    """Identify a request to judge work while preserving ownership of the reason.
+
+    The returned instruction scopes the teacher's task, not the subject or
+    the verdict. The model must still assess the submission from evidence.
+    """
+    from services.dialogue_strategy import self_revision
+    own = _QUOTED.sub("", text)
+    if not (re.search(r"判断|核对|对不对|对吗|理由|根据|成立|判一下|分析结果|正误|够不够|充分", own)
+            and re.search(r"因为|依据|根据|理由|规则|条件|所以|推理|论证|证明", own)):
+        return ""
+    # Last explicit change of mind wins. Do not inherit this across turns.
+    if re.search(r"(?:现在|还是|改为|然后|接着)(?:请|你|直接|再|给我|帮我){0,4}(?:讲解|给出|写出|解释|说明)", own):
+        return ""
+    hint = bool(re.search(r"只.{0,5}(?:提示|思路|检查)|给.{0,6}(?:提示|思路)", own))
+    edit = self_revision(own)
+    silent = bool(re.search(r"(?:不用|不必|不要|暂不|别|无需).{0,5}(?:提示|线索|提醒)|"
+                            r"(?:自己|留给我).{0,4}(?:找|判断|想一想)|(?:先别|不要|别).{0,5}(?:告诉我|说出|说明|比较)", own))
+    if not (edit or withholds_condition(own) or silent):
+        return ""
+    if re.search(r"不用自己|无需自己|不想自己|不要只|不必只", own):
+        return ""
+    goal = ("按本轮要求分别判断学生提出的结论是否正确、所给理由是否充分。"
+            "先独立使用题目已给的全部条件核对，学生的论证不充分不代表无法判断结论。"
+            "只提交一句简短、完整的中文判断，明确指出各项正误，不复述题目或给出推导、反例、候选答案、数值和决定性规则。")
+    if hint or (edit and not silent):
+        goal += ("可以另加一句极短的检查建议，只指出一个确实有用的观察对象或检查方式，"
+                 "不说判断标准、条件或解法，不以二选一的方式给出答案。")
+    return goal

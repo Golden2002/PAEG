@@ -195,3 +195,27 @@ def test_hints_can_request_a_counterexample_but_cannot_supply_it(monkeypatch):
     safe = "你可以自己选几个满足前提的数，检验它们是否一定满足结论。"
     assert respond(Replies("想想12是否满足结论。", safe), p, q) == safe
     assert accepted == [safe]
+
+
+def test_limited_feedback_reuses_evidence_without_a_full_demonstration(monkeypatch):
+    from services import evidence_review
+    q = "我觉得这个推论成立，因为只剩下这一种情况。请判断结论和理由，判断条件留给我自己找，暂时不用提示。"
+    scope = Scope(q, (), "", ())
+    p = SimpleNamespace(system="完整讲解每个步骤",user="{}",trace={"layers":[]},evidence_scope=scope)
+    accepted = []
+    monkeypatch.setattr(evidence_review, "review", lambda model, scope, draft:
+                        (accepted.append(scope) or "none", ""))
+    model = Replies("结论成立，给出的理由还不充分。")
+    assert respond(model,p,q) == "结论成立，给出的理由还不充分。"
+    assert accepted[0].reserve_work and accepted[0].current == q
+    assert "完整讲解每个步骤" not in model.calls[0]["system"]
+    assert "反例" in model.calls[0]["system"]
+
+
+def test_no_inheritance_of_limited_feedback():
+    from services.response_scope import feedback_goal
+    q = "我因为这个条件得出结论。请判断理由对不对，我要自己找判断条件。"
+    assert feedback_goal(q)
+    assert not feedback_goal(q+"现在请你给出完整讲解。")
+    assert not feedback_goal("老师说“"+q+"”这句话是什么意思？")
+    assert not feedback_goal("这个依据我已经讲过。请解释我的理由为什么错。")
