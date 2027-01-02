@@ -56,3 +56,58 @@ def resolve(model, scope):
     except Exception:
         # A resolver outage cannot authorize a guessed entity or skip verification.
         return scope
+
+
+# The finite form below intentionally excludes relative clauses, reflexives,
+# infinitive complements, coordinated verbs and exceptional participles.
+_SIMPLE = re.compile(
+    r"\bles\s+(?:ai|as|a|avons|avez|ont|avais|avait|avaient|avions|aviez)\s+"
+    r"([a-zà-öø-ÿ]{2,}é)(?:e?s?)\b(?=\s*(?:[.!?,;。！？；，]|$|à\b|au\b|aux\b|dans\b|pour\b|sur\b|en\b|avec\b|chez\b))",
+    re.I)
+
+
+def agreement(scope):
+    """Return conditional forms, never a guessed gender or a canned sentence."""
+    if not scope or "agreement" not in scope.focus:
+        return None
+    stems = _SIMPLE.findall(scope.current.lower())
+    if len(stems) != 1 or stems[0] == "été":
+        return None
+    stem = stems[0]
+    ref = scope.referent or {}
+    gender = "unknown"
+    if (ref.get("mention", "").casefold() in {"les", "它们", "她们", "他们"}
+            and ref.get("role") == "direct" and ref.get("number") == "plural"):
+        gender = ref.get("gender", "unknown")
+    return stem, gender
+
+
+def forms_guide(pair):
+    if not pair:
+        return ""
+    stem, gender = pair
+    return ("\n词形核对。先独立检查 les 是否为该过去分词的前置直接宾语。若是，阳性复数为 "
+            + stem + "s，阴性复数为 " + stem + "es。"
+            + {"f": "定位到的先行词为阴性复数，请核实后使用阴性复数形式。",
+               "m": "定位到的先行词为阳性复数，请核实后使用阳性复数形式。"}.get(
+                   gender, "若未给出名词的语法性别，两种写法都应说明适用条件。"))
+
+
+def mismatch(pair, draft):
+    """Check the inflection against the stated or located features before review."""
+    if not pair:
+        return False
+    stem, gender = pair
+    text = re.sub(r"[*_`]", "", draft.casefold())
+    # An explicit two-case explanation can legitimately contain both forms.
+    feminine = "阴性复数" in text
+    masculine = "阳性复数" in text
+    if feminine and masculine:
+        return False
+    if gender not in ("f", "m"):
+        if not (feminine or masculine):
+            return False
+        gender = "f" if feminine else "m"
+    expected = stem + ("es" if gender == "f" else "s")
+    forms = re.findall(r"(?<![a-zà-öø-ÿ])" + re.escape(stem) + r"e?s?(?![a-zà-öø-ÿ])", text)
+    return bool(forms and expected not in forms)

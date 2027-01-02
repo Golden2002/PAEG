@@ -145,6 +145,9 @@ def review(model, scope, draft):
     if re.search(r"学习摘要|跨会话记忆|摘要.{0,10}(?:保存|保留|期限)", draft):
         from services.teacher_conversation import MEMORY_POLICY
         system += "以下只用于核对网站功能，不证明本轮保存了摘要。" + MEMORY_POLICY
+    if "agreement" in scope.focus:
+        from services.referent import agreement, forms_guide
+        system += forms_guide(agreement(scope))
     if scope.referent:
         from services.referent import GUIDE
         system += GUIDE + "如果词形或数值与已经定位的对象不符，即使说明了一般规则，也必须退回。"

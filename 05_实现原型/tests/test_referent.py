@@ -46,3 +46,38 @@ def test_shared_evidence_without_exposing_anchor_in_trace():
     assert len(model.calls) == 3
     assert all(json.loads(raw)["referent"] == GOOD for raw in model.calls[1:])
     assert "fleurs" not in str(msg.trace)
+
+
+def test_conditional_forms_and_visible_draft_agree():
+    from services.referent import agreement, mismatch
+    scope = replace(SCOPE, focus=("antecedent", "agreement"), current="Nous les avons dessiné. 过去分词怎么配合？")
+    pair = agreement(resolve(Resolver(GOOD), scope))
+    assert pair == ("dessiné", "f")
+    assert mismatch(pair, "Nous les avons **dessinés**.")
+    assert not mismatch(pair, "Nous les avons **dessinées**.")
+    masculine = agreement(resolve(Resolver(dict(GOOD, gender="m")), scope))
+    assert mismatch(masculine, "Nous les avons dessinées.")
+    assert not mismatch(masculine, "Nous les avons dessinés.")
+    assert not mismatch(agreement(scope), "阴性复数为 dessinées，阳性复数为 dessinés。")
+    assert not agreement(replace(scope, current="Je les ai écouté chanter."))
+    assert not agreement(replace(scope, current="Je les ai pris."))
+    assert not agreement(replace(scope, current="Je les ai rangé. Je les ai lavé."))
+
+
+def test_inflection_repair_precedes_independent_review():
+    scope = replace(SCOPE, focus=("antecedent", "agreement"), current="Je les ai dessiné. 过去分词怎么配合？")
+    msg = Messages("课堂", "{}", {"layers":[]}, evidence_scope=scope)
+
+    class Model(Resolver):
+        def chat(self, system, messages, **kwargs):
+            if "你只负责指代消解" in system:
+                return json.dumps(GOOD)
+            if "课堂证据复核员" in system:
+                assert "dessinées" in json.loads(messages[0]["content"])["draft"]
+                return '{"issue":"none","quote":""}'
+            self.calls.append(system)
+            return "Je les ai dessinés." if len(self.calls) == 1 else "Je les ai dessinées."
+
+    model = Model(GOOD)
+    assert "dessinées" in respond(model,msg,scope.current)
+    assert len(model.calls)==2

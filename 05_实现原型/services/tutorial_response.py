@@ -249,6 +249,11 @@ def respond(model, prompt, question):
             # Keep untrusted spans in a JSON user message, including on repair.
             user = json.dumps(dict(json.loads(user), referent=scope.referent), ensure_ascii=False)
             system += "\n" + REFERENCE_GUIDE
+    from services.referent import agreement, forms_guide, mismatch
+    pair = agreement(scope) if "agreement" in focus else None
+    if pair:
+        rules.append(forms_guide(pair))
+        system += rules[-1]
     original_user = user
     # Retain the three-draft ceiling. A local check or drawing prompt may
     # switch to a minimal response if two ordinary drafts fail the same gate.
@@ -429,6 +434,8 @@ def respond(model, prompt, question):
             errors.append("删除引文序号。")
         if evidence_review.invented_procedure(question,answer):
             errors.append("本轮没有展示具体算法。删除对学生实际做法的归因，只说明题设、已知结果和需要核对的条件。")
+        if mismatch(pair, answer):
+            errors.append("改句中的分词与前置直接宾语的性数不一致。请核对后重写。" + forms_guide(pair))
         if evidence_review.retracts_draft(answer):
             errors.append("同一稿中存在相互否定的结论。请重新核对后只保留正确结论及必要依据。")
         violation = evidence_review.focus_issue(focus, answer)
