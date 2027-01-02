@@ -66,7 +66,7 @@ def test_proposal_preserves_student_when_teacher_disagrees(edge, monkeypatch, st
             content = json.dumps(dict(kind="transfer", evidence="s3", basis="s2", change="s1",
                                      earlier="整箱质量减去纸箱质量", outcome="correct", warrant="correct",
                                      origin="independent", check="consistent", related=True))
-        elif "复核已经送达" in system:
+        elif "复核即将送达" in system:
             content = json.dumps(dict(outcome=["s3","correct","t1","correct"],
                                       warrant=["s2","correct","t2",verdict],origin="independent"))
         elif "教学助手" in system:
@@ -97,3 +97,50 @@ def test_proposal_preserves_student_when_teacher_disagrees(edge, monkeypatch, st
     assert result["cognition"]["warrant"] == ("unknown" if conflict else "correct")
     assert note["effect"]["feedback"] == ("none" if conflict else "observed")
     assert "我认为水有三百克" in note["fallback"]
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("repeat", [False,True])
+def test_repair_before_the_first_public_chunk(edge,monkeypatch,stream,repeat):
+    client, headers, model = edge
+    original = model._send
+    bad = "请再说明应该用哪两个量进行计算。" if repeat else "水的质量正确。你用总质量减去空杯质量的理由不成立。"
+    good = "质量正确。总质量减去空杯质量的做法也正确。"
+    seen = []
+
+    def send(req):
+        system = json.loads(req.data)["messages"][0]["content"]
+        if "学习证据核对员" in system:
+            content = json.dumps(dict(kind="reason", evidence="s3", basis="s2",
+                                      outcome="correct", warrant="correct", origin="independent",
+                                      check="consistent",related=False))
+        elif "复核即将送达" in system:
+            first = len(seen)==1
+            obj = dict(outcome=["s3","correct","t1","correct","same"],origin="independent",
+                       warrant=["s2","correct","t2","incorrect" if first else "correct","same"])
+            if first and repeat:
+                obj.update(outcome=["s3","correct","","unknown","absent"],
+                           warrant=["s2","correct","","unknown","absent"],repeat_probe="t1")
+            content=json.dumps(obj)
+        elif "先核对学生最新给出的" in system or "请独立回答学生的当前问题" in system:
+            content = good if seen else bad
+            seen.append(content)
+        else:
+            return original(req)
+        reply = dict(choices=[dict(message=dict(content=content))],model="deepseek-flash",usage={"total_tokens":50})
+        return io.BytesIO(json.dumps(reply).encode())
+
+    monkeypatch.setattr(model,"_send",send)
+    question="杯和水共四百克且空杯一百克。因为总质量减去空杯质量就是水的质量。我认为水有三百克。"
+    response=client.post("/api/teach"+("/stream" if stream else ""),headers=headers,
+                         json=dict(subject="physics",concept=question,new_lesson=True))
+    if stream:
+        result=json.loads(response.text.split("event: done\ndata: ")[1].strip())
+        public="".join(json.loads(b.partition("\ndata: ")[2])["content"] for b in response.text.split("\n\n")
+                       if b.startswith("event: presentation\n"))
+    else:
+        result=response.json
+        public=json.dumps(result,ensure_ascii=False)
+    assert seen==[bad,good] and good in public and bad not in public
+    assert result["alignment"]["status"]=="aligned"
+    assert result["evidence_review"]["revision"]==("repeated_probe" if repeat else "judgment")

@@ -119,3 +119,18 @@ def test_symbolic_evidence_is_not_a_number_filter():
     assert not collect("我的邮箱是 qa@example.org")
     finding.judgment = "reproduction"
     assert not collect("")
+
+
+def test_language_keeps_the_learners_own_grammatical_reason_only():
+    finding = SimpleNamespace(checked=True, evidence="quoted", signal="reason", judgment="reasoned", origin="assisted")
+    original = "原句：Nous sommes parties."
+    because = "因为主语是阴性复数，所以过去分词需要配合"
+    def note(q):
+        return memory.preserve_language_basis(original, q, "french", "language", finding)
+    assert note("我写 Nous sommes parties.。"+because+"。").endswith(because)
+    for extra in ("我的邮箱是 a@test.org。", "请不要保存。", "我的学校名是某某。"):
+        assert note(because+"。"+extra) == original
+    assert note("因为我今天很累，所以读不下去。") == original
+    assert note("请告诉我为什么用这个过去分词。") == original
+    finding.origin = "echo"
+    assert note(because+"。") == original

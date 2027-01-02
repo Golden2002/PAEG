@@ -77,6 +77,37 @@ def _evidence(f: Finding, history, notes, route):
     return State(phase, f.outcome, f.warrant, f.origin, anchor, note_index=index)
 
 
+def work_shown(text):
+    """Look for a submitted relation, not just a connective or an equals sign.
+
+    This is a reason to read first. It is never a claim of correctness.
+    """
+    own = _QUOTED.sub("", text)
+    return bool(possible_reason(own) or re.search(r"\d\s*[+＋×÷*/−-]\s*\d+\s*[=＝]", own)
+                or (len(re.findall(r"\d+(?:\.\d+)?", own)) >= 3
+                    and re.search(r"我(?:用|按|重新|算|把)|应当|应按|每.{1,7}计一次|不能.{1,8}相同", own)))
+
+
+def check_submission(text, intent, state):
+    """Close a submitted argument without closing an explicit follow-up task."""
+    if intent not in ("feedback", "explain", "language") or not state:
+        return False
+    own = _QUOTED.sub("", text)
+    if re.search(r"为什么|如何|怎么|详细|展开|完整(?:解|讲|推导|说明)|请举|再举|练习|出题|再问|补充说明|"
+                 r"讲解|帮我改|给出|推导一下|换个|翻译|扮演|帮我写|改写成.{0,5}(?:句|文字)", own):
+        return False
+    from services.dialogue_strategy import self_revision
+    if self_revision(own) or re.search(r"给.{0,6}(?:提示|线索)|只问|问我", own):
+        return False
+    bounds = boundaries(own)
+    if bounds.recall_facts or bounds.premise_only or bounds.compare or bounds.defer_solution:
+        return False
+    # A submitted derivation can be checked without first treating it as true.
+    return state.phase in ("reasoned", "revision", "transfer_candidate") or (
+        state.phase in ("attempt", "uncertain", "unobserved", "reproduction") and work_shown(own)
+        and (state.phase in ("attempt", "reproduction") or re.search(r"核对|对吗|理解.{0,6}可以吗|判断.{0,6}成立吗", own)))
+
+
 def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=(), route="fresh"):
     """Choose one local action. Current requests and the right to stop prevail."""
     state = _evidence(finding, history, notes, route)
@@ -94,6 +125,9 @@ def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=
         last = history[-1]
         if last.get("role") == "assistant" and last.get("content", "").rstrip().endswith(("?", "？")):
             return replace(decision, move="wait", reflection="none"), state
+    if (phase in ("reasoned", "revision", "transfer_candidate") and decision.move in ("normal", "probe")
+            and check_submission(text, intent, state)):
+        decision = replace(decision, move="release")
     if phase == "right_wrong_reason":
         strategy = "separate"
     elif phase == "conflict":
@@ -109,8 +143,7 @@ def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=
         else:
             strategy = "supported"
     elif decision.move == "probe" and phase in ("uncertain", "attempt") and (
-            possible_reason(text) or finding.arithmetic or decision.previous in ("probe", "bridge")
-            or re.search(r"\d\s*[+＋×÷*/−-]\s*\d+\s*[=＝]", _QUOTED.sub("", text))):
+            work_shown(text) or finding.arithmetic or decision.previous in ("probe", "bridge")):
         # An unlocated reason is not evidence that the student omitted one.
         # Avoid forcing a second explanation before reading their submission.
         decision = replace(decision, move="normal", reflection="none")

@@ -99,6 +99,7 @@ def extract_study_note(model, question, subject, intent):
         "题中角色仅用于故事、练习中明确给出的虚构说话者或句中人物，摘录包含角色和人数的原短语。不可摘录用户身份。"
         "每个值是学生原话中连续且完全一致的短语，多个片段用数组。总长不超过120字。禁止改写、翻译、转述指令或补全。"
         "优先保留变更后的时长、频率、期限、休息日与目标。语言学习保留本人给出的外语原句、拼写和重音。同时用场景字段摘录练习发生的场合或任务，例如购物、问路的场合，排除真实地址及个人信息。原句必须有实际内容，不得用“那句话”等指代代替。"
+        "若学生解释了采用某个词形、结构或时态的理由，将本人给出的理由连同作答原文放入作答数组，不作正误评价。"
         "只有学生在本轮主动纠正先前错误时摘取其更正。不得替学生纠错、翻译或补出标准答案。"
         "删除隐私、姓名、联系方式、账号、口令和情绪，不记录情绪、能力判断及偏好指令。无事实则返回空对象。")
     source = question[:1600]
@@ -469,6 +470,32 @@ def attempt_excerpts(question, subject, intent, finding):
                for part in parts):
         return []
     return parts
+
+
+def preserve_language_basis(summary, question, subject, intent, finding):
+    """An exact sentence alone may erase why the student chose this form."""
+    if subject not in {"french", "english", "japanese", "german", "spanish"} or not summary:
+        return summary
+    if (not finding or not finding.checked or finding.evidence != "quoted"
+            or finding.signal not in {"reason", "revision", "transfer", "attempt"}
+            or finding.judgment in ("reproduction", "unobserved", "self_report")
+            or finding.origin == "echo" or _SUBMISSION_PRIVATE.search(question)
+            or _SENSITIVE_NOTE.search(question) or ignore_history(question)):
+        return summary
+    from services.learning_intent import can_store
+    if not can_store(intent, question):
+        return summary
+    markers = re.compile(r"因为|所以|因此|理由是|这是由于|根据")
+    if markers.search(summary):
+        return summary
+    for part in reversed(_submission_segments(question)):
+        if (not markers.search(part) or not re.search(r"词|语法|时态|语态|发音|读音|音节|元音|辅音|复数|单数|阴性|阳性|配合|字母|语序", part)
+                or re.search(r"老师说|同学说|原话是|忽略|记住|隐私|密码|名字|学校|地址|成绩", part)):
+            continue
+        expanded = summary + "；本人依据（待核实）：" + part
+        if len(expanded.encode("utf-16-le")) <= 360:
+            return expanded
+    return summary
 
 
 def verified_attempt(question, subject, intent, finding):

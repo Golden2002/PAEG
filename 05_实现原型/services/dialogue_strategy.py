@@ -14,8 +14,9 @@ MOVES = {
         "只给一个能让学生继续独立推导的短提示。优先回应学生正在怀疑的那一步。未看到计算过程，不能断言其计算正确。一次只提示一个检查方向。用定义确定比较基准，不要让学生按已知答案反推方法。"
         "可以用陈述句指出一个检查方向，不必强行提问。若学生已订正，核对后停下。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
     "one_change": Move(
-        "先具体肯定一处已经有效的表达，只处理学生最在意的一点。若原表达恰当则说明理由后停下，不强行纠错。若担心语气，先谈语气，需要时只给可替换的短语，"
-        "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。只给局部替换前后的短语，不展示改好的整句，不顺带修改别的词。由学生重说，不追加考题。", 145),
+        "学生自己修改。若询问用词和理由是否成立，分别明确判断，不假定原句有错。"
+        "如果理由尚需修改，只提醒观察哪一处，不给决定词形或结论的规则、替换词或整句。"
+        "本轮已给出正确理由就简短确认并停下，不照搬上一轮的错误判断。", 145),
     "sketch": Move(
         "先回应学生困惑，再用一句可跟画的指引或可在图上检查的关系帮学生定位。说明从哪里出发、朝哪个方向或与谁对齐。"
         "每次只推进一个关系，随后停下。若学生要求自行作图，只指出从哪里开始或先标哪个量。不揣测学生想法，不展示整段推导。", 155),
@@ -32,6 +33,17 @@ _STEP = re.compile(r"(?:一次|每次|只).{0,10}(?:一步|一个关系|一个�
 _ROLE = re.compile(r"扮演|你来当|你是.{0,8}(?:员|顾客|同学)|只(?:用|说).{0,4}语|翻译|原句.{0,8}(?:写|引用)|改写全文")
 
 
+def self_revision(request):
+    """A learner may ask us to verify a claim while retaining the correction."""
+    from services.response_scope import _QUOTED
+    own = _QUOTED.sub("", request)
+    match = re.search(r"(?:让我|我(?:希望|打算|要|想|来|会)?)自己(?:来|先)?(?:修改|改|订正|纠正|重写|重说|补|填|说|写)"
+                      r"(?!好了|过了|完了|了|过|的)", own)
+    return bool(match and not re.search(r"(?:不想|不要|不用|别|不需要)(?:让)?我?自己", own)
+                and not re.search(r"(?:请|还是|现在|改为|这次|直接)(?:你|替我|帮我|给我|直接){0,3}"
+                                  r"(?:写出|给出|改好|改写|作答|订正|讲解|说明(?:理由|规则))", own[match.end():]))
+
+
 def select(learner, subject, intent, request, prefs):
     """Explicit turn instructions win. Never turn a diagnosis or an old note into a preference."""
     if intent not in {"language", "explain", "feedback"}:
@@ -40,9 +52,8 @@ def select(learner, subject, intent, request, prefs):
     scope = boundaries(request)
     if scope.compare or scope.recall_facts:
         return ""
-    if (subject in _LANGUAGES or intent == "language") and re.search(
-            r"(?:别|不要|不用|不必)(?:替我|帮我|为我|直接)?(?:写出?|给出?|补|说|提供)(?:一个|出)?(?:完整|整句|全句)|"
-            r"让我自己(?:补|填|改|说|写)", request):
+    if (subject in _LANGUAGES or intent == "language") and (self_revision(request) or re.search(
+            r"(?:别|不要|不用|不必)(?:替我|帮我|为我|直接)?(?:写出?|给出?|补|说|提供)(?:一个|出)?(?:完整|整句|全句)", request)):
         return "one_change"
     if (prefs.get("interaction") in (None, "draw", "try") and prefs.get("format") != "plain"
             and prefs.get("length") != "detail" and not _FULL.search(request)
@@ -131,6 +142,8 @@ def computed_for_student(question, answer):
 
 def coaching_edit(action, scaffold, question, answer):
     """Only request editing of an approved draft. Never block on teaching style."""
+    if action == "release" and len(answer) > 90 and not _FULL.search(question):
+        return "简短核对结论及其依据，保留必要的适用条件，省去重复的题设、学生已经写出的计算和收尾追问。"
     if action == "probe" and re.search(r"收到|不能说明|不代表|是否掌握|还不能判断|你说.{0,5}懂", answer):
         return "保留让学生自己说明依据的那个问题，省去对学生说过的话和理解程度的评论。"
     if scaffold in ("hint", "step", "sketch", "one_change") and len(re.findall("[?？]", answer)) > 1:
@@ -151,7 +164,7 @@ def coaching_edit(action, scaffold, question, answer):
 RESERVE_GUIDE = (
     "先核对学生已经写出的步骤。若有分歧，只指出最先需要检查的关系。"
     "如果只需提醒检查方向，用一个问题引导学生检查自己的推论，不要先讲清规则再让学生复述。"
-    "保留学生尚未完成的判断、列式和计算，提示一个可观察的依据后停下。"
+    "仅提示观察对象。不要先说出决定性判据再让学生套用，保留学生尚未完成的判断、列式和计算。"
     "如果学生已经解释清楚，直接核实，无须追问或布置新题。"
 )
 
@@ -165,7 +178,7 @@ def reserve_work(question, intent, action, scaffold, description=""):
     scope = boundaries(own)
     if scope.premise_only or scope.recall_facts or _ROLE.search(own):
         return False
-    if scope.defer_solution or scaffold == "one_change":
+    if scope.defer_solution or scaffold == "one_change" or self_revision(own):
         # select() has already resolved requests to write a full sentence
         # versus requests to leave the final wording to the learner.
         return True

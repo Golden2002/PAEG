@@ -119,3 +119,56 @@ def test_learner_owned_language_revision_is_reviewed_even_with_a_short_source():
 
 def test_only_indicate_where_to_check():
     assert reserve_work("我认为已经考虑了所有情况。请只提醒我需要检查的地方。", "feedback", "normal", None)
+
+
+def test_check_submission_after_revision_overrides_default_hint_and_reaches_reviewer(monkeypatch):
+    from services import prompt_layers as layers
+    from services.cognition import check_submission
+    q = "我重算后得到每包12克。因为所有包都一样重，直接用总质量除以包数。"
+    f = Finding("revision", "reasoned", "quoted", True, outcome="correct",
+                warrant="correct", origin="assisted")
+    d, state = adapt(q, "feedback", Decision("revision", "normal"), f)
+    assert d.move == "release" and state.strategy == "revision"
+    assert check_submission(q, "feedback", state)
+    assert not check_submission(q + "请再举一个例子。", "feedback", state)
+    ctx = layers.Context(student=q, intent="feedback", feedback={"move":"probe"})
+    monkeypatch.setattr(layers, "context", lambda: ctx)
+    learner = SimpleNamespace(_live_classroom=True, _finding=f, _decision=d, _cognition=state,
+                              _outcome_review=SimpleNamespace(guide=lambda:""),
+                              self_description="我平时只想要一个提示。")
+    p = layers.compose("presenter", learner=learner, subject="math", concept=q,
+                       model=None, base="教学", reinforce=True)
+    assert p.trace["close_feedback"] and p.evidence_scope.close_feedback
+    assert not p.trace.get("reserve_work") and not p.trace.get("scaffold")
+    assert "补一个不同角度" not in p.system
+    assert not Scope.selected({}, [], []).close_feedback
+
+
+def test_learner_can_request_verification_and_keep_the_edit():
+    from services.dialogue_strategy import select, self_revision
+    q = "Je finis. 我的用词和理由对吗？请让我自己修改。"
+    assert self_revision(q)
+    assert select(None, "french", "feedback", q, {}) == "one_change"
+    assert reserve_work(q, "feedback", "normal", None)
+    assert not self_revision("我自己修改了句子，请你给出完整改写。")
+    assert not self_revision("别让我自己修改。")
+    assert not self_revision("学生说“请让我自己修改”，这是什么意思？")
+    assert not self_revision(q + "现在请你直接给出答案。")
+
+
+def test_concrete_quantities_should_be_read_before_repeating_a_probe():
+    q = "我重新列了一遍，前一段走了120米，后一段走了90米，一共210米。"
+    d, state = adapt(q, "feedback", Decision("attempt", "probe"),
+                     Finding("attempt", "attempt", "quoted", True))
+    assert d.move == "normal" and state.strategy == "verify"
+    assert state.outcome == "unknown"
+
+
+def test_repetition_rejected_as_misattribution_without_marking_understanding():
+    from services.evidence_review import review
+    import json
+    draft = "你能告诉我你是怎样得到这个比值的吗？"
+    scope = Scope.selected({"student_request":"我用总价除以份数得到单价。"}, [], [], close_feedback=True)
+    m = Replies(json.dumps(dict(issue="attribution", quote=draft)))
+    assert review(m, scope, draft) == ("attribution", draft)
+    assert "已提交" in m.calls[0]["system"] or "已经提交" in m.calls[0]["system"]

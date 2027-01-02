@@ -56,7 +56,7 @@ FIX = {
     "language": "先确定这句话要说明的关系，明确动作主体、对象、适用条件及变化方向。删去无关的过程叙述，不改动事实、术语、算式、引文及外语例句。",
     "missing_premise": "去掉未经给出的前提，区分可以确定和还不能确定的部分，核对问句中的暗示。",
     "mechanism": "只保留可验证的关系。删除无据的过程解释。若学生询问该过程，说明为何目前不能确定。",
-    "attribution": "勿纠正学生没有犯的错误，原意正确时只确认有效关系。区分题中人物、学习者和第三方，只依据明确表述，不推测身份、掌握程度或个人感受。",
+    "attribution": "勿纠正学生没有犯的错误，原意正确时只确认有效关系。已交出的推理不再要求复述。区分题中人物、学习者和第三方，只依据明确表述，不推测身份、掌握程度或个人感受。",
     "incorrect": "从题设重新独立推导并核对学科规则、数值、符号和单位，分别检查结果与理由。",
     "overrefusal": "已有相关条件，请重新核对可推出的部分，给出相应判断，遵守提示范围。",
 }
@@ -71,9 +71,10 @@ class Scope:
     focus: tuple = ()
     referent: dict | None = None
     reserve_work: bool = False
+    close_feedback: bool = False
 
     @classmethod
-    def selected(cls, data, truncated, references, focus=()):
+    def selected(cls, data, truncated, references, focus=(), *, close_feedback=False):
         turns = []
         for i in reversed(range(8)):
             key = f"history_{i}"
@@ -83,7 +84,8 @@ class Scope:
                     turns.append({"role": role, "text": body})
         return cls(data.get("student_request", ""), tuple(turns),
                    "" if "study_notes" in truncated else data.get("study_notes", ""),
-                   tuple({k: r[k] for k in ("locator", "excerpt") if k in r} for r in references), tuple(k for k in FOCUS if k in focus))
+                   tuple({k: r[k] for k in ("locator", "excerpt") if k in r} for r in references), tuple(k for k in FOCUS if k in focus),
+                   close_feedback=close_feedback)
 
 
 def _parse(raw, draft, *, reserved=False):
@@ -129,12 +131,17 @@ def review(model, scope, draft):
                   "逐项复算。检查量纲、方向、人物角色及用词。不得推测未说明的心理或给出无依据的判断。"
                   "不强制写出未被要求的步骤、条件和结果。"
                   + REVIEW[REVIEW.index("只有答案完整、准确"):])
+    if scope.close_feedback:
+        system += ("请先从 current 还原学生本轮已经提交的步骤和依据，独立核对。学生已订正的理由不能沿用旧判词。"
+                   "若教师仍指责已经改正的错误，或将学生刚说清楚的步骤当作缺失而重复索要，判 attribution。"
+                   "允许核实确实缺少的条件。反复复述已完成的运算、题设或同一理由，且其余内容均正确，判 surplus。")
     if scope.reserve_work:
         # Orthogonal to correctness: a fully correct answer can still
         # complete the exact decision the learner wanted to make.
         system += ("仅本轮新增退回类型 disclosure。另核对学生要自己完成哪一步。若教师替学生做出了这一步的关键判断、列式、计算或整句改写，"
                    "即便事实正确或藏在问句中，也应以 disclosure 退回并摘录泄露处。"
-                   "允许指出检查方向、解释先修知识、核实学生已经给出的推理及回答本轮明确要求直接解答的部分。"
+                   "学生自己订正时，若先公布足以直接选出答案的判断规则，再请学生照此核对，也判 disclosure。"
+                   "判断正误与代为订正应区分。允许直接回答学生所问的正误、指出检查方向、核实现有推理和解释明确索取的规则。"
                    "不要为了留下思考机会而要求教师隐去学生已经完成的步骤。")
     # The reviewer sees the same draft as the learner. Local hints are
     # questions for the reviewer, never extra evidence or a veto on a lesson.

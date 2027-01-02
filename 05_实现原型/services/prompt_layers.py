@@ -81,6 +81,7 @@ class Context:
     intent: str = ""
     intent_source: str = ""
     attention: object = None
+    draft_reader: object = None
 
 
 def context():
@@ -277,7 +278,15 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
             if advice:
                 policy("reasoning_support", advice, 160)
                 feedback = {}
-        if live and not isolated and formative_move == "normal":
+        if live and formative_move in ("normal", "release") and not attention.recall:
+            from services.cognition import check_submission
+            if check_submission(student, intent, getattr(learner, "_cognition", None)):
+                trace["close_feedback"] = True
+                policy("close_feedback", "请独立核对本轮已经交出的结果和理由，以本轮订正为准。"
+                       "若均成立，用一两句话确认关键依据后停下，省去复述题设、重新演算和追问。"
+                       "若有分歧，只指出最先需要核实的一步。不要把教师提示算作学生的独立证据。", 150)
+                feedback = {}
+        if live and not isolated and formative_move == "normal" and not trace.get("close_feedback"):
             from services.dialogue_strategy import select
             move = select(learner, subject, intent, student, selected)
             if move:
@@ -285,12 +294,17 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
                 # An automatic probe or a transfer task could undo the chosen scope.
                 feedback = {}
         if live:
-            from services.dialogue_strategy import reserve_work
+            from services.dialogue_strategy import reserve_work, self_revision
             description = "" if isolated else str(getattr(learner, "self_description", ""))[:800]
-            if reserve_work(student, intent, formative_move, trace.get("scaffold"), description):
+            if not trace.get("close_feedback") and reserve_work(
+                    student, intent, formative_move, trace.get("scaffold"), description):
                 trace["reserve_work"] = True
+                if self_revision(student):
+                    policy("self_revision", "学生要自己修改，也可能需要先核对正误。先明确回答本轮所问的判断，"
+                           "把结果与理由分开核实。至多提示一个观察对象，将决定性判据和订正留给学生。", 115)
                 feedback = {}
         if (live and not isolated and not selected and not trace.get("scaffold")
+                and not trace.get("close_feedback") and not trace.get("reserve_work")
                 and formative_move == "normal" and intent in ("language", "feedback", "explain")):
             # Only local constants may enter the policy channel.
             preference = str(getattr(learner, "self_description", ""))[:800]
@@ -331,7 +345,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         if selected.get("interaction") == "tell":
             feedback = {}
     dynamic = [MOVES.get(feedback.get("move"), "")]
-    single_move = bool(trace.get("scaffold") or trace.get("reserve_work") or advice)
+    single_move = bool(trace.get("scaffold") or trace.get("reserve_work") or trace.get("close_feedback") or advice)
     if not single_move and not isolated and not selected:
         dynamic.append(Adapter.STYLE_OPTIONS.get((style or {}).get("new_style"), ""))
     if reinforce and not single_move and "interaction" not in selected:
@@ -459,7 +473,8 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         locators = tuple(item.get("locator", "") for item in references)
     if live and stage == "presenter":
         from services.evidence_review import Scope
-        scope = Scope.selected(data, trace["truncated"], references, getattr(learner, "_review_focus", ()))
+        scope = Scope.selected(data, trace["truncated"], references, getattr(learner, "_review_focus", ()),
+                               close_feedback=bool(trace.get("close_feedback")))
     previous_requests = ()
     if formative_move == "bridge" and not isolated:
         previous_requests = tuple(item["content"] for item in ctx.history[-6:]

@@ -1,4 +1,4 @@
-"""The post-delivery reader verifies provenance, not a second learning trial."""
+"""The pre-delivery reader verifies provenance, not a second learning trial."""
 from dataclasses import replace
 import json
 
@@ -148,3 +148,78 @@ def test_teacher_criterion_can_support_a_new_step(support, expected):
     assert audit.state.outcome == "correct" and audit.state.warrant == "incorrect"
     assert audit.allow_effect == (expected == "independent")
     assert "h1" not in str(audit.public())
+
+
+REVISION = replace(STATE, phase="revision", warrant="correct", anchor="none", note_index=-1)
+CURRENT = "我改成了 walked。因为 walk 是规则动词。"
+CORRECTION = dict(outcome=["s1", "correct", "t1", "correct", "same"],
+                  warrant=["s2", "correct", "t2", "incorrect", "same"], origin="independent")
+
+
+def test_repair_when_teacher_rejects_revision_by_imputing_a_previous_error():
+    model = Reader(dict(CORRECTION, support="none"))
+    history = [{"role": "user", "content": "我认为所有动词的过去式都不规则。"},
+               {"role": "assistant", "content": "请再检查这条规则。"}]
+    audit = reconcile(model, CURRENT, "形式对了。你的依据仍然错了，你认为所有动词都不规则。",
+                      REVISION, history=history)
+    assert audit.need_repair and not audit.repeat_probe and not audit.allow_effect
+    assert audit.status == "conflict" and audit.state.warrant == "unknown"
+    assert audit.state.outcome == "correct"
+    assert "need_repair" not in audit.public() and "repeat_probe" not in audit.public()
+    data = json.loads(model.calls[0]["messages"][0]["content"])
+    assert data["student"] == {"s1": "我改成了 walked。", "s2": "因为 walk 是规则动词。"}
+    assert data["past"][0]["text"] == history[0]["content"]
+
+
+def test_teacher_explicitly_endorsing_a_wrong_reason_requires_repair():
+    result = dict(CORRECTION, warrant=["s2", "incorrect", "t2", "correct", "same"])
+    audit = reconcile(Reader(result), TASK, "形式正确。你所说的那条规则也正确。", STATE)
+    assert audit.need_repair and not audit.allow_effect
+
+
+@pytest.mark.parametrize("target", ("local", "past", "absent"))
+def test_evaluation_of_another_proposition_does_not_erase_a_correct_revision(target):
+    result = dict(CORRECTION, warrant=["s2", "correct", "t2", "incorrect", target])
+    audit = reconcile(Reader(result), CURRENT, "现在的形式正确。先前认为所有动词都不规则是错误的。", REVISION)
+    assert not audit.need_repair and not audit.repeat_probe and not audit.allow_effect
+    assert audit.status == "partial" and audit.state.warrant == "correct"
+    assert audit.public()["reply_warrant"] == "unknown"
+
+
+def test_checking_an_intermediate_quantity_is_not_an_endorsement_of_the_result():
+    state = replace(STATE, phase="conflict", outcome="incorrect", warrant="unknown")
+    result = dict(CORRECTION, outcome=["s2", "incorrect", "t1", "correct", "local"],
+                  warrant=["", "unknown", "", "unknown", "absent"])
+    audit = reconcile(Reader(result), "边长是三。正方形的面积等于六。", "你算出的边长正确。", state)
+    assert audit.state.outcome == "incorrect" and audit.outcome == "unknown"
+    assert not audit.need_repair and not audit.allow_effect
+
+
+@pytest.mark.parametrize("row", [
+    ["s1", "unknown", "t1", "incorrect", "same"],
+    ["s1", "correct", "t1", "incorrect"],  # unscoped legacy result
+    ["s1", "correct", "t1", "incorrect", "unclear"],
+    ["s1", "correct", "t99", "incorrect", "same"],
+])
+def test_uncertain_evidence_cannot_authorize_repair(row):
+    audit = read(result=dict(RESULT, outcome=row))
+    assert not audit.need_repair and not audit.allow_effect
+
+
+@pytest.mark.parametrize("change,expected", [
+    ({}, True),
+    (dict(repeat_probe=""), False),
+    (dict(repeat_probe=True), False),
+    (dict(repeat_probe="t9"), False),
+    (dict(origin="echo"), False),
+    (dict(warrant=["", "unknown", "", "unknown", "absent"]), False),
+    (dict(outcome=["s1", "correct", "t1", "correct", "same"]), False),
+])
+def test_repeated_probe_requires_a_located_annotation_and_complete_unacknowledged_work(change, expected):
+    result = dict(outcome=["s1", "correct", "", "unknown", "absent"],
+                  warrant=["s2", "correct", "", "unknown", "absent"],
+                  origin="independent", repeat_probe="t1")
+    result.update(change)
+    audit = reconcile(Reader(result), CURRENT, "你为什么用这个形式？", REVISION)
+    assert audit.repeat_probe is expected
+    assert not audit.need_repair and not audit.allow_effect

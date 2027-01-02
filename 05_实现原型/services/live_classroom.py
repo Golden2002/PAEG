@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270103.02"
+CLASSROOM_BUILD = "novis-20270103.03"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -340,6 +340,26 @@ def _lesson(kernel, data, choice, scope):
                 {"topic":question[:100],"subject":subject},question,kernel.history[-1]["content"])
         kernel._context().feedback = kernel._optional("prior_feedback", prior_feedback, {})
 
+    from services.formative import context_only
+    teaching = (choice.mode != "clarify" and not kernel.ignore_history
+                and not getattr(student, "_conversational", False) and not visual
+                and not context_only(question) and decision.move != "clarify")
+    from services import learner_memory
+    readings = {}
+    ctx = None
+    if teaching and decision.move != "wait" and hasattr(student, "_cognition"):
+        from services.judgment_alignment import reconcile
+        ctx = kernel._context()
+        # A per-request callback lives only for this lesson. No global
+        # cache, private findings in trace, or second post-stream grading.
+        def read_draft(text):
+            if text not in readings:
+                readings[text] = kernel._optional("alignment", lambda: reconcile(
+                    core.model, question, text, student._cognition, subject=subject,
+                    history=kernel.history, notes=learner_memory.study_notes(student)))
+            return readings[text]
+        ctx.draft_reader = read_draft
+
     count = len(receipts.get() or [])
     delivered = False
     try:
@@ -372,6 +392,9 @@ def _lesson(kernel, data, choice, scope):
                 "evaluator", "adapter", "reflection"}:
             raise
         kernel.warnings.append(failed["stage"])
+    finally:
+        if ctx is not None:
+            ctx.draft_reader = None
     if not delivered:
         raise RuntimeError("missing presentation")
     ids = trace.get("source_ids", [])
@@ -380,28 +403,18 @@ def _lesson(kernel, data, choice, scope):
                 for ref in grounded_context.retrieve(student, subject, question) if ref["id"] in ids]
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = choice.mode != "clarify" and not kernel.ignore_history and can_store(intent, question)
-    from services.formative import context_only
-    teaching = (choice.mode != "clarify" and not kernel.ignore_history
-                and not getattr(student, "_conversational", False) and not visual
-                and not context_only(question) and decision.move != "clarify")
     eligible = teaching and (data.get("_profile") or {}).get("remember") is True
     waiting = decision.signal == "pause" and decision.move == "wait"
     requested = eligible and learnable and decision.signal not in ("pause", "assent")
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
-    # Keep the teaching choice as a historical fact. Check the actual
-    # delivered text separately before recording any learning effect.
-    from services import learner_memory
-    audit = None
-    if teaching and not waiting and hasattr(student, "_cognition"):
-        from services.judgment_alignment import reconcile
-        audit = kernel._optional("alignment", lambda: reconcile(
-            core.model, question, content, student._cognition, subject=subject,
-            history=kernel.history, notes=learner_memory.study_notes(student)))
-        if audit:
-            student._cognition = audit.state
-            if audit.judgment and trace.get("educator"):
-                trace["educator"]["judgment"] = audit.judgment
+    # A shorter candidate may fail review and be discarded. Only the
+    # assessment of the exact approved text can update the learner.
+    audit = readings.get(content)
+    if audit:
+        student._cognition = audit.state
+        if audit.judgment and trace.get("educator"):
+            trace["educator"]["judgment"] = audit.judgment
     credit = bool(audit and audit.allow_effect)
     premise = ""
     excerpts = []
@@ -414,6 +427,9 @@ def _lesson(kernel, data, choice, scope):
     elif requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
         if getattr(student, "_finding", None) and student._finding.checked:
+            if note:
+                note = kernel._optional("learner_basis", lambda: learner_memory.preserve_language_basis(
+                    note, question, subject, intent, student._finding), note)
             excerpts = kernel._optional("learner_clauses", lambda: learner_memory.attempt_excerpts(
                 question, subject, intent, student._finding), [])
     if requested:

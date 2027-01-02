@@ -73,6 +73,8 @@ def instructions(grade):
 
 def respond(model, prompt, question):
     from services.classroom_ocr import current_image, VisualTurn
+    from services.prompt_layers import context
+    read_draft = getattr(context(), "draft_reader", None)
     visual = current_image.get()
     if visual:
         model = VisualTurn(visual)
@@ -199,7 +201,7 @@ def respond(model, prompt, question):
                                             OPERATION_GUIDE, computed_for_student,
                                             reserve_work, reveals_work, RESERVE_GUIDE)
     move = None if verdict else prompt.trace.get("scaffold")
-    reserved = not (verdict or stem) and (prompt.trace.get("reserve_work") or
+    reserved = not (verdict or stem or prompt.trace.get("close_feedback")) and (prompt.trace.get("reserve_work") or
                 reserve_work(question, intent, action_key, move))
     if reserved and action_key != "probe" and move != "one_change" and not ask:
         rules.append(RESERVE_GUIDE)
@@ -269,6 +271,9 @@ def respond(model, prompt, question):
     if scope is not None and not ask and not stem and not sentences:
         if verdict:
             compact = VERDICT_GUIDE
+        elif prompt.trace.get("close_feedback") and not reserved:
+            compact = ("先核对学生最新给出的结论和理由。已解释清楚时用一两句说明判断依据，"
+                       "无须重演计算或重复追问；只在仍有分歧处说明需修改的地方。")
         elif action_key == "probe":
             compact = ("只邀请学生独立说明上一步的理由。保留原题的对象，省去运算、结论和后续练习。")
         elif move == "one_change":
@@ -479,6 +484,22 @@ def respond(model, prompt, question):
                     continue
                 raise ReviewError("复核结果无效") from exc
             checks += 1
+            if issue in ("none", "surplus") and read_draft:
+                audit = read_draft(answer)
+                if audit and (audit.need_repair or audit.repeat_probe):
+                    if approved:
+                        return deliver(*approved)
+                    if attempt == 2 or revision in ("judgment", "repeated_probe"):
+                        raise ReviewError("答复与本轮学生的依据仍有冲突")
+                    revision = "judgment" if audit.need_repair else "repeated_probe"
+                    goal = ("重新检查本轮最后保留的结论与理由。先前的错误若已改正，不要再按旧理由作出判断。"
+                            "分清中间步骤正确与整段推论成立的区别。核对过的内容不必请学生重说。")
+                    if reserved:
+                        goal += RESERVE_GUIDE
+                    # Regenerate from original evidence, never show the
+                    # rejected text to the student or the next draft.
+                    system, user = evidence_review.reground(scope, rules, goal)
+                    continue
             if approved and issue != "none":
                 return deliver(*approved)
             if approved:
