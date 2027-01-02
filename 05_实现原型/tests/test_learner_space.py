@@ -115,3 +115,7 @@ def test_learner_owned_language_revision_is_reviewed_even_with_a_short_source():
     for q, protected in [("Je vais. 哪里不自然？", True), ("请给我完整句子。", False)]:
         scaffold = select(learner, "french", "language", q, {})
         assert reserve_work(q, "language", "normal", scaffold) == protected
+
+
+def test_only_indicate_where_to_check():
+    assert reserve_work("我认为已经考虑了所有情况。请只提醒我需要检查的地方。", "feedback", "normal", None)

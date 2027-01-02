@@ -135,3 +135,16 @@ def test_missing_or_changed_number_of_notes_never_confirms_effect():
     for notes in [(), ("第一项",)]:
         audit = reconcile(Reader(RESULT), TASK, REPLY, replace(STATE, note_index=1), notes=notes)
         assert audit.status == "aligned" and not audit.allow_effect
+
+
+@pytest.mark.parametrize("support,expected", [
+    ("h1","assisted"), ("h5","unknown"), ("unknown","unknown"),
+    (None,"unknown"), ("none","independent")])
+def test_teacher_criterion_can_support_a_new_step(support, expected):
+    history = [{"role":"assistant","content":"先看过去时动词是否都不规则。"}]
+    result = dict(RESULT, support=support) if support else RESULT
+    audit = read(result=result, history=history)
+    assert audit.state.origin == expected
+    assert audit.state.outcome == "correct" and audit.state.warrant == "incorrect"
+    assert audit.allow_effect == (expected == "independent")
+    assert "h1" not in str(audit.public())

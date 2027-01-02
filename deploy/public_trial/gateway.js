@@ -419,8 +419,8 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     ]);
     if (writes.at(-1)?.results?.length!==1) return false;
     if (note.source || !note.effect) return true;
-    return {saved:true, fallback, recorded:!!(linked && writes.length===4 &&
-        writes[1].meta?.changes===1 && observation.feedback!=='none')};
+    const inserted=linked && writes.length===4 && writes[1].meta?.changes===1;
+    return {saved:true, fallback, feedback:inserted ? observation.feedback : 'none'};
   };
   if (!path.endsWith('/stream')) {
     if (!type.includes('application/json')) {await archive?.finish();return fail('课堂服务尚未就绪。',503);}
@@ -450,7 +450,11 @@ async function finishStudy(result,note,save) {
   delete result._student_input;
   delete result.memory_source;
   delete result.effect_saved;
-  if (result.strategy_review && result.status==='completed') result.effect_saved=false;
+  delete result.effect_feedback;
+  if (result.strategy_review && result.status==='completed') {
+    result.effect_saved=false;
+    result.effect_feedback='none';
+  }
   if ('memory_saved' in result) result.memory_saved=false;
   const blocked=isRejection(result);
   if (blocked) {
@@ -469,7 +473,8 @@ async function finishStudy(result,note,save) {
       const saved=await save(note);
       result.memory_saved=saved===true || saved?.saved===true;
       if (!blocked && saved?.saved) {
-        result.effect_saved=saved.recorded===true;
+        result.effect_saved=['observed','counter'].includes(saved.feedback);
+        result.effect_feedback=result.effect_saved ? saved.feedback : 'none';
         if (saved.fallback) result.memory_source='learner_clauses';
       }
     }

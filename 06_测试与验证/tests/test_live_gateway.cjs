@@ -396,6 +396,7 @@ test('effect is private, bound to one committed note, never refreshed by a dupli
   for (const first of [true,false]){
     const receipt=await (await ctx.liveRequest(args)).json();
     assert.equal(receipt.effect_saved,first);
+    assert.equal(receipt.effect_feedback,first?'observed':'none');
     assert.equal(receipt.memory_source,'learner_clauses');
     assert.equal(receipt.memory_saved,true);
   }

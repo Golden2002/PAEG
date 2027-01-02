@@ -77,7 +77,8 @@ def _dimension(row, prior, learner, reply):
 
 
 def _resolve(state, payload, obj):
-    if not isinstance(obj, dict) or set(obj) != {"outcome", "warrant", "origin"} or obj["origin"] not in _ORIGINS:
+    fields = {"outcome", "warrant", "origin"}
+    if not isinstance(obj, dict) or not fields <= set(obj) <= fields | {"support"} or obj["origin"] not in _ORIGINS:
         raise ValueError("invalid response")
     o, said_o, flag_o = _dimension(obj["outcome"], state.outcome, payload["student"], payload["reply"])
     w, said_w, flag_w = _dimension(obj["warrant"], state.warrant, payload["student"], payload["reply"])
@@ -88,6 +89,14 @@ def _resolve(state, payload, obj):
         origin = "echo"
     elif origin == "independent" and obj["origin"] != "independent":
         origin = obj["origin"]
+    # Even a genuinely new step can depend on a criterion supplied in the
+    # same problem. Ask for a verdict on prior help separately from correctness.
+    if origin == "independent" and payload.get("teacher_steps"):
+        source = obj.get("support")
+        if isinstance(source, str) and source in payload["teacher_steps"]:
+            origin = "assisted"
+        elif source != "none":
+            origin = "unknown"
     if origin != state.origin:
         flags.append("reconciled")
 
@@ -98,6 +107,8 @@ def _resolve(state, payload, obj):
     elif o == w == "correct":
         # Never create a transfer link in a post-hoc audit.
         phase = state.phase if state.phase in ("revision", "transfer_candidate") else "reasoned"
+        if phase == "transfer_candidate" and origin != "independent":
+            phase = "reasoned"
     else:
         phase = "attempt" if o == "correct" and state.phase == "attempt" else "uncertain"
 
@@ -130,10 +141,21 @@ def reconcile(model, question, answer, state, *, subject="", history=(), notes=(
         }
         if len(payload["student"]) > 60 or len(payload["reply"]) > 90:
             return Alignment(state, "unverified")
+        system = _READ
+        steps = [item["text"] for item in payload["past"] if item["role"]=="assistant" and item["text"].strip()]
+        if steps:
+            payload["teacher_steps"] = {f"h{i}": step for i,step in enumerate(steps,1)}
+            references = iter(payload["teacher_steps"])
+            for item in payload["past"]:
+                if item["role"] == "assistant" and item["text"].strip():
+                    item["text"] = next(references)
+            system += ("另加 support 字段。先看 teacher_steps 中的教师发言是否已为同一题提供本轮采用的判据、"
+                       "关键关系或排除依据。若有，填该发言编号 h1 等，即使学生又独自补出最后一步或改用自己的话。"
+                       "只有确认没有这种帮助才填 none。仅询问理由或讲过另一题不算帮助。无法判断填 unknown。")
         content = json.dumps(payload, ensure_ascii=False)
         if _SENSITIVE.search(content):
             return Alignment(state, "unverified")
-        raw = model.chat(system=_READ, messages=[{"role":"user", "content":content}],
+        raw = model.chat(system=system, messages=[{"role":"user", "content":content}],
                          temperature=0, max_tokens=220)
         result = json.loads(re.sub(r"^`{3}(?:json)?\s*|\s*`{3}$", "", raw.strip()))
         return _resolve(state, payload, result)
