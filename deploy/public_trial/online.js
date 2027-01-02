@@ -208,7 +208,7 @@
       clarify:'有多个可能的话题，尚未选用旧记录。',isolated:'本轮只参考了你这次提供的信息。'};
     if (!social && Object.hasOwn(topic,result.topic_route)) details.unshift(topic[result.topic_route]);
     if (result.image_used===true) details.push('本轮回答与复核参考了图片。继续讨论具体标注时，请重新附图或写出相关条件。');
-    if (result.memory_saved===false) details.push(social?'未保存学习摘要。':'本次摘要未保存。');
+    if (result.memory_saved===false) details.push(social?'本轮对话未保存学习摘要。':'本次摘要未保存。');
     if (result.memory_saved===true) { details.push('已保存本次摘要。'); study(); }
     else if (result.memory_saved!==false && (!social || result.memory_used)) details.push('本轮没有保存摘要的回执。');
     if (Array.isArray(result.warnings) && result.warnings.length) {
@@ -239,12 +239,12 @@
         // 只用本次回执判断。回复到达前，学生可能已切换其他模式。
         const notes=receiptNotes(result, true);
         if (notes.length) {
-          const message=document.createElement('span');
+          const message=document.createElement('div');
           message.className='conversation-note';
           message.setAttribute('role','status');
           if (result.warnings?.length) message.dataset.warning='';
           message.textContent=notes.join('');
-          (bubble.querySelector('.msg-actions')||bubble).append(message);
+          bubble.append(message);
         }
         return;
       }

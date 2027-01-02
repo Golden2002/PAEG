@@ -1422,9 +1422,12 @@ def build_general_chat_system(learner=None, mode: str = None, constraint_flags: 
     except Exception:
         constraint_layers_line = ""
 
+    from services.chinese_expression import PRINCIPLES
     return f"""{TRUTH_GROUNDING}
 
 {WEIL_CORE}
+
+{PRINCIPLES}
 
 ## 第一步：判断用户此刻最关键的信息需求（v0.43 ⭐ 最高优先级）
 动笔前先综合一切信息（提问本身/对话历史/用户画像/你的判断），确定：**用户此刻最需要的关键信息是什么？**

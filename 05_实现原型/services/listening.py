@@ -3,7 +3,7 @@ import re
 
 from services.chinese_usage import LISTENING, listening_issue
 from services.intent_attention import GUIDE as ATTEND
-from services.teaching_language import GUIDE as LANGUAGE, proofread
+from services.teaching_language import GUIDE as LANGUAGE, expression_review, proofread
 
 
 def generate(call, model, text, history):
@@ -15,18 +15,22 @@ def generate(call, model, text, history):
         "学生表示只想说说或请你不要再问时，回应他在意的事即可，不再追问。"
         "自然的停顿也是交流的一部分。不要假装知道学生没有说过的事。"))
     prompts = [*previous,dict(role="user",content=text)]
+    acceptable = None
     for attempt in range(2):
         raw = call(model, system, messages=prompts, max_tokens=520, include_kb=False)
         if not isinstance(raw,str) or not raw.strip():
-            return None
+            return acceptable
         answer, control = proofread(raw.strip(),text)
         issue = listening_issue(answer,text)
         if re.search(r"只想.{0,6}说|只想.{0,6}表达|先听我说|(?:不要|不用|别|无需).{0,4}(?:追问|问我|再问|提问)",text) and re.search(r"[？?]",answer):
             issue = "学生已表达希望你倾听的意愿。请尊重他的决定，不再追问。"
         if not issue and answer:
             control["revised"] |= bool(attempt)
-            return dict(content=answer,mode="affection",crisis=False,language_control=control)
-        system += "\n" + issue
-        prompts = [*prompts,dict(role="assistant",content=answer[:600]),
-                   dict(role="user",content="请依据我的原话重新回应。")]
-    return None
+            acceptable = dict(content=answer,mode="affection",crisis=False,language_control=control)
+            suggestion = expression_review(answer,text,listening=True)
+            if not suggestion or attempt:
+                return acceptable
+            issue = suggestion.guidance
+        # Never fabricate a new student turn or prime a retry with a poor draft.
+        system += "\n" + (issue or "请简短回应学生表达的感受。")
+    return acceptable

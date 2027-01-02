@@ -93,7 +93,7 @@ def _chat_receipt(raw, room, token, row, previous):
         else:
             issues.append("缺少有效的推理用量回执")
     route = done.get("conversation")
-    row["conversation"] = route if route in ("introduction", "capability") else None
+    row["conversation"] = route if route in ("introduction", "capability", "conversation") else None
     if row["conversation"] != row["expected_conversation"]:
         issues.append("闲聊目的与实际回答路径不符")
     info = done.get("intent_attention")
@@ -120,12 +120,12 @@ def _chat_receipt(raw, room, token, row, previous):
     previous.append((row["turn"], normalized))
 
 
-def _chat_turns(room, tokens, header):
-    require(len(tokens) == len(CHAT), "闲聊额度数量不匹配")
+def _chat_turns(room, tokens, header, *, prompts=CHAT, offset=len(QUESTIONS)):
+    require(len(tokens) == len(prompts), "闲聊额度数量不匹配")
     problems, previous = False, []
     before = room.call("GET", "study")
     require(before["enabled"], "闲聊前未开启摘要")
-    for n, ((question, expected), token) in enumerate(zip(CHAT, tokens), len(QUESTIONS)+1):
+    for n, ((question, expected), token) in enumerate(zip(prompts, tokens), offset+1):
         row = dict(turn=n, mode="chat", question=question, expected_conversation=expected, review=[])
         try:
             room.http.addheaders.append(header)
@@ -155,14 +155,14 @@ AFFECTION = (
 )
 
 
-def _affection_turns(room, tokens, header):
+def _affection_turns(room, tokens, header, *, offset=len(QUESTIONS)+len(CHAT)):
     require(len(tokens) == len(AFFECTION), "倾诉额度数量不匹配")
     before = room.call("GET", "study")
     require(before["enabled"], "倾诉前未开启摘要")
     problems = False
     for i, (question, token) in enumerate(zip(AFFECTION, tokens), 1):
         issues = []
-        row = dict(turn=len(QUESTIONS)+len(CHAT)+i, mode="affection", question=question, review=issues)
+        row = dict(turn=offset+i, mode="affection", question=question, review=issues)
         try:
             room.http.addheaders.append(header)
             try:

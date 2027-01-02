@@ -1,11 +1,12 @@
 """Contextual Chinese usage checks for original prose, never student quotations."""
 import re
+from services.chinese_expression import PRINCIPLES
 
-USAGE = (
+USAGE = PRINCIPLES + (
     "用词要与具体的对象相配。辨明谁在做什么、哪个量发生了什么变化，以及变化发生的条件。"
     "并列分句更换主语时，写明新的主语。代词必须有所指，修饰成分要紧靠它所修饰的对象。"
     "转述别人的经历可用“你提到”，说明依据时再用“说明”。注意力可以逐渐涣散，人会感到难以集中注意力。"
-    "只在有助于消除歧义时补足成分，不要把自然的动词机械地换成长词。"
+    "使用规范的书面表达。句子的施事、动作和对象应当明确，不能为了简短而牺牲语义。"
 )
 LISTENING = (
     "你是人工智能教师爱弥儿，署名 Émile Novis。学生想谈一件和自己有关的事。"

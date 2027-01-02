@@ -6,7 +6,7 @@ before final validation. Never pass an already validated reply to a free rewrite
 from __future__ import annotations
 
 import re
-from services import chinese_usage
+from services import chinese_usage, chinese_expression
 
 GUIDE = chinese_usage.USAGE + (
     "中文讲解使用准确的学科术语和完整自然的句子，明确主语、谓语、动宾搭配、代词所指和推理条件。"
@@ -20,7 +20,7 @@ _LITERAL = re.compile(
     r"```[\s\S]*?```|~~~[\s\S]*?~~~|`[^`\n]+`|"
     r"\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\[[\s\S]*?\\\]|\\\([\s\S]*?\\\)|"
     r"“[^”]*”|「[^」]*」|『[^』]*』|‘[^’]*’|«[^»]*»|\"[^\"\n]*\"|"
-    r"(?m:^[ \t]*(?:>|原文[：:]|原句[：:]|学生原话[：:]).*$)|"
+    r"(?m:^[ \t]*(?:>|(?:原文|原句|学生原话|译文|例句|待改句|病句)[：:]).*$)|"
     r"[A-Za-zÀ-ɏ\u0300-\u036f0-9]+(?:[-'’./][A-Za-zÀ-ɏ\u0300-\u036f0-9]+)*"
 )
 _EXACT = re.compile(r"原样(?:返回|抄写|输出|复述|保留)|逐字(?:引用|复述|返回|抄写)|一字不改|照抄")
@@ -104,14 +104,25 @@ def chinese_comment_count(text):
     parts = re.split(r"[。？！!?]|\.(?=\s|$)", stripped)
     return sum(bool(re.search(r"[\u4e00-\u9fff]", part)) for part in parts)
 
+def expression_review(text, question, **context):
+    """Return an editorial suggestion with provenance-bearing text masked."""
+    if _EXACT.search(question):
+        return None
+    return chinese_expression.inspect(_LITERAL.sub("□", text), question, **context)
+
+
 def prose_issue(text, question):
     """Regenerate conspicuous boilerplate, never invent missing sentence elements."""
-    if _EXACT.search(question) or re.search(r"分析语病|仿写|模仿|原句|口语化|翻译|举例说明病句", question):
+    if _EXACT.search(question):
         return ""
     plain = _LITERAL.sub("□", text)
     problem = chinese_usage.issue(plain)
     if problem:
         return problem
+    # Explicitly cited examples can illustrate a disputed usage. Do not
+    # suppress the grammar checks above for a whole bilingual explanation.
+    if re.search(r"分析语病|仿写|模仿|原句|口语化|翻译|举例说明病句", question):
+        return ""
     # Distinguish diagnosing an unreported dilemma from contrasting real
     # alternatives in a problem. Quoted examples and requested choices survive.
     if (not re.search(r"二选一|给.{0,4}选项|供我选|猜猜|帮我判断.{0,8}(?:哪里|哪一步)", question)

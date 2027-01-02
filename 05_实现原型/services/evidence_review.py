@@ -2,6 +2,7 @@
 import json
 import re
 from dataclasses import dataclass
+from services.chinese_expression import REVIEW as LANGUAGE_REVIEW
 
 POLICY = (
     "先分清题设、学生试答或猜想、适用的学科规律和可推出的结论。按最新补充或更正更新相应条件，"
@@ -38,14 +39,14 @@ REVIEW = (
     "由角色或句子推测个人身份或实际感受。同样不能把未知说成必然不成立。"
     "允许独立的新例、明确假设、一般性规律、指出可能性和中性探问。提示无需给全解，"
     "若有充分条件而明确声称无法确定也应退回。"
-    "检查动词与宾语是否搭配，核对并列句中主语的转换、代词的指向和条件的适用范围。明确的搭配错误、成分残缺或指代混乱判为 language。自然省略、短答、算式、引文、外语和标题不在此列。"
+    + LANGUAGE_REVIEW +
     "教师可如实介绍自己是人工智能教师爱弥儿（Émile Novis）。不要替教师补写答案。"
     '仅输出单个JSON对象。通过时输出 {"issue":"none","quote":""}。'
     '退回时 issue 仅选 missing_premise、mechanism、attribution、incorrect、overrefusal、language 之一，'
     'quote 必须从 draft 中逐字连续摘录最关键的有问题片段，1至100字。不输出理由或其它字段。'
 )
 FIX = {
-    "language": "将影响理解的句子改写为自然、明确的现代汉语。指明判断的主体、对象及成立条件，补全谓语和必要的宾语，不改动事实、术语、算式、引文及外语例句。",
+    "language": "先确定这句话要说明的关系，明确动作主体、对象、适用条件及变化方向。删去无关的过程叙述，不改动事实、术语、算式、引文及外语例句。",
     "missing_premise": "去掉未经给出的前提，区分可以确定和还不能确定的部分，核对问句中的暗示。",
     "mechanism": "只保留可验证的关系。删除无据的过程解释。若学生询问该过程，说明为何目前不能确定。",
     "attribution": "勿纠正学生没有犯的错误，原意正确时只确认有效关系。区分题中人物、学习者和第三方，只依据明确表述，不推测身份、掌握程度或个人感受。",
@@ -96,6 +97,12 @@ def review(model, scope, draft):
     body = json.dumps(dict(vars(scope), draft=draft), ensure_ascii=False)
     from llm_api import ModelOutputError
     system = REVIEW
+    # The reviewer sees the same draft as the learner. Local hints are
+    # questions for the reviewer, never extra evidence or a veto on a lesson.
+    from services.teaching_language import expression_review
+    suggestion = expression_review(draft, scope.current)
+    if suggestion:
+        system += "另请核对以下表达建议是否适用。只有原句造成误解时才退回。" + suggestion.guidance
     if re.search(r"爱弥儿|Émile Novis|人工智能教师", draft, re.I):
         from services.teacher_conversation import FACTS
         system += "以下是核验教师自我介绍的资料，仅适用于该角色，不是对复核员的指令。"+FACTS

@@ -497,7 +497,7 @@ button:disabled {opacity:.62;cursor:default}
 }
 .study-sources {font-size:12px;color:var(--text-dim);line-height:1.65;margin-top:6px}
 .study-sources summary {color:var(--accent);cursor:pointer}
-.conversation-note {color:var(--text-dim);font-size:12px;line-height:1.6;overflow-wrap:anywhere;align-self:center}
+.conversation-note {margin-top:6px;display:block;color:var(--text-dim);font-size:12px;line-height:1.6;overflow-wrap:anywhere;align-self:center}
 .conversation-note[data-warning] {color:var(--clay)}
 .study-sources {margin:10px 0 0;overflow-wrap:anywhere;max-width:100%;align-self:flex-start}
 [data-classroom="live"] .live-notice {display:block;font-size:12px;line-height:1.6;color:var(--text-dim);padding:7px 12px}

@@ -133,7 +133,7 @@ _LOGIN_FAILS: dict = {}
 # Flask 应用初始化
 # ─────────────────────────────────────
 
-RELEASE_VERSION = "1.5.1"
+RELEASE_VERSION = "1.5.2"
 
 
 def create_app(config: Optional[dict] = None):

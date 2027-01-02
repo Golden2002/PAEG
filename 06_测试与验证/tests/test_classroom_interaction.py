@@ -329,7 +329,8 @@ class ClassroomInteraction(unittest.TestCase):
             self.assertTrue(turn["attempt_token"])
             reply = p.locator(".msg.paeg").last
             self.assertTrue(reply.locator('[title="复制此回复"]').is_visible())
-            self.assertIn("未保存学习摘要", reply.locator(".conversation-note").inner_text())
+            self.assertIn("本轮对话未保存学习摘要", reply.locator(".conversation-note").inner_text())
+            self.assertEqual(reply.locator(".msg-actions .conversation-note").count(), 0)
             self.assertFalse(p.evaluate("Boolean(STATE.checkpoint)"))
             self.assertEqual(reply.locator(".study-sources,.rr-prepare,.rr-quiz").count(), 0)
             self.assertNotIn("模型调用", reply.text_content())

@@ -165,7 +165,7 @@ const ReadingRoom = (() => {
       greeting, 'book'];
     const sample = topics.find(t => t[0] === key);
     if (sample) return [subject + '　/　' + sample[1],sample[2],sample[3],sample[2] + '\n' + sample[3],key];
-    return [subject,'你想从哪里开始？','可以提出一个问题，也可以写下你对某个概念的理解。','请先问我一个问题，了解我的' + subject + '基础。','book'];
+    return [subject,'你想先讨论哪个问题？','你可以直接提问，也可以写下自己对某个概念的理解。','请先问我一个问题，了解我的' + subject + '基础。','book'];
   }
   let page = 0;
   let browsing = false;
@@ -175,8 +175,8 @@ const ReadingRoom = (() => {
     continuing = value;
     if (opening.hasAttribute('data-welcome')) renderOpening();
   }
-  const welcome = ['我是爱弥儿', '今天想弄明白什么？',
-    '可以直接提出问题，也可以从一句“我想复习，却不知道从哪里开始”说起。'];
+  const welcome = ['我是爱弥儿', '今天你想从什么问题开始学习？',
+    '你可以直接提问。如果你还没有明确的学习目标，我们也可以一起商量。'];
   const topicButtons = topics.map(([subject, topic], i) => {
     const pick = () => {
       if (menu.open) menu.close();
