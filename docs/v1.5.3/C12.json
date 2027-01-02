@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 16.6,
+    "notes": 1,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你补完数据。",
+    "seconds": 10.0,
+    "chars": 10,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "记得。你原来写的是：甲车早上八点出发，九点到达。\n\n现在补上位移：向东 12 千米。那么：\n\n- 时间间隔：9:00 − 8:00 = 1 小时\n- 平均速度的大小：12 千米 ÷ 1 小时 = 12 千米/小时\n- 方向：向东\n\n所以甲车的平均速度是 **12 千米/小时，方向向东**。\n\n顺带核对一下你原来那句“平均速度是每小时一千米”：按现在给出的位移，这个数值不对，应该是每小时 12 千米。另外，平均速度是矢量，只说“每小时 12 千米”还缺方向；写成“向东 12 千米/小时”才完整。",
+    "seconds": 16.4,
+    "chars": 249,
+    "calls": 10,
+    "verified": true,
+    "notes": 2,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "车子原路折返回到出发点，位移变为零，而总用时不变，所以平均速度由原来的向东12千米/小时变为零。",
+    "seconds": 13.1,
+    "chars": 48,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我听着。",
+    "seconds": 4.7,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，这件事你说出来了。",
+    "seconds": 5.2,
+    "chars": 11,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

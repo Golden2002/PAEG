@@ -1,0 +1,70 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "对。",
+    "seconds": 8.7,
+    "chars": 2,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我先等你算完。",
+    "seconds": 8.9,
+    "chars": 9,
+    "calls": 6,
+    "verified": true,
+    "notes": 2,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 13.6,
+    "notes": 3,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 17.4,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先核对原版时长。按你之前核准的数据，精简版是 70 秒，原版比精简版长 60%，所以原版是 70 × 1.6 = 112 秒。下面两次比较都用这两个数。\n\n**加片头前**\n\n- 原版 112 秒，精简版 70 秒，相差 42 秒。\n- 原版比精简版长多少：42 ÷ 70 = 0.6 = **60%**。\n\n**加片头后**（各加 14 秒）\n\n- 原版 126 秒，精简版 84 秒，相差仍是 42 秒。\n- 原版比精简版长多少：42 ÷ 84 = 0.5 = **50%**。\n\n**为什么秒数没变，百分数却变了**\n\n百分数回答的是“相差的部分占比较基准的多少”。两次的分子都是 42 秒，但分母变了：加片头前拿 42 秒和精简版的 70 秒比，加片头后拿 42 秒和精简版的 84 秒比。分母变大，同样的 42 秒占的比例就变小，所以从 60% 降到 50%。加片头让两版都多了 14 秒，差值不变，但被比较的那一版本身变长了，基准随之改变。\n\n**播报用语**\n\n“加片头后，原版时长 126 秒，精简版时长 84 秒，原版比精简版长 50%。”",
+    "seconds": 14.8,
+    "chars": 479,
+    "calls": 9,
+    "verified": true,
+    "notes": 5,
+    "used": true,
+    "saved": true,
+    "review": []
+  }
+]

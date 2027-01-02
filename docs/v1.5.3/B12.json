@@ -1,0 +1,106 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "早安！",
+    "seconds": 4.5,
+    "chars": 3,
+    "calls": 1,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 9.9,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "format",
+    "seconds": 13.7,
+    "notes": 2,
+    "review": [
+      "回答未通过格式检查"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先按你最初给的数据算：去年借出 120 本，今年借出 150 本。两个方向相差的都是 30 本，但百分数不同，因为**百分数表示的是“相对于谁变化了多少”**，除数就是被比较的那个量。\n\n**今年比去年多百分之几**\n\n以去年为基准：\n\n\\[\n\\frac{150-120}{120}=\\frac{30}{120}=0.25=25\\%\n\\]\n\n所以“今年比去年多借出 25%”。\n\n**去年比今年少百分之几**\n\n以今年为基准：\n\n\\[\n\\frac{150-120}{150}=\\frac{30}{150}=0.20=20\\%\n\\]\n\n所以“去年比今年少借出 20%”。\n\n**为什么除数不同**\n\n“今年比去年多”是在问：今年比去年多出的 30 本，占**去年**的百分之几，所以除以 120。\n\n“去年比今年少”是在问：去年比今年少的 30 本，占**今年**的百分之几，所以除以 150。\n\n分子都是 30，但分母换了。30 占 120 的比例是 25%，占 150 的比例是 20%，所以两个百分数不一样。这不是计算矛盾，而是两次比较的基准不同。\n\n另外，你后来提到“去年是 150 本，今年才是 120 本”。如果按这个更正后的数据，方向就反过来了：今年比去年少 25%，去年比今年多 20%。方法完全一样，只是基准年份对调。",
+    "seconds": 14.3,
+    "chars": 567,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，图注改了三遍，稿子收进了书包。我在这儿听，你想说就说。",
+    "seconds": 7.0,
+    "chars": 29,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "按你更正的年份，图下可写：图书角去年借出150本，今年借出120本，今年比去年少借出20%。",
+    "seconds": 13.6,
+    "chars": 46,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 7,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "把 **prêts** 换成 **prêtes**。",
+    "seconds": 11.8,
+    "chars": 26,
+    "calls": 8,
+    "verified": true,
+    "notes": 5,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 8,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 19.7,
+    "notes": 5,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  }
+]

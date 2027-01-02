@@ -1,0 +1,71 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "你问的是：算节拍间隔时，该数声音，还是数声音之间的空当。答案是数空当。\n\n从第一声到第七声，声音一共有 7 个，但它们之间的空当只有 6 个：第一声到第二声、第二声到第三声……第六声到第七声。24 秒是从第一声响起的那一刻到第七声响起的那一刻，这段时间正好被这 6 个空当分完，所以每个间隔是 24 ÷ 6 = 4 秒。\n\n如果拿 24 除以 7，就等于把这段时间分成了 7 份，可实际上只有 6 段。可以这样想：从第一声到第三声，中间只有两个空当，不是三个。\n\n所以，数声音的个数时，间隔数比它少 1。",
+    "seconds": 13.9,
+    "chars": 252,
+    "calls": 10,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好的，我等你算。",
+    "seconds": 11.5,
+    "chars": 8,
+    "calls": 6,
+    "verified": true,
+    "notes": 2,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "节目单被人折好放在窗台上，你又把它摊平了。听起来挺安静的。",
+    "seconds": 7.0,
+    "chars": 29,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "按你最后核对过的录音，题干是这样的：\n\n> 节拍器节拍均匀，从第一声开始响到第九声开始响，正好过了 24 秒。求节拍器的节拍间隔（每两声之间的时间）。\n\n思路就不写了，你按这个题干自己做吧。",
+    "seconds": 15.0,
+    "chars": 95,
+    "calls": 10,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不能还写 24 秒，因为秒表量的是“按下到停表”这段时间，而题设的 24 秒量的是“第一声开始响到第九声开始响”这段时间。你改变了起点，却没有改变终点，所以读数的对应关系变了。\n\n具体数一下：节拍间隔是 3 秒。从第一声到第九声，中间跨过 8 个间隔，8 × 3 = 24 秒。现在计时员在第一声之前整整一个节拍就按下秒表，那么从按下到第一声响起，又多出 1 个间隔，也就是 3 秒。从按下到第九声开始响，一共跨过 9 个间隔，读数是 9 × 3 = 27 秒。\n\n所以原来的 24 秒仍然是从第一声到第九声的那段时间；只是秒表多记了提前按下的那 3 秒。读数要写 27 秒，不能写 24 秒。",
+    "seconds": 14.8,
+    "chars": 297,
+    "calls": 10,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "review": []
+  }
+]

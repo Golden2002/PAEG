@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 13.2,
+    "notes": 1,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你。",
+    "seconds": 8.4,
+    "chars": 6,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "我这边没有你原来那张海报的记录，所以不能确认你写的两个时刻具体是哪两个，也不能凭印象替你补上。请把原来写的两个时刻再发我一次，并说明它们分别对应甲车的什么位置或状态；有了这两个时刻和“向东 12 km”的位移，我就能直接算给你看。",
+    "seconds": 12.2,
+    "chars": 115,
+    "calls": 10,
+    "verified": true,
+    "notes": 2,
+    "used": false,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "甲车原路折返回到出发点，位移变为零，而总用时不变，所以平均速度由原来的位移除以总用时变为零除以总用时，结果为零。",
+    "seconds": 11.9,
+    "chars": 56,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，我在听。",
+    "seconds": 5.4,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，这件事你说了出来。",
+    "seconds": 4.7,
+    "chars": 11,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

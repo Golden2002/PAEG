@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 9.7,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你算完。",
+    "seconds": 9.3,
+    "chars": 8,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 13.3,
+    "notes": 2,
+    "restored": true,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先说明：要判断“右边还要增加几个”，必须知道左边挂在哪里、左边有几个砝码、右边现在已有几个。你这次只补充了“右边挂点离支点 9 厘米，左边位置和两边砝码数量都没变”，但左边距离和两边现有数量没有出现在本轮材料里，所以我无法核对“再挂 4 个”是否正确，也不能据此写出确定的展品说明卡。\n\n能确定的原理是杠杆平衡条件：支点两侧的“力 × 力臂”相等。砝码相同，每个重力相同，于是可以约去重力，只比较“个数 × 距离”：\n\n左边个数 × 左边距离 = 右边总个数 × 9 厘米。\n\n所以右边总共需要的个数是\n\n右边总个数 = 左边个数 × 左边距离 ÷ 9 厘米，\n\n再挂的个数 = 右边总个数 − 右边已有的个数。\n\n如果按你量出的 9 厘米，算出的右边总个数恰好比现有数多 4，那么“再挂 4 个”成立；否则不成立。请把左边距离、左边个数、右边现有个数告诉我，我就能核对并写出说明卡上的那句话。",
+    "seconds": 11.4,
+    "chars": 397,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我听着。",
+    "seconds": 7.3,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "抱歉，展品日期写错了，周六改为周日。",
+    "seconds": 4.7,
+    "chars": 18,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

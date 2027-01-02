@@ -1,0 +1,106 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "早安。",
+    "seconds": 6.2,
+    "chars": 3,
+    "calls": 1,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 10.2,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 14.0,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先按你最初给的题设算：去年借出120本，今年借出150本。两个方向都算一遍。\n\n**方向一：今年比去年多借出百分之几？**\n\n比较的起点是去年，所以用去年的120本作除数：\n\n(150 − 120) ÷ 120 = 30 ÷ 120 = 0.25 = 25%\n\n结论：今年比去年多借出25%。\n\n**方向二：去年比今年少借出百分之几？**\n\n比较的起点换成了今年，所以用今年的150本作除数：\n\n(150 − 120) ÷ 150 = 30 ÷ 150 = 0.20 = 20%\n\n结论：去年比今年少借出20%。\n\n**为什么差都是30本，百分数却不同？**\n\n百分数回答的不是“差了多少本”，而是“这个差占比较起点的多少”。30本这个差没变，但两次比较的起点变了：第一次的起点是120本，第二次的起点是150本。同一个30，除以120得25%，除以150得20%，除数不同，结果自然不同。\n\n所以“今年多借出了20%”这句话，按最初题设是不对的，应该是25%。你后来补充说“去年是150本，今年才是120本”，如果按这个更正后的题设，那么“今年比去年多借出”就不成立了，因为今年反而少了；这时该说“今年比去年少借出20%”，除数仍是去年的150本。方向一变，说法和除数都要跟着变。",
+    "seconds": 12.5,
+    "chars": 541,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我听着。",
+    "seconds": 5.2,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "图书角去年借出150本书，今年借出120本，今年比去年少借出20%。",
+    "seconds": 12.4,
+    "chars": 34,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 7,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "把 **prêts** 换成 **prêtes**。",
+    "seconds": 11.5,
+    "chars": 26,
+    "calls": 8,
+    "verified": true,
+    "notes": 5,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 8,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 18.7,
+    "notes": 5,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  }
+]

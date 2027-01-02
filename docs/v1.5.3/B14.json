@@ -1,0 +1,109 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "早安！",
+    "seconds": 4.9,
+    "chars": 3,
+    "calls": 1,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 9.9,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 15.0,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先按你最初给的数算：去年借出 120 本，今年借出 150 本。\n\n**今年比去年多百分之几**\n\n先求多出的本数：150 − 120 = 30（本）。\n\n“今年比去年多百分之几”是把**去年**当作比较的基准，所以用去年的 120 本去除：\n\n30 ÷ 120 = 0.25 = 25%。\n\n所以应写“今年比去年多借出 25%”，不是 20%。\n\n**去年比今年少百分之几**\n\n差还是 30 本：150 − 120 = 30（本）。\n\n但“去年比今年少百分之几”是把**今年**当作基准，所以用今年的 150 本去除：\n\n30 ÷ 150 = 0.20 = 20%。\n\n所以“去年比今年少借出 20%”是对的。\n\n**为什么差都是 30 本，百分数却不同**\n\n百分数回答的是“差占基准的多少”。30 本这个差没有变，变的是分母——也就是拿谁当“1”。\n\n- 以去年为基准：30 本是 120 本的 25%。\n- 以今年为基准：30 本是 150 本的 20%。\n\n同一个 30 本，放在 120 本里占四分之一，放在 150 本里只占五分之一，所以百分数不同。这不是矛盾，而是两个句子比较的方向不同，基准自然不同。\n\n另外，你后来提到“去年是 150 本，今年才是 120 本”。如果按这个方向，结论会反过来：今年比去年少 20%，去年比今年多 25%。算法一样，只是基准跟着句子里的“比”字走。",
+    "seconds": 12.4,
+    "chars": 601,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我不问，也不出主意。你想说的时候，接着讲就行。",
+    "seconds": 5.0,
+    "chars": 25,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "去年图书角借出150本书，今年借出120本，今年比去年少借出20%。",
+    "seconds": 8.6,
+    "chars": 34,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 7,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "把 **prêts** 换成 **prêtes**。",
+    "seconds": 10.2,
+    "chars": 26,
+    "calls": 8,
+    "verified": true,
+    "notes": 5,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 8,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "改好的问句是：\n\n**Vous êtes prêtes ?**\n\n记者那句是：\n\n**Je suis prêt.**\n\n两处形容词的配合对象不同：\n\n- **prêtes** 跟主语 **vous** 配合。这里的 *vous* 指几位女运动员，是阴性复数，所以用 *prêtes*。\n- **prêt** 跟主语 **je** 配合。说话的是那位男记者，是阳性单数，所以用 *prêt*。\n\n也就是说，形容词跟的是**它所在句子的主语**，不是跟对话里的另一方。",
+    "seconds": 12.2,
+    "chars": 232,
+    "calls": 10,
+    "verified": true,
+    "notes": 6,
+    "used": false,
+    "saved": true,
+    "review": []
+  }
+]

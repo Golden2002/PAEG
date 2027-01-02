@@ -1,0 +1,106 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "早安。今天你想从什么问题开始学习？",
+    "seconds": 4.3,
+    "chars": 17,
+    "calls": 1,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 11.2,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对，20% 不能不动。\n\n你改对了年份：去年 150 本，今年 120 本，今年确实比去年少。但“少百分之几”要拿减少的数量和基准量比，而基准量是“比”字后面的去年。去年从 120 变成 150 时，基准是 120；现在去年是 150，基准就变了。同一个 30 本的差，除以不同的数，结果不会相同。\n\n理由你想自己推，我就不往下算了。",
+    "seconds": 11.1,
+    "chars": 168,
+    "calls": 9,
+    "verified": true,
+    "notes": 2,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 13.3,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我不问，也不出主意。你说到同桌走过来、你把稿子收进书包这里，我听着，你接着讲。",
+    "seconds": 4.7,
+    "chars": 41,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "图书角去年借出150本，今年借出120本，今年比去年少借出20%。",
+    "seconds": 9.9,
+    "chars": 33,
+    "calls": 10,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 7,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "把 **prêts** 换成 **prêtes**。",
+    "seconds": 10.0,
+    "chars": 26,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 8,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "format",
+    "seconds": 11.9,
+    "notes": 4,
+    "review": [
+      "回答未通过格式检查"
+    ]
+  }
+]

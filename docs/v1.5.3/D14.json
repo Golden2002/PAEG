@@ -1,0 +1,73 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "对。",
+    "seconds": 10.2,
+    "chars": 2,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好的，我等你算完。",
+    "seconds": 9.0,
+    "chars": 9,
+    "calls": 6,
+    "verified": true,
+    "notes": 2,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "错。",
+    "seconds": 14.6,
+    "chars": 2,
+    "calls": 9,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 11.5,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先核对一个关键条件：精简版是 **70 秒**，原版比精简版长 60%，所以原版是 70 × 1.6 = **112 秒**。下面两次比较都用这个时长。\n\n**加片头前**\n\n- 原版 112 秒，精简版 70 秒，相差 42 秒。\n- 原版比精简版长多少：42 ÷ 70 = 0.6 = **60%**。\n\n**加片头后**\n\n两版各加 14 秒：\n\n- 原版 112 + 14 = **126 秒**，精简版 70 + 14 = **84 秒**。\n- 相差仍是 126 − 84 = **42 秒**，秒数确实没变。\n- 原版比精简版长多少：42 ÷ 84 = 0.5 = **50%**。\n\n**为什么秒数没变，百分数却变了**\n\n“长百分之几”算的是 **相差的秒数 ÷ 精简版的时长**。分子 42 秒没变，但分母从 70 秒变成了 84 秒，分母变大了，商就变小了，所以从 60% 降到 50%。\n\n**播报稿**\n\n> 加上片头后，原版时长 126 秒，精简版时长 84 秒，原版比精简版长 50%。",
+    "seconds": 13.5,
+    "chars": 458,
+    "calls": 11,
+    "verified": true,
+    "notes": 5,
+    "used": true,
+    "saved": true,
+    "review": []
+  }
+]

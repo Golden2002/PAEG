@@ -1,0 +1,106 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "早安！",
+    "seconds": 4.6,
+    "chars": 3,
+    "calls": 1,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "对。",
+    "seconds": 14.2,
+    "chars": 2,
+    "calls": 10,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 14.2,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 19.4,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我在听。你想说的时候接着说就行。",
+    "seconds": 5.5,
+    "chars": 18,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "图书角去年借出150本书，今年借出120本，今年比去年减少了20%。",
+    "seconds": 9.4,
+    "chars": 34,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 7,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "把 **prêts** 换成 **prêtes**。",
+    "seconds": 10.6,
+    "chars": 26,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 8,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "改好的问句是：\n\n**Vous êtes prêtes ?**\n\n记者说“我准备好了”，可以写成：\n\n**Je suis prêt.**\n\n这两句里，形容词配合的对象不同：\n\n- **prêtes** 配合的是 **vous**。这里 **vous** 指几位女运动员，是阴性复数，所以用 **prêtes**。\n- **prêt** 配合的是 **je**。这里 **je** 指那位男记者，是阳性单数，所以用 **prêt**。\n\n也就是说，形容词跟的是它所指的人，而不是说话的人或听话的人这个身份本身。",
+    "seconds": 15.9,
+    "chars": 254,
+    "calls": 12,
+    "verified": true,
+    "notes": 5,
+    "used": false,
+    "saved": true,
+    "review": []
+  }
+]

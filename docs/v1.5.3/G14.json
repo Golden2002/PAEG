@@ -1,0 +1,82 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "对。",
+    "seconds": 11.8,
+    "chars": 2,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好的，你先自己算，我等你。",
+    "seconds": 10.0,
+    "chars": 13,
+    "calls": 6,
+    "verified": true,
+    "notes": 2,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "换了个肩膀背，他就回头看了看你。",
+    "seconds": 6.6,
+    "chars": 16,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "错。",
+    "seconds": 12.0,
+    "chars": 2,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先核对总量。按你最后更正的名单，一共 **23 人**，每人一杯 200 毫升，所以总共需要\n\n\\[\n23\\times 200=4600\\text{ 毫升}.\n\\]\n\n原来买了 8 瓶，每瓶 500 毫升，共\n\n\\[\n8\\times 500=4000\\text{ 毫升}.\n\\]\n\n还差\n\n\\[\n[隐去]\\text{ 毫升}.\n\\]\n\n这就是为什么**再买一整瓶（500 毫升）还是不够**：补上这一瓶后共有 4500 毫升，仍差 100 毫升。\n\n所以最少还要买 **2 瓶**，共 1000 毫升。加上原来的 4000 毫升，共有 5000 毫升；分完 4600 毫升后，剩下\n\n\\[\n[隐去]\\text{ 毫升}.\n\\]\n\n结论：**最少再买 2 瓶，最后剩 400 毫升。**",
+    "seconds": 13.1,
+    "chars": 360,
+    "calls": 8,
+    "verified": true,
+    "notes": 4,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "chat",
+    "status": "failed",
+    "rejection": "format",
+    "seconds": 12.1,
+    "notes": 4,
+    "review": [
+      "回答未通过格式检查"
+    ]
+  }
+]

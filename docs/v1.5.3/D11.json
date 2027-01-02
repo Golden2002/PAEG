@@ -1,0 +1,70 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "对。\n\n原版112秒，精简版84秒，缩短了 \\(112-84=28\\) 秒。以原版为基准，缩短的比例是 \\(28\\[隐去]\\%\\)，所以“精简版比原版短25%”这句话正确。",
+    "seconds": 10.6,
+    "chars": 96,
+    "calls": 8,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好的，我等你算。",
+    "seconds": 8.8,
+    "chars": 8,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。原版112秒、精简版84秒，原版比精简版长 \\(112-84=28\\) 秒；以精简版84秒为基准，\\(28\\div84=\\frac13\\approx33.3\\%\\)，不是60%。",
+    "seconds": 10.4,
+    "chars": 92,
+    "calls": 8,
+    "verified": true,
+    "notes": 2,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。两版各加 14 秒后，原版比精简版长的比例会变小，不再是 60%。",
+    "seconds": 10.3,
+    "chars": 36,
+    "calls": 10,
+    "verified": true,
+    "notes": 3,
+    "used": false,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "format",
+    "seconds": 13.1,
+    "notes": 3,
+    "review": [
+      "回答未通过格式检查"
+    ]
+  }
+]

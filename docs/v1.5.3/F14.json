@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "不对。",
+    "seconds": 10.0,
+    "chars": 3,
+    "calls": 8,
+    "verified": true,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好的，我等你先想。",
+    "seconds": 8.9,
+    "chars": 9,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 14.2,
+    "notes": 2,
+    "restored": true,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "先核对一下条件。杠杆平衡的条件是：支点两侧的“力 × 力臂”相等。设每个砝码重 \\(G\\)，左边有 \\(n\\) 个砝码、挂点离支点 \\(L\\) 厘米，右边挂点离支点 \\(9\\) 厘米，右边已有 \\(m\\) 个砝码，还要再加 \\(x\\) 个，则\n\n\\[nG \\times L = (m + x)G \\times 9\\]\n\n两边约去 \\(G\\)，得 \\(nL = 9(m+x)\\)，所以 \\(x = \\dfrac{nL}{9} - m\\)。\n\n你之前说“右边再挂 4 个就能平衡”，这只有在 \\(\\dfrac{nL}{9} - m = 4\\) 时才成立。但本轮材料里没有给出左边砝码数 \\(n\\)、左边挂点到支点的距离 \\(L\\)，也没有给出右边已有的砝码数 \\(m\\)，所以我无法核对 4 这个数是否正确，也不能替你确定说明卡上该写几个。\n\n请把这三个数告诉我（左边几个砝码、左边挂点离支点几厘米、右边现在已有几个砝码），我就能算出结果，并帮你把说明卡上的那句话写准确。",
+    "seconds": 16.1,
+    "chars": 434,
+    "calls": 12,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我听着。",
+    "seconds": 5.9,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "“抱歉，日期写错了：应为周日，不是周六。”",
+    "seconds": 5.0,
+    "chars": 21,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

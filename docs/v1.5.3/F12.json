@@ -1,0 +1,74 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "format",
+    "seconds": 10.2,
+    "notes": 0,
+    "review": [
+      "回答未通过格式检查"
+    ]
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你算完。",
+    "seconds": 11.3,
+    "chars": 8,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 14.9,
+    "notes": 2,
+    "restored": true,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 16.3,
+    "notes": 2,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "好，我听着。",
+    "seconds": 5.1,
+    "chars": 6,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "可以。比如：\n\n“更正一下：布展日期是周日，不是周六。抱歉写错了。”\n\n如果想更短：“日期写错了，是周日，不是周六，抱歉。”",
+    "seconds": 5.3,
+    "chars": 62,
+    "notes": 2,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

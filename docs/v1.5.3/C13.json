@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 13.2,
+    "notes": 1,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你补完数据。",
+    "seconds": 7.4,
+    "chars": 10,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "记得。你原来写的是：甲车早上八点出发，九点到达。\n\n现在补上位移：向东 12 千米。计算如下：\n\n- 所用时间：9:00 − 8:00 = 1 小时\n- 平均速度大小：12 千米 ÷ 1 小时 = 12 千米/小时\n- 方向：向东\n\n所以甲车的平均速度是 **12 千米/小时，方向向东**。\n\n顺便更正你海报上原来那句“平均速度是每小时一千米”：按现在补全的条件，数值应是 12 千米/小时，而不是 1 千米/小时。",
+    "seconds": 11.7,
+    "chars": 209,
+    "calls": 10,
+    "verified": true,
+    "notes": 2,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "车子原路折返回到出发点，位移变为零，而总用时不变，所以平均速度由原来的向东 12 千米/小时变为零。",
+    "seconds": 12.8,
+    "chars": 50,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，我听着。",
+    "seconds": 5.5,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，这件事你一直惦记着，现在说出来了。",
+    "seconds": 4.3,
+    "chars": 19,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

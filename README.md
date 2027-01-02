@@ -1,10 +1,14 @@
 # PAEG · 爱弥儿 Émile Novis
 
-**v1.5.2 · 2027 年 1 月 2 日**　[在线体验](https://paeg-teaching-lab.pages.dev/) · [正式版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.2) · [魔搭创空间](https://www.modelscope.cn/studios/Golden2002/Emile_Novis) · [版本与验证](docs/v1.5.2.md)
+**v1.5.3-rc.1 · 2027 年 1 月 2 日**　[在线体验](https://paeg-teaching-lab.pages.dev/) · [候选版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.3-rc.1) · [上一个正式版本](https://github.com/Golden2002/PAEG/releases/tag/v1.5.2) · [魔搭创空间](https://www.modelscope.cn/studios/Golden2002/Emile_Novis) · [版本与验证](docs/v1.5.3.md)
 
-**2027 年 1 月 2 日课堂构建 novis-20270102.9**　[教师的人格与判断](docs/教育者人格与双重主体性.md) · [逐轮公网验收](docs/双重主体性与延迟迁移验收.md)
+> 当前公网环境供试用。验收中仍发现正误误判、遗漏题设和答复拦截。请核对关键结论，不宜直接用于评分。
+
+**2027 年 1 月 2 日课堂构建 novis-20270102.14**　[教师的人格与判断](docs/教育者人格与双重主体性.md) · [逐轮公网验收](docs/双重主体性与延迟迁移验收.md)
 
 爱弥儿是一位人工智能教师，署名 Émile Novis。学生可以提出不同解释、要求示范、纠正教师，也可以请教师先等一等。教师需要独立检查理由。当学生只说“我懂了”时，教师仍须区分本人感受、复述和自主运用。学生给出足够的理由后，教师可以就此停讲。
+
+[对话的分寸与学生的表达](docs/v1.5.3.md)记录了爱弥儿怎样判断哪些话有必要说，怎样回应学生的更正，以及怎样避免把自己的猜测当作学生的感受。
 
 [教师的语言和学生的问题](docs/v1.5.2.md)说明爱弥儿如何区分问候、身份、姓名来历和教学方式，以及如何在中文讲解中处理主语省略、动词搭配、引文和外语例句。
 

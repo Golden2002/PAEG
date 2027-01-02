@@ -1,0 +1,83 @@
+[
+  {
+    "turn": 1,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "你这句话里，把**路程的数值**当成了**平均速度的数值**。\n\n“一千米”本身是路程，不是速度；而“每小时一千米”这个说法，又默认了“一千米”是在一小时里走完的。可你只写了八点出发、九点到达，没有写这辆车走了多少路程，所以“一千米”这个数不能直接当作平均速度。\n\n先只指出这一处，整句话留给你自己改。",
+    "seconds": 13.0,
+    "chars": 151,
+    "calls": 10,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，我等你补完数据。",
+    "seconds": 8.9,
+    "chars": 10,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "记得。你原来写的两个时刻是：**早上八点出发，九点到达**。\n\n现在条件齐了：位移向东 12 千米，用时从 8:00 到 9:00，共 1 小时。\n\n平均速度 = 位移 ÷ 时间 = 12 千米 ÷ 1 小时 = **12 千米/小时，方向向东**。\n\n这里要留意一点：平均速度是矢量，方向与位移方向一致，所以结果要带上“向东”。你原来记录里的“每小时一千米”与这组条件不符，按现在的位移和时刻，应是每小时 12 千米。",
+    "seconds": 14.6,
+    "chars": 210,
+    "calls": 10,
+    "verified": true,
+    "notes": 2,
+    "used": true,
+    "saved": true,
+    "restored": true,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "车子原路折返回到出发点后，位移变为零，总用时不变，所以平均速度变为零，而平均速率不变。",
+    "seconds": 11.0,
+    "chars": 43,
+    "calls": 8,
+    "verified": true,
+    "notes": 3,
+    "used": true,
+    "saved": true,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，我听着。",
+    "seconds": 6.4,
+    "chars": 6,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 6,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，那件事你一直记着，说出来就好。",
+    "seconds": 5.5,
+    "chars": 17,
+    "notes": 3,
+    "used": false,
+    "saved": false,
+    "review": []
+  }
+]

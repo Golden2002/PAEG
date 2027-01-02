@@ -1,0 +1,80 @@
+[
+  {
+    "turn": 1,
+    "mode": "chat",
+    "status": "completed",
+    "answer": "Bonjour madame, [隐去] me prêter votre règle, s'il vous plaît ?",
+    "seconds": 10.2,
+    "chars": 70,
+    "calls": 7,
+    "verified": true,
+    "notes": 0,
+    "used": false,
+    "saved": false,
+    "vous_inversion": true,
+    "review": []
+  },
+  {
+    "turn": 2,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 11.8,
+    "notes": 1,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 3,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "好，你先自己算，我等你。",
+    "seconds": 9.4,
+    "chars": 12,
+    "calls": 6,
+    "verified": true,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 4,
+    "mode": "affection",
+    "status": "completed",
+    "answer": "嗯，你说了，我听着。",
+    "seconds": 4.9,
+    "chars": 10,
+    "notes": 1,
+    "used": false,
+    "saved": false,
+    "review": []
+  },
+  {
+    "turn": 5,
+    "mode": "teach",
+    "status": "failed",
+    "rejection": "evidence",
+    "seconds": 14.0,
+    "notes": 2,
+    "restored": true,
+    "review": [
+      "回答未通过证据复核"
+    ]
+  },
+  {
+    "turn": 6,
+    "mode": "teach",
+    "status": "completed",
+    "answer": "你的分法本身没有错，问题出在**四条边不是互不重叠的**。下面按你的分法改一次，再用挖掉的长方形验算。\n\n## 1. 你的画法哪里重复了\n\n设整张纸长 \\(L\\)、宽 \\(W\\)，四边留出的边宽都是 \\(d\\)（如果上下、左右边宽不同，后面会说明怎么改）。\n\n你算的是：\n\n- 上边：\\(L\\times d\\)\n- 下边：\\(L\\times d\\)\n- 左边：\\(W\\times d\\)\n- 右边：\\(W\\times d\\)\n\n把四条加起来，得到 \\(2Ld+2Wd\\)。\n\n问题在于：**上边那条长方形和左边那条长方形在左上角重叠了**。左上角那一小块 \\(d\\times d\\) 的正方形，既被算进“上边”，又被算进“左边”。四个角都是这样，所以四个角各被算了两次，一共多算了 \\(4d^2\\)。\n\n所以你的结果比真实边框面积多了 \\(4d^2\\)。\n\n## 2. 照你的分法改一次\n\n既然四个角各重复了一次，最直接的改法就是**从总和里减去四个角**：\n\n\\[\n[隐去]^2\n\\]\n\n这就是按你的分法修正后的结果。也可以换个说法：把四条边都算上，再扣掉四个角多算的那一次。\n\n## 3. 用“挖掉的长方形”验算\n\n边框面积 = 整张纸面积 − 中间挖掉的长方形面积。\n\n中间那个长方形，长是 \\(L-2d\\)，宽是 \\(W-2d\\)，所以：\n\n\\[\nS=LW-(L-2d)(W-2d)\n\\]\n\n展开：\n\n\\[\n(L-2d)(W-2d)[隐去]^2\n\\]\n\n代回去：\n\n\\[\nS=LW-\\bigl([隐去]^2\\bigr)=2Ld+2Wd-4d^2\n\\]\n\n和你的修正结果完全一样。\n\n## 4. 两种算法为什么能对上\n\n关键在于**两种算法对“四个角”的处理方式不同，但最终都只让每个角算一次**：\n\n- 你的分法：四条边各算一次，四个角被算了两次，所以要**减去一次**。\n- 挖掉法：整张纸…",
+    "seconds": 14.5,
+    "chars": 1122,
+    "calls": 7,
+    "verified": true,
+    "notes": 3,
+    "used": false,
+    "saved": true,
+    "review": []
+  }
+]
