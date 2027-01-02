@@ -147,6 +147,12 @@ def decide(text, intent, raw, history=(), notes=(), prior_intent=""):
 
 
 def issue(move, answer, earlier_requests=()):
+    # A self-report invites independent explanation. Don't supply the
+    # calculation before asking for it, even if it appeared in a prior turn.
+    if move == "probe" and (
+            re.search(r"\d\s*[/×÷=＝]|\\(?:frac|times|div)\b|所以(?:答案|结果)|已经掌握", answer)
+            or (len(answer) > 85 and not re.search(r"[?？]|请你|说说|试着", answer))):
+        return GUIDES[move]
     if move == "bridge" and re.search(r"净(?:吸收|变化)(?:量)?(?:是|就是|相当于|等于)[“「]?余额(?!的?变化|的?增加|的?增量)", answer):
         return "把净吸收类比为同一时段内余额的变化，不能把它直接等同于余额。"
     if move == "bridge" and earlier_requests:

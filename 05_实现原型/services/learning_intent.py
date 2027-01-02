@@ -315,6 +315,14 @@ def resolve_subject(question, prior):
     from services.learner_memory import _IGNORE_HISTORY
     question = _IGNORE_HISTORY.sub("", question).strip(" ，。,:：")
     found = detect_subject(question[:150], llm=None).get("subject")
+    # Require a pair of domain cues before overriding an unclassified turn.
+    if not found or found in {"general", "learning"}:
+        if re.search(r"抽取|抽出|随机抽|摸出|抽样|任取|摸球", question) and re.search(
+                r"放回|概率|随机变量|样本空间|等可能", question):
+            return "math"
+        if re.search(r"动能|势能|机械能|力做功|摩擦力", question) and re.search(
+                r"滑块|速度|轨道|直轨|位移|质量|合力|拉力|焦耳", question):
+            return "physics"
     if ((not found or found in {"general", "learning", "math"})
             and re.search(r"拉力|推力|合力|恒力|摩擦力|重力", question)
             and re.search(r"位移|做功|力的方向|夹角|焦耳", question)):

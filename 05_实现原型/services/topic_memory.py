@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import re
 import uuid
 
+from services.formative import GUIDES
 from services.learning_intent import resolve_subject
 from services.topic_stack import MAX_STACK
 
@@ -116,9 +117,14 @@ def restore_classroom(rows, now):
         if prior and prior.subject != subject:
             continue
         topics.pop(key, None)
+        # Older transcripts lack this server-generated field. A teacher action
+        # informs the next scaffold, never a claim of learner mastery.
+        move = row.get("move")
+        if not isinstance(move, str) or move not in GUIDES:
+            move = "normal"
         messages = (*((prior.messages if prior else ())[-(MAX_MESSAGES-2):]),
                     {"role": "user", "content": row["q"][:1200]},
-                    {"role": "assistant", "content": row["a"][:1500], "move": "normal"})
+                    {"role": "assistant", "content": row["a"][:1500], "move": move})
         topics[key] = Topic(key, subject, messages, row["intent"][:40],
                             prior.started if prior else now-8+i, now, prior.anchor if prior else row["q"][:240])
     return tuple(topics.values())[-MAX_STACK:]

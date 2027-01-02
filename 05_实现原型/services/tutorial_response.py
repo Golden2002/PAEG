@@ -248,6 +248,8 @@ def respond(model, prompt, question):
     if scope is not None and not ask and not stem and not sentences:
         if verdict:
             compact = VERDICT_GUIDE
+        elif action_key == "probe":
+            compact = ("只邀请学生独立说明上一步的理由。保留原题的对象，省去运算、结论和后续练习。")
         elif action_key == "release":
             compact = ("用一句话核对学生本轮推理，尽量控制在70字以内。直接写出支持或限制结论的一个关系。说清算式的含义，不省略必要的谓语。"
                        "用普通文字和简单运算符，不用排版命令，不复述原题，不提醒已经解决的旧问题。")
@@ -262,7 +264,7 @@ def respond(model, prompt, question):
                        "若已明确给出互相垂直的两个参考方向，指出角的换算关系。"
                        "若图示缺少必要量则说明缺什么。保留最后的数值计算。至多两句。")
     if move == "hint":
-        system += "\n只留一个明确的思考任务。如果用问句引导，不要在前一句先给出这个问题的答案。"
+        system += "\n若学生在核对想法，先针对这一步指出依据或尚缺的条件，随后停下。不要替学生列式、计算中间值或补充题外假设。只留一个明确的思考任务。如果用问句引导，不要在前一句先给出这个问题的答案。"
     if visual:
         system += "\n本轮以图中的清晰标注和当前问题为准。条件已经充分时完成学生要求的操作。"
     if compact:
@@ -450,7 +452,7 @@ def respond(model, prompt, question):
             if issue != "none":
                 if (checks == 2 and not compact) or attempt == 2:
                     raise ReviewError("未通过课堂证据复核")
-                if focus and issue in ("missing_premise", "attribution", "mechanism") and (
+                if issue in ("missing_premise", "attribution", "mechanism") and (
                         move in ("sketch", "hint", "step", "one_change") or action_key == "probe"):
                     errors.append("请切换为最小提示。只让学生核对一个可直接观察的条件，"
                                   "不代入数值，不推测学生的思路，不复述未经证实的设定。")

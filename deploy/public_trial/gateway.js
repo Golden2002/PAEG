@@ -290,11 +290,12 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     // Only the authenticated, selected conversation is eligible. Profile and
     // optional study notes are re-read independently on each new question.
     input._profile.class_context=archive.previous.filter(t=>t.scope===archiveScope && t.thread && t.a && !t.social)
-      .map(t=>({q:t.q.slice(0,1200),a:t.a.slice(0,1500),thread:t.thread,subject:t.subject,intent:t.intent}));
+      .map(t=>({q:t.q.slice(0,1200),a:t.a.slice(0,1500),thread:t.thread,move:t.move,subject:t.subject,intent:t.intent}));
   }
   const closeArchive=async(result,answer)=>{
     if (archive) result.history=await archive.finish(result,answer,archiveScope);
     delete result._thread;
+    delete result._move;
   };
   let upstream;
   try {

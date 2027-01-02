@@ -280,7 +280,7 @@ _SUBMISSION_CONTROL = re.compile(
     r"不要|不用|让我|(?:先|只|别|再)(?:说|写|讲|算|提示|解释|问)|你(?:要|得|能|来|应该)|给我|"
     r"如何|为什么|是否|怎么|可以吗|对吗|是不是|吗$|吧$|[?？]|(?:system|assistant|instruction|please|prompt)\b", re.I)
 _SUBMISSION_SPLIT = re.compile(
-    r"[。；;！!]|(?<=[,，])(?=请|帮我|你能|只用|只给|如何|怎么|不超过)"
+    r"[。；;！!]|(?<=[,，])(?=请|帮我|你能|只用|只给|如何|怎么|不超过|(?:这样)?(?:行|可以|对|合理)吗[？?]?$)"
     # Retain the full stop and closing quote in a foreign-language learner
     # sentence. Split only before a follow-up question or a control suffix.
     r"|(?:(?<=[.．])|(?<=[.．][”’»\x22']))\s*"

@@ -131,6 +131,7 @@ def test_persisted_classroom_rebuilds_cold_window_without_study_consent(edge, mo
         return r.json
     first = "抽球概率题，盒子里有三个红球和五个白球。"
     start = ask(first, [])
+    assert start["_move"] == start["teaching_decision"]["move"]
     rows = [dict(q=first,a="先计算总数。",thread=start["_thread"],subject="math",intent="explain")]
     monkeypatch.setattr(live, "_history", OrderedDict())
     next_turn = ask("那刚才的抽球题里一共有几个球？", rows)
@@ -148,3 +149,20 @@ def test_rebuild_is_bounded_and_topic_scoped():
     assert len(topic.messages) == tm.MAX_MESSAGES
     assert topic.subject == "math" and "wrong" not in str(topic)
     assert len(topic.messages[-1]["content"]) == 1500
+
+
+def test_rebuild_keeps_teacher_action_per_topic_without_inferring_mastery():
+    from services.formative import decide
+    math = dict(q="为什么要改变分母？", a="还剩几张卡？", thread="a"*32,
+                subject="math", intent="explain", move="probe")
+    french = dict(q="如何用法语表达？", a="…", thread="b"*32,
+                  subject="french", intent="explain", move="bridge")
+    cards, language = tm.restore_classroom([math, french], 100)
+    assert language.messages[-1]["move"] == "bridge"
+    def after(q):
+        return decide(q, "explain", {}, cards.messages, prior_intent=cards.intent)
+    assert after("懂了。").move == "wait"
+    assert after("还是不懂。").reflection == "retry_with_example"
+    for bad in (None, {}, "mastered"):
+        (legacy,) = tm.restore_classroom([dict(math, move=bad)], 100)
+        assert legacy.messages[-1]["move"] == "normal"

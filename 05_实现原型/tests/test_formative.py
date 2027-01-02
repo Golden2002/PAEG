@@ -219,3 +219,14 @@ def test_full_reasoning_overrides_short_extracted_result_but_not_a_contradiction
     assert follow("同学说“"+q+"”", raw).signal == "unknown"
     assert issue("bridge", "净吸收就是余额。")
     assert not issue("bridge", "净吸收相当于余额的变化。")
+
+
+def test_interleaved_probes_and_first_party_attempts():
+    from services.learning_intent import resolve_subject
+    from services.learner_memory import _submission_segments
+    assert resolve_subject("随机抽取四枚棋子，不放回。", "french") == "math"
+    assert resolve_subject("小车质量已知，用动能定理能求拉力吗？", "biology") == "physics"
+    assert issue("probe", "所以应该乘 4/9。你知道原因吗？")
+    assert not issue("probe", "你能解释分母为什么会改变吗？")
+    assert _submission_segments("我把第二项写成了 9，行吗？") == ["我把第二项写成了 9"]
+    assert not _submission_segments("能求出加速度吗？")

@@ -38,7 +38,7 @@ function setup() {
   const send=(epoch,base='',session='school',extra={})=>call({subject:'math',concept:'抽球概率题',lesson,
     history:{epoch,base},attempt_token:crypto.randomUUID(),...extra},session,'/api/teach/stream');
   const line=(name,data)=>'event: '+name+'\ndata: '+JSON.stringify(data)+'\n\n';
-  const result={status:'completed',learning_intent:'explain',subject_detected:'math',_thread:'c'.repeat(32)};
+  const result={status:'completed',learning_intent:'explain',subject_detected:'math',_move:'probe',_thread:'c'.repeat(32)};
   const stream=(body='分母为 17。',done=result)=>new Response(line('presentation',{content:body})+
     line('done',done),{headers:{'Content-Type':'text/event-stream'}});
   ctx.fetch=async()=>stream();
@@ -49,10 +49,10 @@ test('relogin, restart, selection, archive search, pin and two competing devices
   const {db,call,list,read,send,lesson,stream}=setup();
   const {epoch}=await list();
   const body=await (await send(epoch)).text();
-  assert.doesNotMatch(body,/_thread|cccccccc/);
+  assert.doesNotMatch(body,/_thread|_move|cccccccc/);
   const {row}=await read(epoch,'home');
   assert.equal(row.turns[0].a,'分母为 17。');
-  assert(!row.turns[0].thread && !row.turns[0].scope);
+  assert(!row.turns[0].move && !row.turns[0].thread && !row.turns[0].scope);
   const edit={action:'edit',epoch,id:lesson,version:row.version,name:'概率',archived:false,pinned:true};
   const race=await Promise.all([call(edit),call({...edit,name:'stale'},'home')]);
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
@@ -70,6 +70,7 @@ test('relogin, restart, selection, archive search, pin and two competing devices
   const next=await send(epoch,found.rows[0].version,'home',{concept:'刚才的题？',_profile:{class_context:['unsafe']}});
   await next.text();
   assert.equal(profile.class_context[0].q,'抽球概率题');
+  assert.equal(profile.class_context[0].move,'probe');
   assert(!profile.remember);
   assert.equal((await read(epoch)).row.count,2);
   assert.equal((await send(epoch,row.version)).status,409);

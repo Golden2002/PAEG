@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.15"
+CLASSROOM_BUILD = "novis-20270102.16"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -289,6 +289,7 @@ def events(core, data):
         if ("class_context" in profile and choice.mode != "clarify" and
                 can_store(done["learning_intent"], question) and not student._conversational):
             done["_thread"] = choice.key
+            done["_move"] = student._decision.move
         outcome = "degraded" if done.get("warnings") else "completed"
     except Exception as exc:
         outcome = "failed"

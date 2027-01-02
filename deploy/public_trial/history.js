@@ -13,7 +13,7 @@ const accountPolicy = async (stmt,user) => {
   }
   return policy;
 };
-const publicTurn = ({scope,thread,...turn})=>turn;
+const publicTurn = ({scope,thread,move,...turn})=>turn;
 
 async function historyRequest({user,data,stmt,db,method,session,now}) {
   if(method!=='POST'||!user||data.learner_id!==user.uid) return fail('请重新登录并刷新页面。',403);
@@ -111,7 +111,7 @@ async function reserveHistory({stmt,user,data,session,now},id) {
       const version=uid();
       const ok=result.status==='completed' && !result.error && typeof answer==='string' && answer.trim() && answer.length<=48000;
       if(ok) Object.assign(turn,{a:answer,subject:result.subject_detected||turn.choice||'general',
-        intent:result.learning_intent||'',social:!!result.conversation,scope,thread:result._thread||'',
+        intent:result.learning_intent||'',social:!!result.conversation,scope,thread:result._thread||'',move:result._move,
         receipt:[result.memory_used?'当时参考了学习摘要。':'当时未使用学习摘要。',
           result.profile_used?'当时参考了个人画像。':'当时未使用个人画像。']});
       try {
