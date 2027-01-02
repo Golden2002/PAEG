@@ -13,6 +13,8 @@ from check_learning_scenarios import Classroom, decode, require
 
 CASES = json.loads(Path(__file__).with_name("interleaved_cases.json").read_text(encoding="utf8"))
 CASES["holdout"] = json.loads(Path(__file__).with_name("interleaved_holdout.json").read_text(encoding="utf8"))
+CASES.update(json.loads((Path(__file__).parent / "fixtures" / "learning_transfer.json").read_text(encoding="utf8")))
+CASES.update(json.loads((Path(__file__).parent / "fixtures" / "learning_transfer_second.json").read_text(encoding="utf8")))
 FIELDS = ("status", "build", "model", "subject_detected", "topic_route", "profile_used",
           "memory_saved", "cognition", "strategy_review", "prompt_layers", "memory_count", "memory_used", "teaching_decision", "scaffold",
           "learning_intent", "current_preference", "educator", "rejection", "inference_calls")
