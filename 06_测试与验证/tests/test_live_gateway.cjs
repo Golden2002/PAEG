@@ -189,6 +189,9 @@ test('questions are not certified as givens and style-only requests do not repla
   assert.match(written,/^待确认的问题：/);
   assert.doesNotMatch(written,/题设：|学生判断：|哦，/);
   assert.equal(ctx.reviewSummary('直接把这道题完整推导一遍。','题设：要求从分布函数完整推导到密度。待核实：分界处处理依据'),'');
+  const tentative='题设：物体移动的距离除以总时间。学生判断：待核实';
+  assert.match(ctx.reviewSummary('回到刚才的速度题。我用总路程除以总时间，行吗？',tentative),/^试答（待核实）：/);
+  assert.equal(ctx.reviewSummary('我把题目抄错了，已知总时间是十秒，这样可以吗？',tentative),tentative);
   const problem='题设：X 在 [0,3] 均匀分布。学生判断：积分大于 1。';
   assert.equal(ctx.reviewSummary('先给条件。是不是这样？',problem),problem);
   assert.equal(ctx.reviewSummary('能不能改为 un？','本人尝试：把 une 换成 un'),'本人尝试：把 une 换成 un');

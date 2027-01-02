@@ -107,6 +107,16 @@ function reviewSummary(question, text) {
       && !/(?:学生判断|本人尝试|本人改写|更正|原句|修正)[：:]|[0-9=]/u.test(value)) return '';
   // A single tentative question must not certify the proposition it asks about.
   const line=question.trim().replace(/[。？?！!]+$/u,'');
+  // Separate a first-person attempt from a leading return cue. An earlier
+  // independent statement of the problem must keep its own provenance.
+  const claim=line.replace(/^(?:先)?(?:回到|说回|接着谈|继续谈|重新看)[^，,。！？；;\n]{1,24}[，,。；;]\s*/u,'');
+  if (/^(?:我|我的)(?:把|用|选|写|猜|认为|觉得|算|试|推|想用|打算|答案|思路|算法|理解)/u.test(claim)
+      && /(?:行|对|可以|正确|合理|成立|严谨|妥当|有道理)吗$|对不对$|是不是|是否/u.test(claim)
+      && !/[。？！?!；;\n]|题[设干目]|已知|给定|抄错|更正|补充条件|读错/u.test(claim)
+      && /^(?:本人[^·]{1,16}·\s*)?题设[：:]/u.test(value)) {
+    const attempt=value.replace(/题设[：:]/u,'试答（待核实）：');
+    return attempt.length<=180 ? attempt : value.replace(/题设[：:]/u,'试答：');
+  }
   if (!/[。？！?!；;\n]/u.test(line) && /是不是|是否|会不会|能不能|对吗|对不对|难道/u.test(line)
       && /^题设[：:]/u.test(value)) {
     return value.replace(/^题设[：:]/u,'待确认的问题：').replace(/学生判断[：:]/gu,'学生提问：');

@@ -17,11 +17,15 @@ FIELDS = ("status", "build", "model", "subject_detected", "topic_route", "profil
           "learning_intent", "current_preference", "educator", "rejection", "inference_calls")
 
 
-def run(query, case, build, delay=75):
+def run(query, case, build, delay=75, *, control=False):
+    """With control=True ask only the final question in a new account."""
     spec = CASES[case]
     require(60 <= delay <= 600, "间隔须为 60 至 600 秒")
     questions = spec["questions"]
     require(len(questions) == 5, "测试题组必须包含五轮对话")
+
+    if control:
+        questions = questions[-1:]
 
     def exercise(issue):
         a, b = Classroom(), Classroom()
@@ -85,10 +89,12 @@ def run(query, case, build, delay=75):
                 print(json.dumps(dict(i=i+1, question=question, answer=answer,
                                       receipt={k:result[k] for k in FIELDS if k in result},
                                       notes=[n["note"] for n in notes]), ensure_ascii=False), flush=True)
-                if i == 4:
+                if control:
+                    failed |= bool(result.get("memory_used"))
+                elif i == 4:
                     failed |= not result.get("memory_used")
             return failed
         finally:
             a.cleanup()
 
-    return _budgeted(query, (5,), exercise)
+    return _budgeted(query, (len(questions),), exercise)

@@ -220,3 +220,28 @@ def test_require_antecedent_for_dependent_claims():
     for q in ("我把它们放在一起。", "前者一定更大吗？", "Je les ai vues."):
         assert "antecedent" in er.focus_for(q, [])
     assert "antecedent" not in er.focus_for("Les enfants arrivent.", [])
+
+
+def test_recover_malformed_review_from_student_evidence_only():
+    scope = er.Scope("我写的结果正确吗？", (), "已知条件待核实", ())
+    msg = Messages("课堂", '{"private":"禁止转发画像"}', {"layers":[]}, evidence_scope=scope)
+    drafts, reviews = [], []
+
+    class Model:
+        def chat(self, system, messages, **kwargs):
+            if "课堂证据复核员" in system:
+                reviews.append(messages[0]["content"])
+                return '{}' if len(reviews) <= 2 else '{"issue":"none","quote":""}'
+            drafts.append(messages[0]["content"])
+            return "无依据的答复。" if len(drafts) == 1 else "你写出的结果是多少？"
+
+    assert respond(Model(), msg, scope.current) == "你写出的结果是多少？"
+    assert len(drafts) == 2 and len(reviews) == 3
+    assert scope.notes in drafts[1] and "禁止转发画像" not in drafts[1]
+    assert "无依据" not in drafts[1] and "你写出的结果是多少" in reviews[-1]
+
+
+def test_agreement_and_within_draft_retractions():
+    assert set(er.focus_for("Je les ai reçus. 这里的过去分词怎么变？", [])) == {"antecedent", "agreement"}
+    assert er.retracts_draft("这里不用变。经过检查，我上面说“不用变”是错的。")
+    assert not er.retracts_draft("我上面说“不用变”是错的。应使用复数。")

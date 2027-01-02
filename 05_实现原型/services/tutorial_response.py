@@ -412,6 +412,8 @@ def respond(model, prompt, question):
             errors.append("删除引文序号。")
         if evidence_review.invented_procedure(question,answer):
             errors.append("本轮没有展示具体算法。删除对学生实际做法的归因，只说明题设、已知结果和需要核对的条件。")
+        if evidence_review.retracts_draft(answer):
+            errors.append("同一稿中存在相互否定的结论。请重新核对后只保留正确结论及必要依据。")
         violation = evidence_review.focus_issue(focus, answer)
         if violation:
             errors.append("重写本轮的无据断言。" + evidence_review.FOCUS[violation])
@@ -429,6 +431,13 @@ def respond(model, prompt, question):
                     return deliver(*approved)
                 if not isinstance(exc, ValueError):
                     raise
+                # No verdict authorizes delivery. Within the existing ceiling,
+                # discard this draft entirely and require a new review.
+                if scope.current and compact and not attempt and not visual:
+                    revision = "unverified"
+                    system, user = evidence_review.reground(scope, rules, compact)
+                    format_retried = True
+                    continue
                 raise ReviewError("复核结果无效") from exc
             checks += 1
             if approved and issue != "none":
@@ -467,6 +476,13 @@ def respond(model, prompt, question):
         if not errors:
             return deliver(answer, control)
         system = original_system
+        if (compact and attempt == 1 and scope.current and not visual
+                and revision != "none" and action_key != "wait"):
+            system, user = evidence_review.reground(scope, rules, compact)
+            # Avoid reintroducing the rejected excerpt or referring to it.
+            if revision in evidence_review.FIX:
+                system += "\n" + evidence_review.FIX[revision]
+            continue
         if compact and attempt == 1:
             # A fresh context excludes rejected text, never the original constraints.
             user = prompt.user

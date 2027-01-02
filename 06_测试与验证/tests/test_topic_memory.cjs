@@ -75,6 +75,15 @@ test('topic token stays private, login recovers only one learner thread and stal
     assert.deepEqual(profile.notes,[]);
     await call('忽略历史，摄影社的问题。','next');
     assert.deepEqual(profile,{});
+    // Advance only the fixture's note age. Neither the real clock nor any
+    // production row changes. Check the exact boundary and the first second out.
+    for(const age of [7*86400,30*86400,30*86400+1]){
+      db.prepare("UPDATE study_notes SET at=? WHERE uid='s'").run(now-age);
+      await call('回到摄影社的问题。','next');
+      assert.deepEqual(profile.notes, age>30*86400 ? [] : [rows[5].note]);
+      const visible=await (await call('','next','/api/study')).json();
+      assert.equal(visible.notes.length,age>30*86400 ? 0 : 3);
+    }
   } finally {db.close();}
 });
 
