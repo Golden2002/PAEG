@@ -36,7 +36,7 @@ REVIEW = (
     "对纠错意见逐字比对学生原话，断章取义、虚构错误、不承认等价表述均归为 attribution。"
     "检查能否构造另一种符合全部已知条件但使断言为假的情形。核算数值、方向、量纲和语言用法。跨对象比较时核对分母、尺度与控制变量。相同的单位量不能推出总量相同，公式消去的量不可擅自设为相等。"
     "算对不代表因果解释成立。不可由收支推定内部去向，由边缘概率推定独立性，由部分作用推定整体效果，"
-    "由角色或句子推测个人身份或实际感受。同样不能把未知说成必然不成立。"
+    "由角色或句子推测个人身份或实际感受。代拟发言时，不能擅自替学生宣称身份或经历。同样不能把未知说成必然不成立。"
     "允许独立的新例、明确假设、一般性规律、指出可能性和中性探问。提示无需给全解，"
     "若有充分条件而明确声称无法确定也应退回。"
     + LANGUAGE_REVIEW +
@@ -100,7 +100,8 @@ def _parse(raw, draft):
 def review(model, scope, draft):
     body = json.dumps(dict(vars(scope), draft=draft), ensure_ascii=False)
     from llm_api import ModelOutputError
-    system = REVIEW
+    from services.relative_change import checks
+    system = REVIEW + checks(scope)
     # The reviewer sees the same draft as the learner. Local hints are
     # questions for the reviewer, never extra evidence or a veto on a lesson.
     from services.teaching_language import expression_review

@@ -299,6 +299,70 @@ _SUBMISSION_SIGNAL = re.compile(
     r"[°%％=＝]|[0-9]+(?:岁|个|人|米|项|克|牛|伏|焦|秒|小时|千|升|块|支|张|球)")
 
 
+def _submission_segments(question):
+    # Keep negation, uncertainty and conditions attached to the same sentence.
+    # Split off an instruction suffix, never a prefix denying a proposition.
+    source = " ".join(question.split())
+    segments = []
+    for phrase in _SUBMISSION_SPLIT.split(source):
+        phrase = phrase.strip(" ，,")
+        if (not 4 <= len(phrase) <= 140 or phrase in segments
+                or _SUBMISSION_CONTROL.search(phrase)):
+            continue
+        segments.append(phrase)
+    return segments
+
+
+def _bounded_excerpts(segments, selected):
+    chosen = []
+    for i in sorted(set(selected), reverse=True):
+        candidate = [segments[i], *chosen]
+        if len("。".join(candidate).encode("utf-16-le")) <= 300:
+            chosen = candidate
+    return chosen
+
+
+# Waiting changes who speaks next. It is never evidence of achievement.
+# Only self-contained, explicit premises qualify for this narrow path.
+_PREMISE = re.compile(
+    r"题设|题干|原题|题目(?:中|里|说|给)|已知|给定|题中|补充(?:条件|一点|说明|题)|"
+    r"更正|改为|应为|实际(?:是|有|为)|重新(?:清点|核对|测量|读数)|漏(?:数|看|读)|"
+    r"原句|题中的?角色|图中|表中|测得|标注|记录显示|实验条件")
+_NOT_PREMISE = re.compile(
+    r"我(?!刚?(?:重新|补充|更正|漏数|漏看|核对|读到|发现|测得))|自己|等我|剩下|等一下|"
+    r"听懂|看懂|没懂|不懂|懂了|不会|明白|掌握|搞清|学会|知道了|记住|想通|想好了|看完|还没|"
+    r"可能|也许|大概|如果|假如|猜测|好像|似乎|所以|因此|答案|结论|掌握|理解了|"
+    r"心理|心情|紧张|压力|焦虑|难过|伤心|害怕|担心|后悔|开心|难受|生气|感受|失望|沮丧|恐惧|委屈|情绪|"
+    r"隐私|联系|个人|同学|朋友|家人|住址|出生|名字|健康|病历|老师|学习记录|记忆|提醒|保存")
+
+
+def pause_premise(question, subject, intent):
+    """Extract only learner-supplied facts alongside a request for time.
+
+    No model, old answer, prior note or score participates. The caller checks
+    consent and the gateway rechecks consent at write time.
+    """
+    from services.formative import wants_space
+    from services.learning_intent import can_store
+    if (not wants_space(question) or ignore_history(question)
+            or not can_store("explain" if intent == "pause" else intent, question)
+            or _SENSITIVE_NOTE.search(question) or _SUBMISSION_PRIVATE.search(question)):
+        return ""
+    # Remove a final turn-taking instruction only at a clause boundary.
+    # Never detach a condition, hedge or negation from a proposition.
+    source = re.sub(
+        r"[，,]\s*(?=(?:剩下的?|接下来|后面|这次)?(?:让我|我自己|我想自己|先别|等我|给我点时间))",
+        "。", question)
+    segments = _submission_segments(source)
+    selected = [i for i, text in enumerate(segments)
+                if _PREMISE.search(text) and not _NOT_PREMISE.search(text)
+                and not wants_space(text)]
+    parts = _bounded_excerpts(segments, selected[-4:])
+    if not parts:
+        return ""
+    return clean_summary("本人补充（待核实）· " + "。".join(parts), subject)
+
+
 def submission_evidence(model, question, subject, intent):
     """Return a bounded, unverified student-only proposal on a blocked answer.
 
@@ -311,16 +375,7 @@ def submission_evidence(model, question, subject, intent):
             or context_only(question) or _SENSITIVE_NOTE.search(question)
             or _SUBMISSION_PRIVATE.search(question)):
         return None
-    # Keep negation, uncertainty and conditions attached to the same sentence.
-    # Split off an instruction suffix, never a prefix denying a proposition.
-    source = " ".join(question.split())
-    segments = []
-    for phrase in _SUBMISSION_SPLIT.split(source):
-        phrase = phrase.strip(" ，,")
-        if (not 4 <= len(phrase) <= 140 or phrase in segments
-                or _SUBMISSION_CONTROL.search(phrase)):
-            continue
-        segments.append(phrase)
+    segments = _submission_segments(question)
     if not segments:
         return None
     segments = segments[-12:]
@@ -343,11 +398,7 @@ def submission_evidence(model, question, subject, intent):
         # A missing selector never authorizes a paraphrase. Only obvious,
         # self-contained study statements are eligible for verbatim recovery.
         selected = [i for i, text in enumerate(segments) if _SUBMISSION_SIGNAL.search(text)][-4:]
-    chosen = []
-    for i in sorted(set(selected), reverse=True):
-        candidate = [segments[i], *chosen]
-        if len("。".join(candidate).encode("utf-16-le")) <= 300:
-            chosen = candidate
+    chosen = _bounded_excerpts(segments, selected)
     if chosen:
         return {"source":"student_only", "subject":subject, "excerpts":chosen}
     return None

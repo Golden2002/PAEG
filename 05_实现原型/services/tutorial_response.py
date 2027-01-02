@@ -91,6 +91,13 @@ def respond(model, prompt, question):
     if count and (re.search(r"(?:想问|先问|请教|这|那|每天|每次|每周|阅读|练习|背诵|朗读|纠正|修改|改正|下列|以下|分别是|共|写了|说了|有)$", question[:count.start()])
                   or (intent == "plan" and not re.search(r"(?:限|只用|仅用|不超过|最多|用)$", question[:count.start()]))):
         count = None
+    # A count can quantify a character's line or a subtask, not the whole reply.
+    if count and not re.search(r"(?:总共|整段|全文|一共|只用|限用|仅用|最多|不超过).{0,3}$",question[:count.start()]):
+        before, after = question[:count.start()], question[count.end():]
+        if (re.search(r"(?:角色|人物|再让|让他|让她|然后让|接着让).{0,16}(?:说|回答|补充|问|写)$",before)
+                or (re.search(r"说|写|补|举|造|翻译",before[-4:]) and
+                    re.search(r"[。！？].{0,30}(?:谁|为什么|为何|如何|怎么|是否|请|说明|解释)",after))):
+            count = None
     sentences = ("一二三四五六".find(count[1])+1 or int(count[1])) if count else None
     # In a multi-part request, a one-sentence limit may apply to one part only.
     partial = count and re.search(r"另(?:外)?(?:请)?用|再(?:请)?用",question[:count.start()])
@@ -217,6 +224,12 @@ def respond(model, prompt, question):
     import json
     scope = getattr(prompt, "evidence_scope", None)
     focus = getattr(scope, "focus", ()) if action_key != "wait" else ()
+    from services.relative_change import checks as comparison_checks
+    arithmetic = comparison_checks(scope) if action_key != "wait" else ""
+    if arithmetic:
+        system += "\n" + arithmetic
+    if scope and scope.dialogue and action_key != "wait":
+        system += "\n若只更正了条件，延续学生对本题答复范围的要求。若他现在要求解释，按新请求展开。先前的教师答复也可能有误。"
     if focus:
         system += "\n" + "".join(evidence_review.FOCUS[k] for k in focus)
     user, checks, revision = prompt.user, 0, "none"
@@ -426,7 +439,7 @@ def respond(model, prompt, question):
             user = prompt.user
             system = (prompt.system + '\n' + '\n'.join(rules)
                       + '\n' + ''.join(evidence_review.FOCUS[k] for k in focus)
-                      + '\n重新独立核对。保留有直接依据的内容，省略题外扩展。' + compact)
+                      + '\n' + arithmetic + '\n重新独立核对。保留有直接依据的内容，省略题外扩展。' + compact)
         system += '\n' + ''.join(errors)
         if ask:
             system += ("请重新构思一个不同的问题，完全不用数字、公式、冒号或特殊标记，"

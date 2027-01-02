@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.10"
+CLASSROOM_BUILD = "novis-20270102.11"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -364,16 +364,25 @@ def _lesson(kernel, data, choice, scope):
     sources = kernel._optional("sources", get_sources, []) if ids else []
     learnable = choice.mode != "clarify" and not kernel.ignore_history and can_store(intent, question)
     from services.formative import context_only
-    requested = (learnable and not getattr(student,"_conversational",False) and not visual and not context_only(question) and decision.signal not in ("pause","assent") and decision.move != "clarify"
-                 and (data.get("_profile") or {}).get("remember"))
+    eligible = (choice.mode != "clarify" and not kernel.ignore_history
+                and not getattr(student, "_conversational", False) and not visual
+                and not context_only(question) and decision.move != "clarify"
+                and (data.get("_profile") or {}).get("remember") is True)
+    waiting = decision.signal == "pause" and decision.move == "wait"
+    requested = eligible and learnable and decision.signal not in ("pause", "assent")
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
-    if requested:
+    if eligible and waiting:
+        from services.learner_memory import pause_premise
+        note = kernel._optional("summary", lambda: pause_premise(question, subject, intent), "")
+        requested = bool(note)
+    elif requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
         if not note and getattr(student,"_finding",None) and student._finding.checked:
             from services.learner_memory import verified_attempt
             note = kernel._optional("summary", lambda: verified_attempt(
                 question, subject, intent, student._finding), "")
+    if requested:
         kernel.journal.note("proposed" if note else "empty")
         if note:
             label = {"revision":"本人订正", "reason":"本人推理", "transfer":"迁移尝试",

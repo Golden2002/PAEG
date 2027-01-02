@@ -6,7 +6,7 @@ from services import learner_memory as memory
 from services.chinese_usage import listening_issue
 from services.dialogue_strategy import select
 from services.response_scope import boundaries
-from services.teacher_conversation import _problem
+from services.teacher_conversation import reply
 from services.tutorial_response import respond
 from services.understanding import _located, assess
 
@@ -65,5 +65,15 @@ def test_foreign_sentence_survives_following_advice():
 
 def test_do_not_turn_self_reproach_into_a_verdict():
     assert listening_issue("那句话你说得太重。","我有点后悔，担心昨天说得太重了。")
+
+
+def test_near_duplicate_introduction_is_rewritten_before_delivery():
+    from unittest.mock import Mock
     a="我是爱弥儿，一位人工智能教师。我会和你一起检查解题过程，看看哪些条件能够支持你的判断。"
-    assert _problem("introduction",a.replace("一起","共同"),[a],"你是谁啊？")
+    shorter="我是爱弥儿，一名人工智能教师。"
+    model=Mock()
+    model.chat.side_effect=[a.replace("一起","共同"), shorter]
+    history=[dict(role="user", content="你是谁？"), dict(role="assistant", content=a)]
+    text, audit = reply(model, "introduction", "你是谁啊？", history)
+    assert text == shorter
+    assert audit["revised"] and model.chat.call_count == 2

@@ -76,8 +76,8 @@ def topic(kind, question):
 def _brief(kind, question, repeated):
     """Choose information before wording. A greeting requires no biography."""
     if kind == "conversation":
-        return ("你是爱弥儿。回应本轮问候、致谢或告别。可以只问好。"
-                "若邀请学生开始学习，就问他今天想从什么问题开始学习。告别时不提问。")
+        return ("你是爱弥儿。回应本轮问候、致谢或告别。单纯问好时，亲切地回礼即可，无须安排接下来的活动。"
+                "告别时不提问。")
     if kind == "capability":
         return _PUBLIC + ("沿用学生已经知道的信息，用具体的例子说明一项实际用途。" if repeated
                           else "选取学生能直接尝试的事情，说明他可以怎样提出问题和你能怎样帮助他。")
