@@ -78,3 +78,37 @@ def test_public_listening_suppresses_identity_and_grade(edge, monkeypatch):
     assert r.status_code==200 and r.json["mode"]=="affection"
     assert "learner" not in r.json and "session_id" not in r.json and "summary" not in r.json
     assert not r.json["memory_saved"]
+
+
+def test_social_context_is_scoped_to_facet_account_and_session(edge):
+    """Replay the seven public turns, then try a second account and a new lesson."""
+    client, headers, model = edge
+    first = "我是爱弥儿，一名人工智能教师。我的署名是 Émile Novis。"
+    exchanges = [
+        ("你好", "你好！今天你想从什么问题开始学习？"),
+        ("你是谁", first),
+        ("你为什么叫爱弥儿", "爱弥儿是 Émile 的中文译名。Émile Novis 曾是西蒙娜·薇依的笔名。"),
+        ("你是怎样的老师", "我会先听你解释每一步的理由，然后和你一起核对。"),
+        ("你能做什么", "你可以把作业图片发给我，我可以帮你解释题意。"),
+        ("你有哪些功能", "我能陪你练习外语，和你一起商量学习安排。"),
+        ("你是谁啊", "我是人工智能教师爱弥儿。你提出不同意见时，我会和你一起检查理由。"),
+        ("你是谁", first), ("你是谁", first),
+    ]
+    seen = []
+
+    def answer(req):
+        messages = json.loads(req.data)["messages"]
+        response = exchanges[len(seen)][1]
+        seen.append(json.loads(messages[-1]["content"]))
+        return io.BytesIO(json.dumps(dict(choices=[{"message":{"content":response}}],model="deepseek-flash",
+                                          usage={"total_tokens":124})).encode())
+
+    model._send = answer
+    for n, (question, _) in enumerate(exchanges):
+        session = "web_" + ("e" if n == 7 else "d")*48
+        result = client.post("/api/teach", headers={**headers, "X-Paeg-Session":session},
+                             json=dict(subject="general", concept=question, mode="chat", new_lesson=n in (0,8)))
+        assert result.status_code == 200 and result.json["inference_calls"] == 1
+        assert not result.json["memory_saved"] and not result.json["memory_used"]
+    assert [i for i, payload in enumerate(seen) if "earlier" in payload] == [5,6]
+    assert seen[6]["earlier"] == [{"role":"user","content":"你是谁"}, {"role":"assistant","content":first}]

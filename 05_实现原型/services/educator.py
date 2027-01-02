@@ -4,7 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from types import MappingProxyType
 import re
-from services.educator_corpus import CARDS, VERSION
+from services.educator_corpus import CARDS, VERSION, teaching_reference
 from services.understanding import Finding
 from services.educator_tools import dispatch
 
@@ -80,6 +80,9 @@ def _materials(skill, text, finding, intent, has_notes):
     """Apply situational constraints before the default skill pairing."""
     ranked = []
     if skill not in (SKILLS["wait"], SKILLS["listen"]):
+        reference = teaching_reference(text)
+        if reference:
+            ranked.append(reference)
         if re.search("不同意|凭什么|拒绝|不要替我|不想按", text):
             ranked.append("weil_force")
         if re.search("刚才你|你刚才|你说错|你之前说|你弄错", text):

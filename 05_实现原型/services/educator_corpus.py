@@ -5,7 +5,23 @@ Practices and risks are project choices, never quotations or subject evidence.
 This module has no learner state, network access, or runtime plugin loading.
 """
 
+import re
+
 VERSION = "1.1"
+
+
+def teaching_reference(question):
+    """Select a role perspective without treating every mention as philosophy."""
+    if re.search(r"注意力机制|自注意力|多头注意力|注意事项|提醒我注意|注意安全", question):
+        return None
+    if not re.search(r"你(?:所说|说|提到|理解|讲|强调|看重)的.{0,5}(?:注意|倾听|聆听|尊重|责任|自主)|你(?:怎样|如何)理解|作为老师|作为教师|教学理念", question):
+        return None
+    for pattern, card in ((r"注意(?!力|到|什么|哪些)|倾听|聆听", "weil_attention"),
+                          (r"尊重学生|学生的自主|尊重.{0,4}选择", "weil_force"),
+                          (r"教学责任|对学生负责|教育责任", "jonas_future")):
+        if re.search(pattern, question):
+            return card
+    return None
 
 # Delivered as policy, not as a greeting. The speaker is the teaching role.
 CORE = (

@@ -182,3 +182,29 @@ def test_memory_policy_is_not_a_user_setting(unsupported):
 def test_unrelated_quantities_are_not_retention_limits():
     valid = "我能和你一起制定7天的复习计划。你也可以在个人画像中开启学习摘要。"
     assert reply(Drafts(valid), "capability", "你能做什么", [])[0] == valid
+
+
+@pytest.mark.parametrize("question", [
+    "你说的注意力机制是怎样实现的？", "你说的注意事项是什么？",
+    "你说我做这道题时该注意什么？", "怎么防止自己读书时注意力涣散？",
+])
+def test_no_teacher_lecture_when_asking_about_another_kind_of_attention(question):
+    from services.educator_corpus import teaching_reference
+    assert teaching_reference(question) is None
+
+
+def test_teacher_question_uses_the_same_principle_in_writing_and_review():
+    from services.chinese_expression import communication_goal
+    from services.educator_corpus import CARDS
+    question = "你强调的倾听是什么意思？"
+    principle = CARDS["weil_attention"]["principle"]
+    assert principle in communication_goal(question)
+    model = Drafts('{"issue":"none","quote":""}')
+    review(model,Scope(question,(),"",()),"我会听你怎样解释自己的判断。")
+    assert principle in model.calls[0]["system"]
+
+
+def test_advice_on_redundancy_and_premature_closure_is_not_a_rewrite():
+    assert expression_review("我核对你的理由依据。", "你是谁").category == "redundancy"
+    assert expression_review("你说完了。", "我还没想好。", listening=True).category == "register"
+    assert not expression_review("等你说完了，我们再一起讨论。", "让我自己讲", listening=True)

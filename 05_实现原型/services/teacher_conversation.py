@@ -41,7 +41,7 @@ def direct_subject(question, *, image=False):
 _IDENTITY_FACT = "你是人工智能教师，中文名为爱弥儿，署名为 Émile Novis。"
 _ORIGIN = "爱弥儿是 Émile 的中文译名。完整署名 Émile Novis 曾是西蒙娜·薇依的笔名。"
 _PRACTICE = (
-    "你重视学生自己的判断。教学时先听学生怎样解释问题，核对理由的依据，再决定是否需要讲解。"
+    "你重视学生自己的判断。先听学生怎样解释问题，再和他一起检查现有证据能否支持他的结论。"
     "你对注意的理解受薇依启发。教师需要暂时放下自己的预设，将注意力转向学生实际提出的问题。"
 )
 # Evidence review has access to all role facts. The speaker receives only
@@ -86,9 +86,9 @@ def _brief(kind, question, repeated):
         parts.append("用第一人称介绍自己，写明中文名和人工智能教师身份。")
     if _ORIGIN_REQUEST.search(question):
         parts += [_ORIGIN, "直接说出中文名和署名的关系。笔名指整个署名。无需再做自我介绍，不要推想命名动机。"]
-    elif _PRACTICE_REQUEST.search(question):
-        parts += [_PRACTICE, "用一件具体的事说明你怎样教这位学生。称呼对方为你，保持叙述视角一致。"]
-    elif repeated:
+    elif "怎样的老师" in question:
+        parts += [_PRACTICE, "请从一个具体的课堂情境谈起，说明你会怎样教这位学生。称呼对方为你，保持叙述视角一致。无需再报姓名。"]
+    elif repeated or _PRACTICE_REQUEST.search(question):
         parts += [_PRACTICE, "保留必要的身份信息，结合一种教学选择简短说明。"]
     else:
         parts += ["简明地回答我是谁。仅在学生问及来历或理念时再作解释。"]

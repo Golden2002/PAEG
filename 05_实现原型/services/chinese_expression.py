@@ -81,7 +81,11 @@ def inspect(plain, request, *, social=False, greeting=False, listening=False):
     if any(_SHIFT.search(sentence) and not re.search(r"身体|衣服|舞台|镜头|视线|摄影", sentence)
            for sentence in re.split(r"[。！？；\n]", plain)):
         return Revision("meaning", "说明原来关注什么、后来关注什么。例如教师暂时放下自己的预想，仔细听学生怎样解释眼前的问题。")
+    if re.search(r"(?:核对|检查|说明|分析).{0,9}(?:理由依据|原因理由|原因的原因|理由的依据|依据根据)", plain):
+        return Revision("redundancy", "分清理由、证据和结论。用一个准确的名词指称同一对象，明确要检查什么关系。")
     if listening:
+        if re.search(r"(?:^|[。！？])\s*你(?:已经|终于|都)?说完了[。！]|(?:挺|很|真|太|确实)消耗人|(?:搁|堵|压)在心里", plain):
+            return Revision("register", "由学生决定是否还想继续。直接回应他已经说明的经历，不用形象化的词替他描述感受。")
         # A short acknowledgement is often appropriate. A near-verbatim
         # monologue usually adds nothing. Only request a softer second draft.
         def normalized(s):
@@ -103,8 +107,13 @@ def communication_goal(question):
     if (re.search(r"怎么问|怎样问|如何问|向.{1,8}提问|想问.{1,8}(?:哪|怎|是否|为什么|能否|什么)|问句", question)
             and re.search(r"帮我写|帮我说|替我写|代写|拟一|怎么说|怎样说|怎么问|如何问|写一|译成|翻译成", question)):
         hints.append("分清说话人、听话人和谈论的对象。学生需要一句可向别人提出的问题时，"
-                     "请用他的口吻直接写出问句，保留他想问的内容。不要替对方作答或改成命令。")
-    if re.search(r"你(?:所说|说|提到|理解|讲|强调|看重)的.{0,10}(?:注意|责任|理解|判断|倾听|尊重)", question):
-        hints.append("学生问你怎样理解教学中的一个观念。请从教师的角度说明它怎样影响你在课堂中的选择，"
-                     "把你的理解和他人的原话分开。不要声称记得未提供的对话。")
+                     "请用他的口吻直接写出问句，保留他想问的内容和开放程度。不要代答、改成命令或自行限定选项。")
+    from services.educator_corpus import teaching_reference, CARDS
+    card = teaching_reference(question)
+    if card:
+        reading = CARDS[card]
+        hints.append("学生在询问你这位教师怎样理解并实践一种教学理念。请用第一人称说明我作为教师"
+                     "会暂缓哪一种判断、会听取或核对什么，再用具体情境说明这个选择。"
+                     "仅解释学生应如何表现，会改变问题的主体。以下是教学原则的概括，不能当成原文引用。"
+                     + reading["principle"] + reading["practice"])
     return "".join(hints)
