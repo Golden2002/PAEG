@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.21"
+CLASSROOM_BUILD = "novis-20270102.22"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -276,6 +276,13 @@ def events(core, data):
                                 and re.search(r"安排|计划|复习|调整|时间|目标", question)))
             student._study_notes = [note for topic, note in zip(topics, student._study_notes)
                                     if compatible(topic, note)]
+    # Do not reindex the observer's evidence after redaction or topic filtering.
+    # A legacy gateway can still supply notes, but cannot establish a delay.
+    if scoped and profile.get("remember") is True and not isolated:
+        student._study_lesson = profile.get("study_lesson", "")
+        if profile.get("notes") == student._study_notes:
+            student._note_meta = profile.get("note_meta", ())
+            student._study_now = profile.get("study_now", 0)
     # Only an authenticated, retained exchange can supply the previous intent.
     student._recent_questions = tuple(turn["content"] for turn in history if turn["role"] == "user")
     student._prior_intent = prior_intent if history else ""
@@ -405,6 +412,9 @@ def _lesson(kernel, data, choice, scope):
             proposal = {"subject":subject, "text":note}
             if (data.get("_profile") or {}).get("topic_memory") is True:
                 proposal["topic_key"] = choice.key
+            if getattr(student, "_study_lesson", "") and hasattr(student, "_outcome_review"):
+                proposal["effect"] = {"move":decision.move,
+                                      "feedback":student._outcome_review.record(decision.move)}
             yield "study_note", proposal
     if premise:
         # The same-session thread retains only the learner's evidence. An
@@ -419,6 +429,8 @@ def _lesson(kernel, data, choice, scope):
         **({"conversation":"conversation"} if getattr(student, "_conversational", False) else {}),
         "image_used":visual, "educator":trace.get("educator", {}), "topic_route":student._topic_route,
         "teaching_decision":decision.public(),
+        **({"cognition":student._cognition.public(), "strategy_review":student._outcome_review.public()}
+           if hasattr(student, "_cognition") else {}),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],
         **({"warnings":list(dict.fromkeys(kernel.warnings))} if kernel.warnings else {}),
         "planner_mode":plan.get("planner_mode"),"sources":sources,

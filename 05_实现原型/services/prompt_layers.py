@@ -264,7 +264,20 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
                 feedback, preferences = {}, ""
                 if formative_move == "wait":
                     current = ""
-        if live and not isolated and formative_move == "normal":
+        # One short suggestion. Raw timestamps, note IDs and verdicts never
+        # become model inputs. The current learner request takes precedence.
+        advice = ""
+        if (live and not isolated and hasattr(learner, "_cognition")
+                and (intent in ("feedback", "explain") or
+                     (intent == "language" and learner._cognition.warrant in ("correct", "incorrect")))
+                and formative_move not in ("wait", "clarify")
+                and (not attention.recall or learner._cognition.anchor == "note")
+                and "interaction" not in selected and not getattr(learner, "_conversational", False)):
+            advice = learner._outcome_review.guide() or learner._cognition.guide()
+            if advice:
+                policy("reasoning_support", advice, 160)
+                feedback = {}
+        if live and not isolated and formative_move == "normal" and not advice:
             from services.dialogue_strategy import select
             move = select(learner, subject, intent, student, selected)
             if move:

@@ -14,14 +14,18 @@ ASSESS = (
     "区分学生转述过去的想法与本轮实际主张，不因学生曾经想错就判本轮有误。"
     "学生可能一边求助一边尝试。只要学生已经解释了依据，即使写在结论之前、使用日常语言或理由错误，也要区分依据是否存在与依据是否正确。请合看分散在不同语句的结论和理由。订正题目中的数值本身不构成推理。仅提问或转述用 unknown，仅表示听懂用 assent，仍有障碍用 stuck。"
     "只给结果或猜想用 attempt。说明结果及理由用 reason，自行更正并说明依据用 revision。"
-    "新情境中重新运用旧关系且说明理由用 transfer，仅换数字不算迁移。教师示范、旧摘要不能证明学生已经掌握。"
+    "在新情境中运用同一关系并说明理由，无论成败都用 transfer，仅换数字、重复旧结论不算迁移。"
+    "outcome 评估结论本身，warrant 另评理由能否推出结论。各自核对，缺少依据时填 unknown，切勿由一项推定另一项。"
+    "origin 只判断本次作答。复述已有解答选 echo，借用了针对本题的关键提示选 assisted，"
+    "学生自行给出本题的依据选 independent。学过类似例题或教师仅问理由并不等于得到本题提示。无法区分填 unknown。"
     "check 评价整段推理。结果正确但理由错误、隐含前提未给或断言过强，均用 conflict。补读题设是新条件。"
     "exact_sums_only 仅核对独立加减算式。related 表示是否紧接上一次讨论的同一关系。"
     "evidence 选择陈述本人结论的片段编号，basis 选择说明理由或操作的片段编号。请填写 spans 中对应的键，如 s1、s2，不要改写公式或数字。"
     "无法定位留空。结论和理由可以出自同一段。reason、revision、transfer 必须同时提供结论和理由。"
-    "仅迁移时用 earlier 逐字摘录旧摘要或旧发言中相关的原文，4至80字。只返回 JSON。"
+    "仅迁移时用 earlier 逐字摘录能唯一定位旧题的旧摘要或旧发言，4至80字，change 填体现新情境的本轮片段编号。只返回 JSON。"
     '{"kind":"unknown|attempt|reason|revision|transfer|stuck|assent","evidence":"","basis":"","earlier":"",'
-    '"check":"consistent|conflict|unknown","related":false}'
+    '"change":"","outcome":"correct|incorrect|unknown","warrant":"correct|incorrect|unknown",'
+    '"origin":"independent|assisted|echo|unknown","check":"consistent|conflict|unknown","related":false}'
 )
 
 _CLAIM = re.compile(
@@ -40,12 +44,20 @@ class Finding:
     evidence: str = "none"
     checked: bool = False
     arithmetic: bool = False
+    outcome: str = "unknown"
+    warrant: str = "unknown"
+    origin: str = "unknown"
+    anchor: str = "none"
+    note_index: int = -1
 
 
 def _echo(text, history):
     def flat(s):
-        return re.sub(r"[\W_]+", "", s).casefold()
-    value = flat(text)
+        # Keep operators, decimal points, accents and letter case. A changed
+        # minus sign or uppercase variable can be the point of a correction.
+        return re.sub(r"[\s，。！？；、]+", "", s)
+    # A reporting prefix does not turn the teacher's words into a new reason.
+    value = re.sub(r"^(?:我认为|我的理由是|因为|由于|所以|因此)", "", flat(text))
     return len(value) >= 6 and any(value in flat(h["content"]) for h in history
                                     if h["role"] == "assistant")
 
@@ -60,13 +72,30 @@ def _located(obj, spans):
     if not isinstance(obj, dict):
         return obj
     obj = obj.copy()
-    for field in ("evidence", "basis"):
+    for field in ("evidence", "basis", "change"):
         k = obj.get(field)
         if isinstance(k, str) and re.fullmatch(r"s[1-9][0-9]?", k):
             k = int(k[1:])
         if type(k) is int:
             obj[field] = spans[k-1] if 1 <= k <= len(spans) else ""
     return obj
+
+
+def _prior_source(obj, history, notes, current):
+    """Resolve an observation locally. Never expose a quote or guess between ties."""
+    quote, change = obj.get("earlier"), obj.get("change")
+    if not (isinstance(quote, str) and 4 <= len(quote.strip()) <= 80):
+        return False, "none", -1
+    matches = [("teacher" if h["role"] == "assistant" else "learner", -1)
+               for h in history if quote in h["content"]]
+    matches.extend(("note", i) for i, note in enumerate(notes) if quote in note)
+    # A legacy assessment may locate an old relation without locating what
+    # changed. It may inform teaching, but cannot qualify as an outcome.
+    if (len(matches) != 1 or not isinstance(change, str) or not 2 <= len(change.strip()) <= 100
+            or change not in formative._QUOTED.sub("", current)
+            or any(change in row for row in [h["content"] for h in history] + notes)):
+        return bool(matches), "none", -1
+    return True, *matches[0]
 
 
 def _observed(text, obj):
@@ -136,11 +165,12 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
     except Exception:
         # The user can still receive teaching. No fabricated fallback verdict.
         pass
+    anchor, note_index = "none", -1
     if result and result["kind"] == "transfer":
-        anchor = parsed.get("earlier")
-        earlier = [r["content"] for r in history] + payload["notes"]
-        if not (isinstance(anchor, str) and 4 <= len(anchor.strip()) <= 80 and
-                any(anchor in record for record in earlier)):
+        located, anchor, note_index = _prior_source(parsed, history, payload["notes"], text)
+        if note_index >= 0:
+            note_index += max(0, len(notes) - 3)
+        if not located:
             # This may still be a reasoned answer, but there is no located
             # previous task against which to compare it.
             result["kind"] = "reason"
@@ -160,8 +190,28 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
     if own_claim and kind in ("stuck", "assent"):
         result.update(kind="attempt", check="unknown")
         kind, check = "attempt", "unknown"
+    def observed(key, allowed):
+        value = parsed.get(key)
+        return value if value in allowed else "unknown"
+
+    outcome = warrant = origin = "unknown"
+    if kind in (*_REASON, "attempt"):
+        outcome = observed("outcome", ("correct", "incorrect"))
+        origin = observed("origin", ("independent", "assisted", "echo"))
+    if kind in _REASON:
+        warrant = observed("warrant", ("correct", "incorrect"))
+        if _echo(result["basis"], history) and origin == "independent":
+            origin = "assisted"
+        if "unknown" in (outcome, warrant) and check == "consistent" and (
+                "outcome" in parsed or "warrant" in parsed):
+            result["check"] = check = "unknown"
+    if "incorrect" in (outcome, warrant):
+        result["check"] = check = "conflict"
     if False in arithmetic and kind in (*_REASON, "attempt"):
         result["check"] = check = "conflict"
+        # A false sum is not enough to locate the error in the final claim.
+        if outcome == "correct":
+            outcome = "unknown"
     if kind == "assent":
         judgment = "self_report"
     elif check == "conflict":
@@ -175,10 +225,12 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
     else:
         judgment = "reasoned"
     # An earlier reply that the learner merely repeats is never a second observation.
-    if kind in _REASON and _echo(result["evidence"], history) and _echo(
-            result["basis"], history):
+    if origin == "echo" or (kind in _REASON and _echo(result["evidence"], history) and _echo(
+            result["basis"], history)):
         judgment = "reproduction"
         kind = "attempt"
+        origin, anchor, note_index = "echo", "none", -1
+        outcome = warrant = "unknown"
         result.update(kind=kind, check="unknown")
     if judgment not in ("transfer_candidate", "reasoned") and initial.reflection == "reduce_support":
         initial = formative.Decision(kind, "normal", initial.previous)
@@ -193,4 +245,5 @@ def assess(model, text, intent, raw, history, notes, subject, prior):
             initial = formative.Decision(kind, "normal", initial.previous)
     if initial.signal == "unknown" and kind in (*_REASON, "attempt"):
         initial = replace(initial, signal=kind)
-    return initial, Finding(kind, judgment, "quoted", True, bool(arithmetic))
+    return initial, Finding(kind, judgment, "quoted", True, bool(arithmetic),
+                            outcome, warrant, origin, anchor, note_index)

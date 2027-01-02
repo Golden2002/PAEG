@@ -73,3 +73,10 @@ CREATE TABLE IF NOT EXISTS classrooms (
  PRIMARY KEY(uid,id)
 );
 CREATE INDEX IF NOT EXISTS classroom_recent ON classrooms(uid,updated DESC);
+-- Private teaching observations inherit the lifetime of their source.
+CREATE TABLE IF NOT EXISTS study_effects (
+  note_id INTEGER PRIMARY KEY REFERENCES study_notes(id) ON DELETE CASCADE,
+  lesson TEXT NOT NULL CHECK(length(lesson) BETWEEN 1 AND 96),
+  move TEXT NOT NULL CHECK(move IN ('normal','probe','bridge','release')),
+  feedback TEXT NOT NULL CHECK(feedback IN ('none','observed','counter'))
+);

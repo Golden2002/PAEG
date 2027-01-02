@@ -325,6 +325,22 @@ class TeachingKernel:
                 () if self.ignore_history else self.history,
                 () if self.ignore_history else learner_memory.study_notes(self.learner), s.subject,
                 "" if self.ignore_history else getattr(self.learner, "_prior_intent", ""))
+            from services import cognition, outcome_policy
+            route = getattr(self.learner, "_topic_route", "fresh")
+            notes = () if self.ignore_history else learner_memory.study_notes(self.learner)
+            decision, state = cognition.adapt(
+                self.student_input, self.intent, decision, finding,
+                () if self.ignore_history else self.history, notes, route)
+            metadata = getattr(self.learner, "_note_meta", ())
+            # Deny credit on missing, filtered or misaligned evidence. A new
+            # lesson must have its own authenticated identifier.
+            aligned = (notes and list(notes) == getattr(self.learner, "_study_notes", None)
+                       and isinstance(metadata, (list, tuple)) and len(metadata) == len(notes))
+            self.learner._cognition = state
+            self.learner._outcome_review = outcome_policy.review(
+                state, metadata if aligned and not current_image.get() else (),
+                lesson=getattr(self.learner, "_study_lesson", ""), route=route,
+                now=getattr(self.learner, "_study_now", 0))
             if current_image.get() and decision.move == "clarify":
                 from services.formative import Decision
                 decision = Decision()

@@ -163,7 +163,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (!user) return fail('请先登录或注册，再进入真实课堂。',401);
   if (data.learner_id && data.learner_id!==user.uid) return fail('登录账号已变更，请刷新页面。',403);
   const consent=()=>stmt('SELECT generation FROM study_consent WHERE uid=?',user.uid).first();
-  const recent=async()=> (await stmt('SELECT id,subject,note,at FROM study_notes WHERE uid=? AND at>=? ORDER BY at DESC,id DESC LIMIT 12',
+  const recent=async()=> (await stmt('SELECT id,subject,note,at,lesson,move,feedback FROM study_notes LEFT JOIN study_effects ON note_id=id WHERE uid=? AND at>=? ORDER BY at DESC,id DESC LIMIT 12',
       user.uid,now-30*day).all()).results;
   if (path==='/api/study') {
     if (method==='PUT' && typeof data.enabled==='boolean') {
@@ -181,9 +181,10 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       const scope=' WHERE uid=? AND id=? AND at=? AND note=? AND at>=?';
       // Revoke in-flight writes that may have used the old value. The
       // generation change and the compare-and-set are one D1 transaction.
-      const [,result]=await db.batch([
+      const [,,result]=await db.batch([
         stmt('UPDATE study_consent SET generation=? WHERE uid=? AND EXISTS (SELECT 1 FROM study_notes'+scope+')',
           uid(),user.uid,...args),
+        stmt('DELETE FROM study_effects WHERE note_id IN (SELECT id FROM study_notes'+scope+')',...args),
         remove ? stmt('DELETE FROM study_notes'+scope,...args) :
           stmt('UPDATE study_notes SET note=?'+scope,after.trim(),...args)
       ]);
@@ -194,7 +195,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     } else if (method!=='GET') return fail('请确认是否清除。',400);
     const active=!!(await consent());
     return response({ok:true,enabled:active,notes:active ?
-      (await recent()).map(row=>({...row,subject:splitTopic(row).subject})):[]});
+      (await recent()).map(row=>({id:row.id,note:row.note,at:row.at,subject:splitTopic(row).subject})):[]});
   }
   if (method!=='POST' || !env.PAEG_GATEWAY_KEY) return fail('课堂服务暂不可用。',503);
   const teaching=path==='/api/teach/stream'||path==='/api/teach';
@@ -247,9 +248,14 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     const match=selectTopic(active?await recent():[],selected,data.concept);
     // Only this worker supplies identity, profile, generation and topic
     // metadata. Never accept a client-selected key or history.
+    // One opaque key per account and class, stable across logins. No
+    // classroom ID or effect record is exposed to the model or browser.
+    const source=active && lesson ? await tag('study-lesson',user.uid+'|'+lesson) : '';
     input._profile=isolated ? {} : {grade:user.grade,description:user.description,answers:JSON.parse(user.answers),
                     remember:!!active,topic_memory:true,topic_key:match.key,topic_match:match.mode,
                     memory_scope:active?await tag('memory',session+'|'+active.generation):'off',
+                    ...(source ? {study_lesson:source,study_now:now,note_meta:match.notes.map(({lesson,at,move,feedback})=>
+                      lesson ? {lesson,at,move,feedback} : {})} : {}),
                     notes:match.notes.map(v=>v.note),note_subjects:match.notes.map(v=>splitTopic(v).subject)};
   }
   const pendingHistory=teaching && data.history && !data.image && !isolated && !noStorage.test(data.concept)
@@ -344,13 +350,21 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     const storedSubject=typeof note.topic_key==='string'&&/^[a-f0-9]{32}$/.test(note.topic_key) ?
       note.subject+':'+note.topic_key : note.subject;
     const key=[user.uid,storedSubject,reviewed,now-30*day];
+    const observation=note.effect;
+    const origin=input._profile.study_lesson;
+    const linked=origin && !note.source && ['normal','probe','bridge','release'].includes(observation?.move)
+      && ['none','observed','counter'].includes(observation?.feedback);
     const writes=await db.batch([
       stmt('INSERT INTO study_notes(uid,subject,note,at) SELECT uid,?,?,?'+guard+' AND NOT '+holds,
-        storedSubject,reviewed,now,...scope,...key),
+        storedSubject,reviewed,Math.floor(Date.now()/1000),...scope,...key),
+      // changes() refers to the immediately preceding statement in this
+      // transaction. Deduplicated or revoked notes must never gain evidence.
+      ...(linked ? [stmt('INSERT INTO study_effects(note_id,lesson,move,feedback) SELECT last_insert_rowid(),?,?,? WHERE changes()=1',
+        origin,observation.move,observation.feedback)] : []),
       stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid),
       stmt('SELECT 1'+guard+' AND '+holds,...scope,...key)
     ]);
-    return writes[2]?.results?.length===1;
+    return writes.at(-1)?.results?.length===1;
   };
   if (!path.endsWith('/stream')) {
     if (!type.includes('application/json')) {await archive?.finish();return fail('课堂服务尚未就绪。',503);}
