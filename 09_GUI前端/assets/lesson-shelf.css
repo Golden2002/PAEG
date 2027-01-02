@@ -46,3 +46,22 @@
   #lesson-shelf {padding-top:8px}
   #lesson-shelf .shelf-heading button,#lesson-shelf .shelf-more {min-width:40px;min-height:42px}
 }
+#shelf-tabs:not([hidden]) {display:flex;gap:8px;align-items:center;margin-top:4px}
+#lesson-shelf #shelf-tabs button {font-size:14px;color:var(--text-dim);padding:4px 9px}
+#lesson-shelf #shelf-tabs [aria-pressed=true] {background:var(--surface);font-weight:600;color:var(--ink)}
+#lesson-shelf #shelf-sync {margin-inline-start:auto;color:var(--ink)}
+#shelf-items .shelf-section,#shelf-items .shelf-empty {font-size:13px;letter-spacing:.05em;color:var(--text-dim);padding:6px 8px}
+#shelf-items .shelf-section:first-child {padding-top:0}
+#shelf-items li:hover {background:var(--surface)}
+#shelf-error {color:var(--danger)}
+#shelf-error:empty {display:none}
+#shelf-items .shelf-more {opacity:.8}
+@media(hover:hover) and (pointer:fine) {
+  #shelf-items li:not(:hover,:focus-within,:has([aria-current])) .shelf-more {opacity:0}
+}
+#shelf-options:not([hidden]) {display:flex;gap:1.5em}
+#shelf-options label {margin:4px 0 12px}
+@media(prefers-reduced-motion:no-preference) {
+ #shelf-sync.syncing svg {animation:shelf-spin 1.4s linear infinite}
+ @keyframes shelf-spin {to {transform:rotate(360deg)}}
+}

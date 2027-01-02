@@ -19,6 +19,11 @@ if (window.PAEG_EDGE) window.LessonShelf = (() => {
     if (cls) n.className = cls;
     return n;
   };
+  // Live bundles use the account repository exclusively. Older standalone
+  // fixtures retain the login-scoped local implementation.
+  if (window.PAEG_ACCOUNT_HISTORY) return window.createAccountShelf({
+    $,node,blank,replay,interruption,panel,list,find,editor,keep,label,notice,box,channel
+  });
   function store() {
     if (!connection) connection = new Promise((resolve,reject) => {
       const request = indexedDB.open('paeg-classroom-v1',1);
@@ -156,7 +161,7 @@ if (window.PAEG_EDGE) window.LessonShelf = (() => {
     STATE.subject=subjectSelect.value;
     refreshSubfields();
     subjectHint();
-    let target;
+    let target;failed=null;
     for (const turn of row.turns) {
       const question=addMsg('user',turn.q);
       if (hit===turn) target=question;
@@ -180,6 +185,9 @@ if (window.PAEG_EDGE) window.LessonShelf = (() => {
     window.ComposerHistory?.restore?.(row.turns.map(t=>t.q));
     if (target) target.scrollIntoView({block:'start'});
     else chatWin.scrollTop=chatWin.scrollHeight;
+    const result=failed;
+    if (window.PAEG_ACCOUNT_HISTORY) failed=null;
+    return result;
   }
   function ready() {
     if (window._genAbort || loading) { alert('请等待本轮结束，或先停止生成。'); return false; }

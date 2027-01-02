@@ -1524,6 +1524,7 @@ body {
 <link rel="stylesheet" href="assets/composer-history.css">
 <script src="assets/composer-history.js" defer></script>
 <link rel="stylesheet" href="assets/lesson-shelf.css">
+<script src="assets/account-shelf.js" defer></script>
 <script src="assets/lesson-shelf.js" defer></script>
 <link rel="stylesheet" href="assets/composer-image.css">
 <script src="assets/composer-image.js" defer></script>
@@ -1760,7 +1761,14 @@ body {
           <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4m5 0h9M3 17h9m5 0h4"/><circle cx="9.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/></svg>
         </button>
       </div>
-      <input type="search" id="shelf-find" aria-label="搜索标题和对话内容" placeholder="搜索标题和对话内容" hidden>
+      <div id="shelf-tabs" hidden>
+        <button type="button" id="shelf-recent" aria-pressed="true">最近</button>
+        <button type="button" id="shelf-archived" aria-pressed="false">已归档</button>
+        <button type="button" id="shelf-sync" title="同步会话" aria-label="同步会话">
+          <svg class="profile-glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8 8 0 0 0-14-4L3 9m0-6v6h6M4 14a8 8 0 0 0 14 4l3-3m0 6v-6h-6"/></svg>
+        </button>
+      </div>
+      <input type="search" maxlength="100" id="shelf-find" aria-label="搜索标题和对话内容" placeholder="搜索标题和对话内容" hidden>
       <p id="shelf-notice" role="status"></p>
       <ol id="shelf-items"></ol>
     </nav>
@@ -2080,6 +2088,11 @@ body {
       <button type="button" class="rr-text" data-dismiss>关闭</button>
     </div>
     <label id="shelf-name-wrap">会话标题<input id="shelf-name" maxlength="60" autocomplete="off"></label>
+    <div id="shelf-options" hidden>
+      <label><input type="checkbox" id="shelf-pin"> 置顶这次会话</label>
+      <label><input type="checkbox" id="shelf-archive"> 归档这次会话</label>
+    </div>
+    <p id="shelf-error" role="alert"></p>
     <div id="shelf-policy">
       <p>只在当前浏览器中保存本次登录期间的课堂文字和闲聊。每次登录最多保留最近 40 个会话，每个会话最多保留最近 100 轮。退出登录时清除。每次打开课堂时，浏览器会清理超过七天没有更新的记录。共用设备上建议关闭保存。</p>
       <p>倾诉、带图对话和未发送的草稿不保存。重新打开记录不会自动向模型发送内容。历史记录与跨会话学习摘要可以分别删除。</p>
@@ -3271,6 +3284,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         ...context, deep_think: deepThink, attempt_token: attempt,
+        ...(journal?.spec ? {history:journal.spec} : {}),
         mode: currentMode, nickname: STATE.nickname,
         concept: question,
         ...(hasImage ? {image} : {}),
@@ -3404,6 +3418,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
           ReadingRoom.showAsset(event, obj);
         } else if (event === 'done') {
           receivedDone = true;
+          journal?.acknowledge?.(obj);
           if (obj.status === 'failed' || obj.error) {
             ReadingRoom.setCheckpoint(null);
             if (obj.memory_saved === true && obj.memory_source === 'student_only' &&
@@ -3483,7 +3498,7 @@ async function teach(question, subject, subtopic, followUp = false, image = null
     window.ComposerHistory?.failed(controller);
     if (journal) {
       mainBubble?.remove();
-      journal.fail(controller.signal.aborted ? '已停止生成。' : e.friendly || e.message || '暂时无法取得回复。');
+      journal.fail(controller.signal.aborted ? '已停止生成。' : e.friendly || e.message || '暂时无法取得回复。',e.status);
       return;
     }
     // v0.27 ⭐ 打断（AbortError）→ 友好提示，不显示"出错了"

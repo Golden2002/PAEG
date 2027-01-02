@@ -27,6 +27,7 @@ def build(target, accounts=False, live=False):
                                ("sensitiveNote", _SENSITIVE_NOTE), ("privateInput", _SUBMISSION_PRIVATE),
                                ("controlInput", _SUBMISSION_CONTROL), ("splitInput", _SUBMISSION_SPLIT)):
                 source += f"\nconst {name} = new RegExp(" + json.dumps(rule.pattern) + ", 'iu');"
+            source += "\n" + (here / "history.js").read_text(encoding="utf8")
             source += "\n" + (here / "gateway.js").read_text(encoding="utf8")
         (target / "_worker.js").write_text(source, encoding="utf8")
         (target / "_routes.json").write_text(json.dumps(
@@ -35,7 +36,7 @@ def build(target, accounts=False, live=False):
         shutil.copytree(UI / folder, target / folder)
     for name in ["type/noto-sc-heading.woff2", "type/cormorant-signature.woff2", "type/OFL.txt",
                  "vendor/marked.min.js", "reading-room.js", "reading-room.css",
-                 "lesson-shelf.js", "lesson-shelf.css", "composer-history.js", "composer-history.css", "composer-image.js", "composer-image.css"]:
+                 "account-shelf.js", "lesson-shelf.js", "lesson-shelf.css", "composer-history.js", "composer-history.css", "composer-image.js", "composer-image.css"]:
         (target / "assets" / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(UI / "assets" / name, target / "assets" / name)
     shutil.copytree(APP / "studio_web", target / "studio")
@@ -48,7 +49,7 @@ def build(target, accounts=False, live=False):
                       for _, _, locator, excerpt in _public_index()}
         (target / "references.json").write_text(json.dumps(references, ensure_ascii=False), encoding="utf8")
         online = (here / "online.js").read_text(encoding="utf8")
-        online += "\nwindow.PAEG_NO_STORAGE = new RegExp(" + json.dumps(_NO_STORAGE.pattern) + ", 'iu');"
+        online += "\nwindow.PAEG_ACCOUNT_HISTORY = true;\nwindow.PAEG_NO_STORAGE = new RegExp(" + json.dumps(_NO_STORAGE.pattern) + ", 'iu');"
         (target / "online.js").write_text(online, encoding="utf8")
     else:
         records = [dict(row, approved=False) for row in CATALOG.values()]

@@ -135,7 +135,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   if (path==='/api/health' && method==='GET') {
     const status=await classroomStatus();
     return response({status:status.connected?'ok':'degraded',...status,accounts:true,
-      ...(user ? {shelf_scope:await tag('browser-history',session)} : {}),
+      ...(user ? {history_api:1,shelf_scope:await tag('browser-history',session)} : {}),
       live:true,acceptance_quota:1,version:'1.5.3',preview:false,learner_session:user?.uid || 'web_guest'});
   }
   if (basic.has(path) && method==='GET') {
@@ -145,6 +145,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     } catch {}
     return fail('暂时无法读取教学资源。',503);
   }
+  if(path==='/api/history') return historyRequest({user,data,stmt,db,method,session,now});
   if (path!=='/api/study' && !methods.has(path)) return null;
   if (!user) return fail('请先登录或注册，再进入真实课堂。',401);
   if (data.learner_id && data.learner_id!==user.uid) return fail('登录账号已变更，请刷新页面。',403);
@@ -221,6 +222,7 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   const key='web_'+(await tag('class',session+'|'+lesson)).slice(0,48);
   const input={...data};
   delete input.lesson;
+  delete input.history;
   for (const k of ['learner_id','user_id','_profile','topic_key','topic_match','topic_memory','memory_scope','nickname','self_description','questionnaire_answers','system','messages'])
     delete input[k];
   if (listening && (typeof (data.text||data.concept)!=='string'||!(data.text||data.concept).trim()||(data.text||data.concept).length>4000))
@@ -237,6 +239,9 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
                     memory_scope:active?await tag('memory',session+'|'+active.generation):'off',
                     notes:match.notes.map(v=>v.note),note_subjects:match.notes.map(v=>splitTopic(v).subject)};
   }
+  const pendingHistory=teaching && data.history && !data.image && !isolated && !noStorage.test(data.concept)
+    ? await reserveHistory({stmt,user,data,session,now},lesson):null;
+  if(pendingHistory?.error) return pendingHistory.error;
   if (!ocr && (!material || path==='/api/lesson_prep/generate') && path!=='/api/teach/quiz/answer') {
     // Account, source and site-wide limits also apply to throwaway accounts.
     // A single account-scoped claim covers sync, stream, multiple workers and
@@ -276,16 +281,32 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       if (!won) return duplicate();
     }
   }
+  let archive=null;
+  let archiveScope='';
+  if(pendingHistory) {
+    archive=await pendingHistory.claim();
+    if(archive.error) return archive.error;
+    archiveScope=await tag('class-context',user.uid+'|'+archive.token+'|'+(active?.generation||'off'));
+    // Only the authenticated, selected conversation is eligible. Profile and
+    // optional study notes are re-read independently on each new question.
+    input._profile.class_context=archive.previous.filter(t=>t.scope===archiveScope && t.thread && t.a && !t.social)
+      .map(t=>({q:t.q.slice(0,1200),a:t.a.slice(0,1500),thread:t.thread,subject:t.subject,intent:t.intent}));
+  }
+  const closeArchive=async(result,answer)=>{
+    if (archive) result.history=await archive.finish(result,answer,archiveScope);
+    delete result._thread;
+  };
   let upstream;
   try {
     upstream=await fetch(classroomOrigin+path,{...originOptions,method:'POST',
       headers:{...originOptions.headers,'Content-Type':'application/json','X-Paeg-Service':env.PAEG_GATEWAY_KEY,
         'X-Paeg-Session':key, 'Accept':path.endsWith('/stream')?'text/event-stream':'application/json'},
       body:JSON.stringify(ocr||vision?{image:data.image}:input)});
-  } catch {return fail('魔搭课堂服务暂时无法连接，请稍后重试。',503);}
+  } catch {await archive?.finish();return fail('魔搭课堂服务暂时无法连接，请稍后重试。',503);}
   const type=upstream.headers.get('content-type')||'';
   const rejected=path==='/api/teach' && upstream.status===502 && type.includes('application/json');
   if (!upstream.ok && !rejected) {
+    await archive?.finish();
     if ([400,409,410,413,422,429].includes(upstream.status) && type.includes('application/json'))
       return response(await upstream.json(),upstream.status);
     return fail('模型或课堂服务暂时无法响应，请稍后重试。',503);
@@ -318,18 +339,20 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
     return writes[2]?.results?.length===1;
   };
   if (!path.endsWith('/stream')) {
-    if (!type.includes('application/json')) return fail('课堂服务尚未就绪。',503);
+    if (!type.includes('application/json')) {await archive?.finish();return fail('课堂服务尚未就绪。',503);}
     if (!teaching) return new Response(upstream.body,{headers});
     const result=await upstream.json().catch(()=>null);
-    if (!result || typeof result!=='object' || (rejected && !isRejection(result)))
-      return fail('模型或课堂服务暂时无法响应，请稍后重试。',503);
+    if (!result || typeof result!=='object' || (rejected && !isRejection(result))) {
+      await archive?.finish();return fail('模型或课堂服务暂时无法响应，请稍后重试。',503);
+    }
     const note=rejected ? result._student_input : result._study_note;
     await finishStudy(result,note,active ? save : null);
+    await closeArchive(result,Array.isArray(result.presentations)?result.presentations.map(p=>p.content||'').join(''):'');
     return response(result,upstream.status);
   }
-  if (!type.includes('text/event-stream')) return fail('未收到教学流，请稍后重试。',503);
+  if (!type.includes('text/event-stream')) {await archive?.finish();return fail('未收到教学流，请稍后重试。',503);}
   if (!teaching) return new Response(upstream.body,{headers});
-  return new Response(classroomStream(upstream.body,active ? save : null),{headers});
+  return new Response(classroomStream(upstream.body,active ? save : null,closeArchive),{headers});
 }
 
 // Private proposals are never sent to the browser. Only a successful D1
@@ -369,16 +392,16 @@ async function finishStudy(result,note,save) {
   }
 }
 
-function classroomStream(body,save) {
+function classroomStream(body,save,finish) {
   const reader=body.getReader(), decoder=new TextDecoder();
-  let pending='', note=null;
+  let pending='', note=null, answer='', lastStep=null;
   return new ReadableStream({
     async pull(controller) {
-      for (;;) {
+      try { for (;;) {
         const i=pending.indexOf('\n\n');
         if (i<0) {
           const part=await reader.read();
-          if (part.done) {controller.close();return;}
+          if (part.done) {await finish?.({},'');controller.close();return;}
           pending=(pending+decoder.decode(part.value,{stream:true})).replace(/\r\n/g,'\n');
           if (pending.length>131072) throw Error('invalid stream');
           continue;
@@ -391,17 +414,24 @@ function classroomStream(body,save) {
           if (note!==null) throw Error('duplicate private proposal');
           note=JSON.parse(frame[2]);continue;
         }
+        if (frame[1]==='presentation' && finish) {
+          const part=JSON.parse(frame[2]);
+          if (lastStep && lastStep!==part.step_id && !answer.endsWith('\n\n')) answer+='\n\n';
+          lastStep=part.step_id;
+          if (answer.length<=48000) answer+=part.content||'';
+        }
         if (frame[1]==='done') {
           const result=JSON.parse(frame[2]);
           await finishStudy(result,note,save);
+          await finish?.(result,answer);
           controller.enqueue(text.encode('event: done\ndata: '+JSON.stringify(result)+'\n\n'));
           controller.close();
           reader.cancel().catch(()=>{});
           return;
         }
         controller.enqueue(text.encode(block+'\n\n'));return;
-      }
+      }} catch (error) {await finish?.({},'');throw error;}
     },
-    cancel(reason) {return reader.cancel(reason);}
+    async cancel(reason) {await finish?.({},'');return reader.cancel(reason);}
   });
 }

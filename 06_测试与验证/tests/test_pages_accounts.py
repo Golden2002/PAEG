@@ -62,7 +62,7 @@ class PagesAccounts(unittest.TestCase):
                 or url.path.startswith("/api/") and "upload" in url.path):
             return route.abort()
         if req.method not in {"GET", "HEAD"}:
-            allowed = {("POST", "/api/register"), ("POST", "/api/login"), ("POST", "/api/logout")}
+            allowed = {("POST", "/api/register"), ("POST", "/api/login"), ("POST", "/api/logout"), ("POST", "/api/history")}
             if self.uid:
                 allowed.update({("PUT", self.profile), ("POST", self.profile + "/questionnaire"),
                                 ("DELETE", self.profile)})
