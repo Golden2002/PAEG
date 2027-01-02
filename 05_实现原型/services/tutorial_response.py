@@ -137,7 +137,7 @@ def respond(model, prompt, question):
                      "题中新增的量仍需核实，不能因新任务缺少信息而拒答旧题中已经给出的量。"
                      "延续原题时，先从后往前核对摘要中的补充、更正和原始题设。区分当前待求量和不变量，"
                      "以明确的角色、条件及最新有效改写为准。先前的答案不再约束这次变式。不要复盘旧题或重提已排除的猜想。")
-    if re.search(r"直接(?:给出|算出|求出|写出)", question) and not re.search(r"详细|推导|逐步|为什么|解释|证明|分步", question):
+    if not scope_limits.defer_solution and re.search(r"直接(?:给出|算出|求出|写出)", question) and not re.search(r"详细|推导|逐步|为什么|解释|证明|分步", question):
         if "算式" in question:
             rules.append("本轮只写一行代入数值的算式和结果，并标清所求量及必要单位。使用纯文本，"
                          "需要时用一个短语注明采用的模型，控制在100字以内。若条件确实不足，简明指出所缺条件。")
@@ -196,8 +196,13 @@ def respond(model, prompt, question):
     if not goal and not stem and prefs.get('interaction') == 'tell' and intent != 'language':
         rules.append("本轮不向学生提问。")
     from services.dialogue_strategy import (MOVES, check_move, operation_choice,
-                                            OPERATION_GUIDE, computed_for_student)
+                                            OPERATION_GUIDE, computed_for_student,
+                                            reserve_work, reveals_work, RESERVE_GUIDE)
     move = None if verdict else prompt.trace.get("scaffold")
+    reserved = not (verdict or stem) and (prompt.trace.get("reserve_work") or
+                reserve_work(question, intent, action_key, move))
+    if reserved and action_key != "probe" and move != "one_change" and not ask:
+        rules.append(RESERVE_GUIDE)
     leave_calculation = operation_choice(move, question)
     if leave_calculation:
         rules.append(OPERATION_GUIDE)
@@ -232,9 +237,12 @@ def respond(model, prompt, question):
     from services import evidence_review
     import json
     scope = getattr(prompt, "evidence_scope", None)
+    if reserved and scope is not None:
+        from dataclasses import replace
+        scope = replace(scope, reserve_work=True)
     focus = getattr(scope, "focus", ()) if action_key != "wait" else ()
     from services.relative_change import checks as comparison_checks
-    arithmetic = comparison_checks(scope) if action_key != "wait" else ""
+    arithmetic = comparison_checks(scope) if action_key != "wait" and not reserved else ""
     if arithmetic:
         system += "\n" + arithmetic
     if scope and scope.dialogue and action_key != "wait":
@@ -263,6 +271,10 @@ def respond(model, prompt, question):
             compact = VERDICT_GUIDE
         elif action_key == "probe":
             compact = ("只邀请学生独立说明上一步的理由。保留原题的对象，省去运算、结论和后续练习。")
+        elif move == "one_change":
+            compact = "只核对原句中一处用法，把组织整句的机会留给学生。"
+        elif reserved:
+            compact = "请只核对学生已有的推理，指出一处依据后停下。省去数值计算和后续追问。"
         elif action_key == "release":
             compact = ("用一句话核对学生本轮推理，尽量控制在70字以内。直接写出支持或限制结论的一个关系。说清算式的含义，不省略必要的谓语。"
                        "用普通文字和简单运算符，不用排版命令，不复述原题，不提醒已经解决的旧问题。")
@@ -384,6 +396,9 @@ def respond(model, prompt, question):
             errors.append("需要直接回答。")
         if leave_calculation and computed_for_student(question, answer):
             errors.append(OPERATION_GUIDE)
+        # A polished but revealing draft cannot serve as an approved fallback.
+        if reserved and reveals_work(question, answer, scope):
+            errors.append("只用文字说明检查方向，不代入数值，不给出新的算式或计算结果。")
         scope_error = check_move(move, answer, question)
         if scope_error:
             errors.append(scope_error)

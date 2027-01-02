@@ -107,3 +107,15 @@ def test_skip_retest_before_instruction_is_missing_not_incorrect(tmp_path, monke
         assert metrics["delayed_accuracy"] is None
     db.erase(a.id)
     assert db.stage(a.id, c) == 0
+
+
+def test_symbolic_evidence_is_not_a_number_filter():
+    finding = SimpleNamespace(checked=True, evidence="quoted", signal="reason", judgment="reasoned")
+    clause = "每条支路都接在电源两端，所以我认为总电流应该是 U/R₁＋U/R₂"
+    def collect(suffix):
+        return memory.attempt_excerpts(clause+"。"+suffix, "physics", "explain", finding)
+    assert collect("") == [clause]
+    assert not collect("请不要保存。")
+    assert not collect("我的邮箱是 qa@example.org")
+    finding.judgment = "reproduction"
+    assert not collect("")

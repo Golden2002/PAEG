@@ -383,6 +383,24 @@ test('effect is private, bound to one committed note, never refreshed by a dupli
   assert.equal(db.prepare('SELECT count(*) n FROM study_effects').get().n,1);
   await ctx.liveRequest({...args,path:'/api/study',method:'PATCH',data:{noteId:row.id,at:row.at,before:row.note,after:'已订正'}});
   assert.equal(db.prepare('SELECT count(*) n FROM study_effects').get().n,0);
+  // A failed abstraction may fall back only to complete, verbatim learner clauses.
+  const own='每条支路都接在电源两端，所以我认为总电流应该是 U/R₁＋U/R₂';
+  args.data.concept=own+'。';
+  const fallback = [own+'，所以正确'];
+  ctx.fetch=async()=>Response.json({status:'completed',strategy_review:{},effect_saved:true,
+    _study_note:{subject:'physics',text:'',fallback,effect:{move:'bridge',feedback:'observed'}}});
+  const refused=await (await ctx.liveRequest(args)).json();
+  assert.equal(refused.memory_saved,false);
+  assert.equal(refused.effect_saved,false);
+  fallback[0]=own;
+  for (const first of [true,false]){
+    const receipt=await (await ctx.liveRequest(args)).json();
+    assert.equal(receipt.effect_saved,first);
+    assert.equal(receipt.memory_source,'learner_clauses');
+    assert.equal(receipt.memory_saved,true);
+  }
+  assert.equal(db.prepare('SELECT count(*) n FROM study_effects').get().n,1);
+  assert.ok((await get()).notes.some(n=>n.note==='学生原话（待核实）：'+own));
   db.close();
 });
 

@@ -15,7 +15,7 @@ from services.turn_runtime import teaching_events, receipts
 from services.learning_intent import SCENARIOS, can_store, resolve_subject
 from services import topic_memory
 
-CLASSROOM_BUILD = "novis-20270102.23"
+CLASSROOM_BUILD = "novis-20270103.01"
 
 # Only model names, aggregate usage and HTTP status cross the provider boundary.
 _lock = threading.Lock()
@@ -389,7 +389,22 @@ def _lesson(kernel, data, choice, scope):
     requested = eligible and learnable and decision.signal not in ("pause", "assent")
     requested = requested and not (re.search(r"只复述|最后补充了什么|上次我说了什么",question)
                           and not re.search(r"我(?:写|算|想|觉得|认为|改|发现)|[0-9]",question))
+    # Keep the teaching choice as a historical fact. Check the actual
+    # delivered text separately before recording any learning effect.
+    from services import learner_memory
+    audit = None
+    if teaching and not waiting and hasattr(student, "_cognition"):
+        from services.judgment_alignment import reconcile
+        audit = kernel._optional("alignment", lambda: reconcile(
+            core.model, question, content, student._cognition, subject=subject,
+            history=kernel.history, notes=learner_memory.study_notes(student)))
+        if audit:
+            student._cognition = audit.state
+            if audit.judgment and trace.get("educator"):
+                trace["educator"]["judgment"] = audit.judgment
+    credit = bool(audit and audit.allow_effect)
     premise = ""
+    excerpts = []
     if teaching and waiting:
         from services.learner_memory import pause_premise
         premise = kernel._optional("summary", lambda: pause_premise(
@@ -398,23 +413,24 @@ def _lesson(kernel, data, choice, scope):
         note = premise
     elif requested:
         note = kernel._optional("summary", lambda: study_note(core.model,question,content,subject,intent), "")
-        if not note and getattr(student,"_finding",None) and student._finding.checked:
-            from services.learner_memory import verified_attempt
-            note = kernel._optional("summary", lambda: verified_attempt(
-                question, subject, intent, student._finding), "")
+        if getattr(student, "_finding", None) and student._finding.checked:
+            excerpts = kernel._optional("learner_clauses", lambda: learner_memory.attempt_excerpts(
+                question, subject, intent, student._finding), [])
     if requested:
-        kernel.journal.note("proposed" if note else "empty")
-        if note:
+        kernel.journal.note("proposed" if note or excerpts else "empty")
+        if note or excerpts:
             label = {"revision":"本人订正", "reason":"本人推理", "transfer":"迁移尝试",
                      "attempt":"本人尝试", "stuck":"仍有疑问"}.get(decision.signal)
-            if label and len(note) <= 162:
+            if note and label and len(note) <= 162:
                 note = f"{label}（待核实）· {note}"
-            proposal = {"subject":subject, "text":note}
+            proposal = {"subject":subject, "text":note or ""}
+            if excerpts:
+                proposal["fallback"] = excerpts
             if (data.get("_profile") or {}).get("topic_memory") is True:
                 proposal["topic_key"] = choice.key
             if getattr(student, "_study_lesson", "") and hasattr(student, "_outcome_review"):
                 proposal["effect"] = {"move":decision.move,
-                                      "feedback":student._outcome_review.record(decision.move)}
+                                      "feedback":student._outcome_review.record(decision.move) if credit else "none"}
             yield "study_note", proposal
     if premise:
         # The same-session thread retains only the learner's evidence. An
@@ -429,6 +445,7 @@ def _lesson(kernel, data, choice, scope):
         **({"conversation":"conversation"} if getattr(student, "_conversational", False) else {}),
         "image_used":visual, "educator":trace.get("educator", {}), "topic_route":student._topic_route,
         "teaching_decision":decision.public(),
+        **({"alignment":audit.public()} if audit else {}),
         **({"cognition":student._cognition.public(), "strategy_review":student._outcome_review.public()}
            if hasattr(student, "_cognition") else {}),
         "teaching_stages":[e["stage"] for e in kernel.events if e["status"] == "success"],

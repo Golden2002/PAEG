@@ -51,6 +51,7 @@ REVIEW = (
     'quote 必须从 draft 中逐字连续摘录最关键的有问题片段，1至100字。不输出理由或其它字段。'
 )
 FIX = {
+    "disclosure": "把尚待学生自己发现的结论或中间判据留给学生。只指出可以核对的一个条件，不用暗含答案的问句。",
     "surplus": "保留全部必要信息和理由。省去与当前问题无关或重复的说明。",
     "language": "先确定这句话要说明的关系，明确动作主体、对象、适用条件及变化方向。删去无关的过程叙述，不改动事实、术语、算式、引文及外语例句。",
     "missing_premise": "去掉未经给出的前提，区分可以确定和还不能确定的部分，核对问句中的暗示。",
@@ -69,6 +70,7 @@ class Scope:
     references: tuple
     focus: tuple = ()
     referent: dict | None = None
+    reserve_work: bool = False
 
     @classmethod
     def selected(cls, data, truncated, references, focus=()):
@@ -84,7 +86,7 @@ class Scope:
                    tuple({k: r[k] for k in ("locator", "excerpt") if k in r} for r in references), tuple(k for k in FOCUS if k in focus))
 
 
-def _parse(raw, draft):
+def _parse(raw, draft, *, reserved=False):
     text = raw.strip()
     if text.startswith("\x60\x60\x60json") and text.endswith("\x60\x60\x60"):
         text = text[7:-3]
@@ -92,6 +94,8 @@ def _parse(raw, draft):
     if not isinstance(obj, dict) or set(obj) != {"issue", "quote"}:
         raise ValueError("bad review fields")
     issue, quote = obj["issue"], obj["quote"]
+    if issue == "disclosure" and not reserved:
+        raise ValueError("no reserved step")
     if issue == "none" and quote == "":
         return issue, quote
     if (isinstance(issue, str) and issue in FIX and isinstance(quote, str)
@@ -125,6 +129,13 @@ def review(model, scope, draft):
                   "逐项复算。检查量纲、方向、人物角色及用词。不得推测未说明的心理或给出无依据的判断。"
                   "不强制写出未被要求的步骤、条件和结果。"
                   + REVIEW[REVIEW.index("只有答案完整、准确"):])
+    if scope.reserve_work:
+        # Orthogonal to correctness: a fully correct answer can still
+        # complete the exact decision the learner wanted to make.
+        system += ("仅本轮新增退回类型 disclosure。另核对学生要自己完成哪一步。若教师替学生做出了这一步的关键判断、列式、计算或整句改写，"
+                   "即便事实正确或藏在问句中，也应以 disclosure 退回并摘录泄露处。"
+                   "允许指出检查方向、解释先修知识、核实学生已经给出的推理及回答本轮明确要求直接解答的部分。"
+                   "不要为了留下思考机会而要求教师隐去学生已经完成的步骤。")
     # The reviewer sees the same draft as the learner. Local hints are
     # questions for the reviewer, never extra evidence or a veto on a lesson.
     from services.teaching_language import expression_review
@@ -165,7 +176,7 @@ def review(model, scope, draft):
                            "否则仅摘录 draft 中原有的短语，保留原字和标点，不要摘录问题。")
             raw = model.chat(system=system, messages=[{"role":"user", "content":body}],
                              max_tokens=320, temperature=0)
-            return _parse(raw, draft)
+            return _parse(raw, draft, reserved=scope.reserve_work)
         except (ModelOutputError, ValueError, TypeError, AttributeError):
             continue
     raise ValueError("课堂证据复核未取得有效结论")

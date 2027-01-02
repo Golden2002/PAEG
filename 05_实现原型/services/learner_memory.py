@@ -447,25 +447,32 @@ def submission_evidence(model, question, subject, intent):
     return None
 
 
-def verified_attempt(question, subject, intent, finding):
-    """When an abstractive note failed, use only checked first-party attempts.
+def attempt_excerpts(question, subject, intent, finding):
+    """Complete, attributable learner clauses. Never infer facts from a score.
 
-    Never salvage an unverified paraphrase. Reuse consent/privacy gates and
-    select entire clauses deterministically, without another provider call.
+    A relation can be symbolic or qualitative. A digit is neither necessary
+    nor sufficient. Keep existing consent, instruction and privacy filters.
     """
     if (not finding.checked or finding.evidence != "quoted"
             or finding.signal not in ("reason", "transfer", "revision", "attempt")
             or finding.judgment in ("reproduction", "unobserved", "self_report")
-            or subject not in ("math","physics","biology","chemistry")
-            or not re.search(r"[0-9]", question)):
-        return ""
+            or subject not in ("math", "physics", "biology", "chemistry", "french",
+                               "english", "german", "japanese")):
+        return []
     proposal = submission_evidence(None, question, subject, intent)
     if not proposal:
-        return ""
-    text = "。".join(proposal["excerpts"])
-    if not re.search(r"[0-9]", text):
-        return ""
-    return clean_summary(text, subject)
+        return []
+    parts = proposal["excerpts"]
+    # Keep a bare problem statement out of a fallback for a reasoned claim.
+    # A lack of usable clauses never grants permission to save the full turn.
+    if not any(re.search(r"我(?:写|说|算|把|想|猜|选|改|认为|觉得|的)|所以|因此|因为|根据|由此|[=＝]|[0-9]", part)
+               for part in parts):
+        return []
+    return parts
+
+
+def verified_attempt(question, subject, intent, finding):
+    return clean_summary("。".join(attempt_excerpts(question, subject, intent, finding)), subject)
 
 
 def preserve_quantities(summary, question, subject, intent):

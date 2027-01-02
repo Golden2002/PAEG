@@ -6,9 +6,10 @@ teaching consequences. They never become a trait, grade, or retention score.
 """
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, replace
 
-from services.formative import Decision
+from services.formative import Decision, _QUOTED
 from services.response_scope import boundaries
 from services.understanding import Finding, possible_reason
 
@@ -71,7 +72,7 @@ def _evidence(f: Finding, history, notes, route):
             phase = "reasoned"
             if f.signal == "revision":
                 phase = "revision"
-            elif f.signal == "transfer" and anchor != "none":
+            elif f.signal == "transfer" and anchor != "none" and f.origin == "independent":
                 phase = "transfer_candidate"
     return State(phase, f.outcome, f.warrant, f.origin, anchor, note_index=index)
 
@@ -87,6 +88,12 @@ def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=
 
     phase = state.phase
     strategy = "defer"
+    if decision.move == "probe" and phase == "reported" and history:
+        # The last invitation may have come from ordinary dialogue rather
+        # than a tagged probe. An acknowledgement need not trigger it again.
+        last = history[-1]
+        if last.get("role") == "assistant" and last.get("content", "").rstrip().endswith(("?", "？")):
+            return replace(decision, move="wait", reflection="none"), state
     if phase == "right_wrong_reason":
         strategy = "separate"
     elif phase == "conflict":
@@ -101,11 +108,13 @@ def adapt(text, intent, decision: Decision, finding: Finding, history=(), notes=
                 strategy = "vary"
         else:
             strategy = "supported"
-    elif decision.move == "probe" and phase in ("uncertain", "attempt") and possible_reason(text):
+    elif decision.move == "probe" and phase in ("uncertain", "attempt") and (
+            possible_reason(text) or finding.arithmetic or decision.previous in ("probe", "bridge")
+            or re.search(r"\d\s*[+＋×÷*/−-]\s*\d+\s*[=＝]", _QUOTED.sub("", text))):
         # An unlocated reason is not evidence that the student omitted one.
         # Avoid forcing a second explanation before reading their submission.
         decision = replace(decision, move="normal", reflection="none")
-        strategy = "verify"
+        strategy = "supported" if state.origin == "assisted" else "verify"
     elif decision.move == "probe":
         strategy = "elicit"
     elif decision.move == "bridge" and decision.reflection == "retry_with_example":

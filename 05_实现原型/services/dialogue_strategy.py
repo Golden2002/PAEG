@@ -12,7 +12,7 @@ class Move:
 MOVES = {
     "hint": Move(
         "只给一个能让学生继续独立推导的短提示。优先回应学生正在怀疑的那一步。未看到计算过程，不能断言其计算正确。一次只提示一个检查方向。用定义确定比较基准，不要让学生按已知答案反推方法。"
-        "提出一个能独立验证的具体问题后就停下来。若学生已订正，不再讲整道题。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
+        "可以用陈述句指出一个检查方向，不必强行提问。若学生已订正，核对后停下。不要算出未给出的数值、区间或表达式，不揭示分界点，不布置额外练习。", 110),
     "one_change": Move(
         "先具体肯定一处已经有效的表达，只处理学生最在意的一点。若原表达恰当则说明理由后停下，不强行纠错。若担心语气，先谈语气，需要时只给可替换的短语，"
         "其他语法、拼写问题留到下次。若学生已经修改，先核对修改。只给局部替换前后的短语，不展示改好的整句，不顺带修改别的词。由学生重说，不追加考题。", 145),
@@ -133,6 +133,8 @@ def coaching_edit(action, scaffold, question, answer):
     """Only request editing of an approved draft. Never block on teaching style."""
     if action == "probe" and re.search(r"收到|不能说明|不代表|是否掌握|还不能判断|你说.{0,5}懂", answer):
         return "保留让学生自己说明依据的那个问题，省去对学生说过的话和理解程度的评论。"
+    if scaffold in ("hint", "step", "sketch", "one_change") and len(re.findall("[?？]", answer)) > 1:
+        return "核对学生已经完成的部分，只保留一个最有帮助的提示，删去接连追问。"
     if scaffold != "hint" or _FULL.search(question):
         return ""
     # A hint can name a relation, but a computed intermediate value can
@@ -142,3 +144,67 @@ def coaching_edit(action, scaffold, question, answer):
                 "若问题要求学生自己找出某个量，请删去老师先行给出的数值及推算过程。"
                 "核对推理时保留判断所需的条件，不再附加练习。")
     return ""
+
+
+# Distinguish what the student wants to do from how they like it presented.
+# Drawing a diagram and reserving the arithmetic are compatible choices.
+RESERVE_GUIDE = (
+    "先核对学生已经写出的步骤。若有分歧，只指出最先需要检查的关系。"
+    "保留学生尚未完成的判断、列式和计算，提示一个可观察的依据后停下。"
+    "如果学生已经解释清楚，直接核实，无须追问或布置新题。"
+)
+
+
+def reserve_work(question, intent, action, scaffold, description=""):
+    """Protect one learner-owned step, never infer it from a low score."""
+    from services.response_scope import _QUOTED, boundaries
+    if action in ("wait", "clarify") or intent not in ("explain", "feedback", "language"):
+        return False
+    own = _QUOTED.sub("", question)
+    scope = boundaries(own)
+    if scope.premise_only or scope.recall_facts or _ROLE.search(own):
+        return False
+    if scope.defer_solution or scaffold == "one_change":
+        # select() has already resolved requests to write a full sentence
+        # versus requests to leave the final wording to the learner.
+        return True
+    if _FULL.search(own) or re.search(r"只要答案|给出(?:结果|数值|答案|解法)|(?:不用|不需要|别).{0,4}提示", own):
+        return False
+    if scope.self_check or _SELF.search(own):
+        return True
+    if scope.compare or action == "release":
+        return False
+    if action == "probe" or scaffold == "hint":
+        return True
+    # A profile is a fallback for a task, not a reason to suppress facts.
+    return bool((scaffold in ("sketch", "step") or re.search(r"\d", own)) and
+                re.search(r"自己(?:来|先|独立|完成|尝试){0,2}(?:算|计算|推导|列式|判断)", description)
+                and not re.search(r"不想自己|不用自己|别让我|不喜欢自己", description))
+
+
+def reveals_work(question, answer, scope=None):
+    """Detect *new* numerical work, allowing verification of a submitted step.
+
+    Only learner material can establish that a value has already been given.
+    A previous teacher answer cannot turn a disclosure into verification.
+    """
+    from unicodedata import normalize
+
+    def compact(text):
+        value = normalize("NFKC", text).replace(r"\times", "×").replace(r"\div", "÷")
+        return re.sub(r"[\s$`{}]|\\[()\[\]]", "", value).replace("−", "-")
+
+    supplied = [question]
+    if scope:
+        supplied.extend(item.get("text", "") for item in scope.dialogue
+                        if item.get("role") in ("学生发言", "user"))
+        supplied.append(scope.notes)
+    source = compact("。".join(supplied))
+    text = compact(answer)
+    number = r"\d+(?:\.\d+)?%?"
+    arithmetic = rf"{number}(?:[+×÷*/^-]{number})+(?:={number})?"
+    if any(expr not in source for expr in re.findall(arithmetic, text)):
+        return True
+    known = set(re.findall(number, source))
+    assertions = rf"(?:[=≈]|算得|得到|应为|应是|等于|是|为|变成|增加到|减少到|乘以|除以|加上|减去)[:为是]?(-?{number})"
+    return any(value not in known for value in re.findall(assertions, text))

@@ -249,6 +249,7 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         policy("method", "学生从学习方法入口发起本轮请求。优先考虑学习计划与方法指导，但学生当前明确的问题、暂停或倾诉优先。", 130)
     scene = None
     formative_move = "normal"
+    advice = ""
     schedule_days = ()
     if stage == "presenter" and (live or ctx.intent):
         from services.learning_intent import SCENARIOS, choose
@@ -266,7 +267,6 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
                     current = ""
         # One short suggestion. Raw timestamps, note IDs and verdicts never
         # become model inputs. The current learner request takes precedence.
-        advice = ""
         if (live and not isolated and hasattr(learner, "_cognition")
                 and (intent in ("feedback", "explain") or
                      (intent == "language" and learner._cognition.warrant in ("correct", "incorrect")))
@@ -284,14 +284,20 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
                 trace["scaffold"] = move
                 # An automatic probe or a transfer task could undo the chosen scope.
                 feedback = {}
+        if live:
+            from services.dialogue_strategy import reserve_work
+            description = "" if isolated else str(getattr(learner, "self_description", ""))[:800]
+            if reserve_work(student, intent, formative_move, trace.get("scaffold"), description):
+                trace["reserve_work"] = True
+                feedback = {}
         if (live and not isolated and not selected and not trace.get("scaffold")
                 and formative_move == "normal" and intent in ("language", "feedback", "explain")):
             # Only local constants may enter the policy channel.
             preference = str(getattr(learner, "self_description", ""))[:800]
             if (subject in ("french", "english", "german", "japanese") and
-                    re.search(r"先(?:看|写|给出|读)?.{0,8}(?:整句|完整.{0,5}句)", preference)
+                    re.search(r"先(?:看|写|给出|读)?.{0,8}(?:整句|完整.{0,5}句|一句完整的.{0,3}语)", preference)
                     and not re.search("不想|不希望|不喜欢|不要", preference)):
-                policy("presentation_preference", "核对外语句子时，先单列正确的完整句子，再简明解释具体依据。若题意不明，分别说明适用条件。", 80)
+                policy("presentation_preference", "核对外语句子时，先单列一个正确的完整句子，再用一两句中文解释具体依据。若题意不明，说明适用条件。", 80)
             elif re.search(r"简短核对|简单核对|只需确认|无需展开|不.{0,5}(?:布置|再做|练习)", preference):
                 policy("presentation_preference", "学生已给出有效推理时，简要核对后停下。不要把相同的问题再问一遍或追加练习。", 80)
         trace.update(learning_intent=intent, intent_source=source)
@@ -325,9 +331,10 @@ def compose(stage, *, learner, subject, concept, base, model, task=None, sources
         if selected.get("interaction") == "tell":
             feedback = {}
     dynamic = [MOVES.get(feedback.get("move"), "")]
-    if not isolated and not selected and not trace.get("scaffold"):
+    single_move = bool(trace.get("scaffold") or trace.get("reserve_work") or advice)
+    if not single_move and not isolated and not selected:
         dynamic.append(Adapter.STYLE_OPTIONS.get((style or {}).get("new_style"), ""))
-    if reinforce and "interaction" not in selected:
+    if reinforce and not single_move and "interaction" not in selected:
         dynamic.append("补一个不同角度的例子，请学生自己说出关键关系。")
     if not isolated and getattr(learner, "_detour_note", ""):
         dynamic.append("detour 绕出。学生暂时绕到新话题，请先完整回应，允许其自主选择是否返回。")

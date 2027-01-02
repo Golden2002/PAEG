@@ -175,7 +175,7 @@ function reviewSummary(question, text) {
 // A failed presentation can carry only a separate learner submission.
 // Reconstruct it from complete clauses of the current request. A model's
 // paraphrase, a reordered condition or a proposed mark cannot be committed.
-function reviewSubmission(question,note) {
+function reviewSubmission(question,note,delivered=false) {
   if (isolateHistory.test(question)||noStorage.test(question)||sensitiveNote.test(question)||
       privateInput.test(question)||!Array.isArray(note.excerpts)||!note.excerpts.length||
       note.excerpts.length>4||new Set(note.excerpts).size!==note.excerpts.length) return '';
@@ -189,7 +189,7 @@ function reviewSubmission(question,note) {
     start=index+1;
   }
   const text=note.excerpts.join('。');
-  return text.length<=150 ? '学生提交（答复未送达，待核实）：'+text : '';
+  return text.length<=150 ? (delivered?'学生原话（待核实）：':'学生提交（答复未送达，待核实）：')+text : '';
 }
 
 async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,tag}) {
@@ -386,8 +386,13 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
   }
   const save=async note=>{
     if (!active || typeof note?.subject!=='string'||!/^[a-z_]{2,50}$/.test(note.subject)||noStorage.test(data.concept)) return false;
-    const reviewed=note.source==='student_only' ? reviewSubmission(data.concept,note) :
+    let reviewed=note.source==='student_only' ? reviewSubmission(data.concept,note) :
       plain(note.text,180) ? bindOrdinal(data.concept,reviewSummary(data.concept,note.text)) : '';
+    let fallback=false;
+    if (!reviewed && !note.source && note.fallback) {
+      reviewed=reviewSubmission(data.concept,{excerpts:note.fallback},true);
+      fallback=!!reviewed;
+    }
     if (!reviewed || !plain(reviewed,180)) return false;
     // Repeating identical evidence under a fresh token must not displace
     // previous learning records. Read back the existing record under the
@@ -412,7 +417,10 @@ async function liveRequest({req,env,db,stmt,user,session,method,path,data,now,ta
       stmt('DELETE FROM study_notes WHERE uid=? AND id NOT IN (SELECT id FROM study_notes WHERE uid=? ORDER BY at DESC,id DESC LIMIT 12)',user.uid,user.uid),
       stmt('SELECT 1'+guard+' AND '+holds,...scope,...key)
     ]);
-    return writes.at(-1)?.results?.length===1;
+    if (writes.at(-1)?.results?.length!==1) return false;
+    if (note.source || !note.effect) return true;
+    return {saved:true, fallback, recorded:!!(linked && writes.length===4 &&
+        writes[1].meta?.changes===1 && observation.feedback!=='none')};
   };
   if (!path.endsWith('/stream')) {
     if (!type.includes('application/json')) {await archive?.finish();return fail('课堂服务尚未就绪。',503);}
@@ -441,6 +449,8 @@ async function finishStudy(result,note,save) {
   delete result._study_note;
   delete result._student_input;
   delete result.memory_source;
+  delete result.effect_saved;
+  if (result.strategy_review && result.status==='completed') result.effect_saved=false;
   if ('memory_saved' in result) result.memory_saved=false;
   const blocked=isRejection(result);
   if (blocked) {
@@ -455,7 +465,14 @@ async function finishStudy(result,note,save) {
   }
   const learnerOnly=note?.source==='student_only';
   if (note && save && (blocked ? learnerOnly : !learnerOnly && result.status==='completed' && !result.error)) {
-    try {result.memory_saved=await save(note)===true;}
+    try {
+      const saved=await save(note);
+      result.memory_saved=saved===true || saved?.saved===true;
+      if (!blocked && saved?.saved) {
+        result.effect_saved=saved.recorded===true;
+        if (saved.fallback) result.memory_source='learner_clauses';
+      }
+    }
     catch {result.memory_saved=false;}
     if (blocked) {
       if (result.memory_saved) {
